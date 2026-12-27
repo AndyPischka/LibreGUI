@@ -22,6 +22,8 @@ pub struct Texts {
     metric: bool,
     /// Decimal comma.
     comma: bool,
+    /// What was asked for, such as "de-AT".
+    locale: String,
 }
 
 impl Texts {
@@ -54,6 +56,24 @@ impl Texts {
             bundle,
             metric: !inches,
             comma: *tag == "de",
+            locale: locale.to_owned(),
+        }
+    }
+
+    pub fn locale(&self) -> &str {
+        &self.locale
+    }
+
+    /// The texts of the language `code` for the region of `locale`, whose
+    /// units of length stay; `locale`'s own language if `code` is empty.
+    pub fn in_language(code: &str, locale: &str) -> Self {
+        if code.is_empty() {
+            return Self::new(locale);
+        }
+        let region = locale.split(['-', '_', '.']).nth(1);
+        match region {
+            Some(region) => Self::new(&format!("{code}-{region}")),
+            None => Self::new(code),
         }
     }
 
@@ -140,6 +160,22 @@ mod tests {
         }
     }
 
+    /// A missing glyph ends the program.
+    #[test]
+    fn every_character_can_be_drawn() {
+        let ctx = eframe::egui::Context::default();
+        ctx.begin_pass(Default::default());
+        let font = eframe::egui::FontId::proportional(14.0);
+        for (locale, source) in LANGUAGES {
+            for c in source.chars().filter(|c| !c.is_control()) {
+                let drawn = ctx.fonts_mut(|fonts| fonts.has_glyph(&font, c));
+                assert!(drawn, "{locale}: {c} (U+{:04X})", c as u32);
+            }
+        }
+        // Nothing draws the font atlas here.
+        ctx.end_pass().textures_delta.clear();
+    }
+
     #[test]
     fn every_key_in_the_code_exists() {
         let known: BTreeSet<_> = messages(LANGUAGES[0].1)
@@ -153,6 +189,8 @@ mod tests {
             include_str!("dialogs.rs"),
             include_str!("review.rs"),
             include_str!("ruler.rs"),
+            include_str!("find.rs"),
+            include_str!("options.rs"),
         ]
         .concat();
         let mut used = 0;
@@ -171,6 +209,13 @@ mod tests {
         assert_eq!(Texts::new("de-AT").get("fit-width"), "Seitenbreite");
         assert_eq!(Texts::new("en_US").get("fit-width"), "Page Width");
         assert_eq!(Texts::new("xx").get("fit-width"), "Page Width");
+        let chosen = Texts::in_language("de", "en_US");
+        assert_eq!(chosen.get("fit-width"), "Seitenbreite");
+        assert!(!chosen.metric());
+        assert_eq!(
+            Texts::in_language("", "de-AT").get("fit-width"),
+            "Seitenbreite"
+        );
         assert_eq!(
             Texts::new("de").with("zoom-value", "percent", "150"),
             "150 %"

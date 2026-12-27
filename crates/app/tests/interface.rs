@@ -170,20 +170,25 @@ fn the_dialogs_change_font_paragraph_and_link() {
     run_until(&mut harness, "paragraph dialog", |e| e.has_dialog());
     harness.step();
     screenshot(&mut harness, "dialog-paragraph.png");
+    // A dialog and its lists find their place in their second frame.
+    harness.step();
+    harness.get_by_label("Ausrichtung:").click();
+    harness.step();
+    harness.step();
     harness
         .get_all_by_label("Rechtsbündig")
         .last()
         .unwrap()
         .click();
     harness.step();
+    harness.step();
+    screenshot(&mut harness, "dialog-paragraph-chosen.png");
     click(&mut harness, "OK");
     state_is(&mut harness, "RightPara", "true");
 
     enter(&mut harness);
     press(&mut harness, Modifiers::COMMAND, Key::K);
     run_until(&mut harness, "link dialog", |e| e.has_dialog());
-    harness.step();
-    harness.get_by_label("Adresse").focus();
     harness.step();
     text(&mut harness, "example.org");
     screenshot(&mut harness, "dialog-link.png");
@@ -230,12 +235,17 @@ fn search_and_replace_and_the_command_search() {
     harness.step();
     press(&mut harness, Modifiers::COMMAND, Key::A);
     text(&mut harness, "alte");
-    harness.get_by_label("Ersetzen durch").focus();
+    // The window of Word, with what the pane was searching for.
+    press(&mut harness, Modifiers::COMMAND, Key::H);
+    harness.step();
+    harness.get_by_label("Ersetzen durch:").focus();
     harness.step();
     text(&mut harness, "neue");
+    screenshot(&mut harness, "replace.png");
     click(&mut harness, "Alle ersetzen");
     settle(&mut harness);
     assert!(editor(&mut harness).is_modified());
+    click(&mut harness, "Abbrechen");
     click(&mut harness, "Schließen");
 
     // Alt+Q finds Word's terms.
@@ -395,7 +405,18 @@ fn page_setup_header_footer_and_export() {
     save(&mut harness, &odt);
     let styles = xml(&odt, "styles.xml");
     assert!(styles.contains("<text:page-number"), "{styles}");
-    assert!(styles.contains("Letterhead"), "{styles}");
+    // LibreOffice may write one word in several pieces.
+    let mut markup = false;
+    let plain: String = styles
+        .chars()
+        .filter(|&c| {
+            markup |= c == '<';
+            let text = !markup;
+            markup &= c != '>';
+            text
+        })
+        .collect();
+    assert!(plain.contains("Letterhead"), "{styles}");
     assert!(
         styles.contains("style:print-orientation=\"landscape\""),
         "{styles}"

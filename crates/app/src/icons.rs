@@ -16,6 +16,11 @@ pub enum Icon {
     None,
     Letter(&'static str),
     Save,
+    New,
+    Open,
+    Print,
+    Pdf,
+    Spelling,
     Cut,
     Copy,
     PlainText,
@@ -120,6 +125,51 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, texts: &Texts, color: Co
             painter.rect_stroke(top, 0.0, stroke, StrokeKind::Inside);
             let label = Rect::from_min_max(at(3.0, 8.0), at(11.0, 13.5));
             painter.rect_stroke(label, 0.0, stroke, StrokeKind::Inside);
+        }
+        Icon::New => {
+            let points = [
+                (3.0, 0.5),
+                (8.5, 0.5),
+                (12.0, 4.0),
+                (12.0, 13.5),
+                (3.0, 13.5),
+            ];
+            let points = points.map(|(x, y)| at(x, y)).to_vec();
+            painter.add(Shape::closed_line(points, stroke));
+            line(8.5, 0.5, 8.5, 4.0);
+            line(8.5, 4.0, 12.0, 4.0);
+        }
+        Icon::Open => {
+            let points = [
+                (0.5, 2.5),
+                (5.0, 2.5),
+                (6.5, 4.5),
+                (12.0, 4.5),
+                (12.0, 12.0),
+                (0.5, 12.0),
+            ];
+            let points = points.map(|(x, y)| at(x, y)).to_vec();
+            painter.add(Shape::closed_line(points, stroke));
+            line(2.5, 7.0, 14.0, 7.0);
+            line(14.0, 7.0, 12.0, 12.0);
+        }
+        Icon::Print => {
+            let body = Rect::from_min_max(at(0.5, 5.0), at(13.5, 10.5));
+            painter.rect_stroke(body, 1.0, stroke, StrokeKind::Middle);
+            line(3.5, 5.0, 3.5, 1.0);
+            line(3.5, 1.0, 10.5, 1.0);
+            line(10.5, 1.0, 10.5, 5.0);
+            let paper = Rect::from_min_max(at(3.5, 8.5), at(10.5, 13.5));
+            painter.rect_stroke(paper, 0.0, stroke, StrokeKind::Middle);
+        }
+        Icon::Pdf => {
+            painter.rect_stroke(inner.shrink(0.5), 1.0, stroke, StrokeKind::Inside);
+            letter("PDF", inner.center(), 7.0);
+        }
+        Icon::Spelling => {
+            letter("abc", at(7.0, 4.0), 9.0);
+            line(3.0, 10.0, 6.0, 13.0);
+            line(6.0, 13.0, 12.0, 8.0);
         }
         Icon::Cut => {
             painter.circle_stroke(at(3.0, 11.5), 2.2, stroke);

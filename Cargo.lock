@@ -196,6 +196,7 @@ dependencies = [
  "serde_json",
  "sys-locale",
  "unic-langid",
+ "url",
  "zip",
 ]
 
@@ -993,6 +994,7 @@ dependencies = [
  "lok",
  "png 0.17.16",
  "protocol",
+ "serde_json",
  "url",
  "zip",
 ]

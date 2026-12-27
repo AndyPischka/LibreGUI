@@ -73,6 +73,10 @@ pub enum Request {
     Query {
         doc: u32,
     },
+    /// Looks for fonts that are missing, answered by [`Reply::Inspected`].
+    Inspect {
+        doc: u32,
+    },
     /// The name under which comments and changes are made from now on.
     Author {
         name: String,
@@ -138,6 +142,16 @@ pub enum Edit {
     /// Copies the selection; answered by [`Reply::Copied`].
     Copy,
     Cut,
+}
+
+/// What saving in another format than ODT does not keep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Loss {
+    /// Plain text: no formatting, pictures or tables.
+    Formatting,
+    /// Frames become text boxes.
+    Frames,
+    Macros,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -228,6 +242,14 @@ pub enum Reply {
         doc: u32,
         path: PathBuf,
         error: Option<String>,
+        /// What the format of the file cannot keep.
+        lost: Vec<Loss>,
+    },
+    /// The fonts the document asks for but the system does not have, each
+    /// with the one LibreOffice shows instead, if that can be told.
+    Inspected {
+        doc: u32,
+        missing: Vec<(String, Option<String>)>,
     },
     BackedUp {
         doc: u32,

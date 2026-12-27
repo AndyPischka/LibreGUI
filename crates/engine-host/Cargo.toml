@@ -11,6 +11,7 @@ lok = { path = "../lok" }
 png = "0.17"
 url = "2"
 protocol = { path = "../protocol" }
+serde_json = "1"
 
 # Own `main`: LibreOffice needs `lok::exit_process` instead of a normal return.
 [[test]]

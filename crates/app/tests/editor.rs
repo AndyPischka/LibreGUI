@@ -215,12 +215,56 @@ fn backups_of_an_earlier_run_are_offered() {
     assert!(editor(&mut harness).is_modified());
     let saved = files.join("wieder.odt");
     save(&mut harness, &saved);
-    assert!(content(&saved).contains("Von gestern"));
+    let found = content(&saved);
+    assert!(found.contains("Von gestern"), "found: {found:?}");
     let left = fs::read_dir(&backups)
         .unwrap()
         .filter(|e| e.as_ref().unwrap().path().extension().unwrap() != "lock")
         .count();
     assert_eq!(left, 0, "backups are removed once saved");
+}
+
+/// There is one window: restoring a second backup over the first would drop
+/// the first one's.
+#[test]
+fn restoring_one_backup_keeps_the_others() {
+    if !installed() {
+        return;
+    }
+    let files = temporary("two-backups");
+    let backups = files.join("backups");
+    for written in ["Eins", "Zwei"] {
+        let mut harness = gui(backups.clone(), "de");
+        // The second run is offered the first one's backup.
+        if written == "Zwei" {
+            harness.step();
+            harness.get_by_label("Später").click();
+            harness.step();
+            harness.step();
+        }
+        editor(&mut harness).set_backup_delay(PAUSE, 1e6);
+        editor(&mut harness).new_document();
+        ready(&mut harness);
+        text(&mut harness, written);
+        run_until(&mut harness, "backup", |e| e.is_backed_up());
+        settle(&mut harness);
+    }
+    let kept = || {
+        fs::read_dir(&backups)
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().path().extension().unwrap() == "odt")
+            .count()
+    };
+    assert_eq!(kept(), 2);
+
+    let mut harness = gui(backups.clone(), "de");
+    harness.step();
+    harness.get_by_label("Wiederherstellen").click();
+    harness.step();
+    harness.step();
+    ready(&mut harness);
+    assert!(harness.query_by_label("Wiederherstellen").is_none());
+    assert_eq!(kept(), 2, "both are still there");
 }
 
 #[test]

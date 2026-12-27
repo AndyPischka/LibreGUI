@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use crate::i18n::Texts;
 use crate::icons::Icon;
+use crate::settings::Settings;
 
 /// What a command does.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -64,6 +65,10 @@ pub enum Gui {
     FontDialog,
     ParagraphDialog,
     MarginsDialog,
+    PaperDialog,
+    TableDialog,
+    GoTo,
+    Options,
     Link,
     Picture,
     ZoomIn,
@@ -90,8 +95,8 @@ pub enum Cmd {
     Run(&'static Command),
     /// One of the recent files.
     Open(std::path::PathBuf),
-    /// The name for comments and changes.
-    Author(String),
+    /// What the Options dialog was left with.
+    Options(Box<Settings>),
     /// A UNO or "libregui:" command with JSON arguments.
     With {
         name: &'static str,
@@ -157,14 +162,15 @@ use Run::{FontStep, Footer, Gui as Own, Header, Margins, PageNumber, Paper, Spac
 
 pub static COMMANDS: &[Command] = commands! {
     "tab-file" "" {
-        "new", I::None, Own(G::New);
-        "open", I::None, Own(G::Open);
+        "new", I::New, Own(G::New);
+        "open", I::Open, Own(G::Open);
         "save", I::Save, Own(G::Save);
         "save-as", I::None, Own(G::SaveAs);
         "save-docx", I::None, Own(G::SaveDocx);
-        "export-pdf", I::None, Own(G::ExportPdf);
-        "print", I::None, Own(G::Print);
+        "export-pdf", I::Pdf, Own(G::ExportPdf);
+        "print", I::Print, Own(G::Print);
         "close-document", I::None, Own(G::Close);
+        "options", I::None, Own(G::Options);
     }
     "tab-home" "group-clipboard" {
         "paste", I::None, Own(G::Paste);
@@ -216,10 +222,14 @@ pub static COMMANDS: &[Command] = commands! {
     "tab-home" "group-editing" {
         "find", I::None, Own(G::Find);
         "replace", I::None, Own(G::Replace);
+        "goto", I::None, Own(G::GoTo);
         "select-all", I::None, Uno(".uno:SelectAll");
     }
     "tab-insert" "group-pages" {
         "page-break", I::None, Uno(".uno:InsertPagebreak");
+    }
+    "tab-insert" "group-tables" {
+        "table-dialog", I::None, Own(G::TableDialog);
     }
     "tab-insert" "group-illustrations" {
         "picture", I::None, Own(G::Picture);
@@ -247,6 +257,7 @@ pub static COMMANDS: &[Command] = commands! {
         "paper-a5", I::None, Paper(14800, 21000);
         "paper-letter", I::None, Paper(21590, 27940);
         "paper-legal", I::None, Paper(21590, 35560);
+        "paper-more", I::None, Own(G::PaperDialog);
     }
     "tab-view" "group-zoom" {
         "zoom-in", I::None, Own(G::ZoomIn);
@@ -270,7 +281,7 @@ pub static COMMANDS: &[Command] = commands! {
         "endnote", I::None, Uno(".uno:InsertEndnote");
     }
     "tab-review" "group-proofing" {
-        "spelling", I::None, Uno(".uno:SpellOnline");
+        "spelling", I::Spelling, Uno(".uno:SpellOnline");
         "language", I::None, Own(G::Language);
     }
     "tab-review" "group-comments" {
@@ -457,6 +468,49 @@ pub fn search(texts: &Texts, query: &str) -> Vec<&'static Command> {
     found.into_iter().map(|(_, command)| command).collect()
 }
 
+/// Word's features that are not here, each with the messages "missing-…" for
+/// its name, the words it is searched by and what to do instead.
+pub const MISSING: [&str; 20] = [
+    "mail-merge",
+    "smart-art",
+    "dictate",
+    "translate",
+    "themes",
+    "thesaurus",
+    "word-count",
+    "macros",
+    "copilot",
+    "drawing",
+    "chart",
+    "equation",
+    "symbol",
+    "watermark",
+    "columns",
+    "text-box",
+    "bookmark",
+    "citation",
+    "compare",
+    "share",
+];
+
+/// Those of [`MISSING`] whose name or search terms contain every word of
+/// `query`.
+pub fn missing(texts: &Texts, query: &str) -> Vec<&'static str> {
+    let query = query.trim().to_lowercase();
+    if query.len() < 3 {
+        return Vec::new();
+    }
+    MISSING
+        .into_iter()
+        .filter(|id| {
+            let key = format!("missing-{id}");
+            let terms = texts.attribute(&key, "search").unwrap_or_default();
+            let all = format!("{} {terms}", texts.get(&key)).to_lowercase();
+            query.split_whitespace().all(|word| all.contains(word))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -486,6 +540,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn every_command_explains_itself() {
+        for locale in ["de", "en"] {
+            let texts = Texts::new(locale);
+            for command in COMMANDS {
+                let hint = texts.attribute(command.id, "hint").unwrap_or_default();
+                assert!(hint.ends_with('.'), "{locale}: {} has no hint", command.id);
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_not_there_is_named_with_an_alternative() {
+        for locale in ["de", "en"] {
+            let texts = Texts::new(locale);
+            for id in MISSING {
+                let key = format!("missing-{id}");
+                assert_ne!(texts.get(&key), key, "{locale}");
+                assert!(
+                    texts.attribute(&key, "instead").is_some(),
+                    "{locale}: {key}"
+                );
+            }
+        }
+        let german = Texts::new("de");
+        assert_eq!(missing(&german, "Serienbrief"), ["mail-merge"]);
+        assert_eq!(missing(&Texts::new("en"), "word count"), ["word-count"]);
+        assert!(missing(&german, "fett").is_empty());
     }
 
     #[test]

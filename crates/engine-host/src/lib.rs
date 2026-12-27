@@ -16,6 +16,7 @@ use protocol::{Edit, MouseKind, Reply, Request, TILE_PX};
 
 mod files;
 mod helper;
+mod inspect;
 mod payload;
 mod review;
 
@@ -234,8 +235,18 @@ fn run() -> Result<(), Box<dyn Error>> {
                 None => None,
             },
             Input::Request(Request::Save { doc, path }) => current(&open, doc).map(|document| {
+                let lost = inspect::losses(document, &work, &path);
                 let error = work.save(document, doc, &path).err();
-                Reply::Saved { doc, path, error }
+                Reply::Saved {
+                    doc,
+                    path,
+                    error,
+                    lost,
+                }
+            }),
+            Input::Request(Request::Inspect { doc }) => current(&open, doc).map(|document| {
+                let missing = inspect::missing_fonts(&office, document, &work);
+                Reply::Inspected { doc, missing }
             }),
             Input::Request(Request::Backup { doc, path }) => current(&open, doc).map(|document| {
                 let error = files::backup(document, &path).err();
@@ -308,19 +319,22 @@ fn load<'office>(
     }
 }
 
-/// Asks the helper extension, which answers through a file.
 fn query(document: &lok::Document, work: &WorkDir, doc: u32) -> Option<Reply> {
+    let json = ask(document, work, c"libregui:query")?;
+    Some(Reply::Info { doc, json })
+}
+
+/// Asks the helper extension, which answers through a file.
+fn ask(document: &lok::Document, work: &WorkDir, command: &std::ffi::CStr) -> Option<String> {
     let file = work.query_file();
     let _ = std::fs::remove_file(&file);
     let name = json_string(&file.to_string_lossy());
     let arguments = format!(r#"{{"File":{{"type":"string","value":{name}}}}}"#);
-    document
-        .post_command_with(c"libregui:query", &arguments)
-        .ok()?;
+    document.post_command_with(command, &arguments).ok()?;
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(5) {
         if let Ok(json) = std::fs::read_to_string(&file) {
-            return Some(Reply::Info { doc, json });
+            return Some(json);
         }
         thread::sleep(Duration::from_millis(5));
     }

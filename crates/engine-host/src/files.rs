@@ -94,6 +94,33 @@ impl WorkDir {
         Ok(file)
     }
 
+    /// A one-line document in the font `name`, and where its PDF goes.
+    pub fn font_probe(&self, name: &str) -> io::Result<(PathBuf, PathBuf)> {
+        let directory = self.root.join("probe");
+        fs::create_dir_all(&directory)?;
+        let name = name
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('"', "&quot;");
+        let text = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+    xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+    xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+    xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
+    office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
+<office:font-face-decls><style:font-face style:name="probe" svg:font-family="{name}"/></office:font-face-decls>
+<office:automatic-styles><style:style style:name="P" style:family="paragraph">
+<style:text-properties style:font-name="probe"/></style:style></office:automatic-styles>
+<office:body><office:text><text:p text:style-name="P">abc</text:p></office:text></office:body>
+</office:document>
+"#
+        );
+        let source = directory.join("probe.fodt");
+        fs::write(&source, text)?;
+        Ok((source, directory.join("probe.pdf")))
+    }
+
     /// Where the helper extension writes its answers.
     pub fn query_file(&self) -> PathBuf {
         self.root.join("query.json")

@@ -21,8 +21,9 @@ cargo run -p app                          # neues Dokument
 cargo run -p app -- testdata/sample.fodt  # Dokument öffnen
 ```
 
-Die Oberfläche folgt der Systemsprache (Deutsch oder Englisch);
-`LIBREGUI_LANG=en` legt sie fest. Texte: `crates/app/locales/`.
+Die Oberfläche folgt der Systemsprache (Deutsch oder Englisch); unter Datei →
+Optionen lässt sie sich festlegen; `LIBREGUI_LANG=en` ersetzt für den Start die
+Systemsprache. Texte: `crates/app/locales/`.
 
 Die Oberfläche ist wie in Word aufgebaut: Menüband mit den Registern Start,
 Einfügen, Layout, Referenzen, Überprüfen und Ansicht, dazu Tabellenlayout und Bildformat, sobald der
@@ -50,7 +51,7 @@ Die Tasten folgen dem Word der jeweiligen Sprache:
 | Format kopieren, anwenden | Strg+Umschalt+C, V | Ctrl+Shift+C, V |
 | Zugriffstasten zeigen | Alt oder F10 | Alt or F10 |
 | zwischen Dokument und Menüband wechseln | F6, Umschalt+F6 | F6, Shift+F6 |
-| suchen, ersetzen | Strg+F, Strg+H | Ctrl+F, Ctrl+H |
+| suchen, ersetzen, gehe zu | Strg+F, Strg+H, Strg+G | Ctrl+F, Ctrl+H, Ctrl+G |
 | Befehlssuche, Menüband ein/aus | Alt+Q, Strg+F1 | Alt+Q, Ctrl+F1 |
 | Zoom | Strg + Mausrad, Strg +/−, Strg+0 | Ctrl + wheel, Ctrl +/−, Ctrl+0 |
 
@@ -68,8 +69,21 @@ sind.
 Kommentare stehen als Sprechblasen neben der Seite; dort wird geantwortet,
 erledigt und gelöscht (Enter sendet, Umschalt+Enter beginnt eine neue Zeile).
 Rechtschreibvorschläge stehen im Menü der rechten Maustaste. Kommentare und
-Änderungen tragen den Kontonamen; unter Überprüfen → „Mein Name“ lässt er sich
-ändern.
+Änderungen tragen den Kontonamen; unter Datei → Optionen lässt er sich ändern.
+Dort stehen auch Sprache, Speicherformat für neue Dokumente (`.odt` oder
+`.docx`), die Befehle im Schnellzugriff, Minisymbolleiste, Lineal und dunkler
+Stil.
+
+Die Dialoge folgen denen von Word in Aufbau und Reihenfolge: Schriftart, Absatz,
+Seite einrichten, Link, Sprache, Tabelle einfügen, Suchen und Ersetzen mit „Gehe
+zu“ und die Fragen beim Speichern. Solange ein Dialog offen ist, gehört ihm die
+Tastatur; Eingabe drückt den hervorgehobenen Knopf, Escape bricht ab.
+
+Fehlt dem Rechner eine Schrift, die das Dokument verlangt, nennt LibreGui sie
+und die Schrift, die stattdessen angezeigt wird. Beim Speichern in ein Format,
+das nicht alles behält, sagt es, was nicht erhalten bleibt. Wer in der
+Befehlssuche eine Word-Funktion sucht, die es hier nicht gibt, bekommt das
+gesagt und einen anderen Weg genannt.
 
 Bekannte Grenzen:
 
@@ -84,8 +98,11 @@ Bekannte Grenzen:
 - Drucken erstellt ein PDF und öffnet es mit dem Programm des Systems.
 - Für Screenreader sind Menüband und Dialoge benannt, der Dokumentinhalt ist nicht
   vorlesbar. Mit einem echten Screenreader ist beides noch nicht geprüft.
-- `.docx` als Standardformat, die Wahl der Oberflächensprache in den Optionen,
-  „Gehe zu“ (Strg+G) und der Hinweis auf fehlende Schriften gibt es noch nicht.
+- Gegenüber Word fehlen in den Dialogen die Vorschau, Texteffekte, Tabstopps,
+  „Als Standard festlegen“ bei Schrift, Absatz und Seite sowie das Register
+  „Layout“ unter „Seite einrichten“. Sie haben keine Alt-Buchstaben.
+- Im Menüband fehlen Befehle, die die Spezifikation mit P2 oder P3 führt, etwa
+  Zellen verbinden, Sortieren, Spalten und „Wörter zählen“.
 
 Ein geöffnetes Dokument ist gesperrt: Andere Programme können es lesen, aber
 nicht ändern, umbenennen oder löschen. Ist es schon anderswo geöffnet, öffnet

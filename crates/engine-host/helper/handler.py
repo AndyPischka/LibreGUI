@@ -2,15 +2,18 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# What UNO commands cannot do: page setup, paragraph measures, and reading the
-# current formatting for dialogs. Only the engine sends "libregui:" commands.
+# What UNO commands cannot do: what the dialogs set and read, links, jumping
+# about, and looking over the document. Only the engine sends "libregui:"
+# commands.
 # A Python exception would end the whole process, so none may escape.
+import functools
 import json
 import os
 import traceback
 
 import uno
 import unohelper
+from com.sun.star.beans import PropertyValue
 from com.sun.star.frame import XDispatch, XDispatchProvider
 from com.sun.star.lang import XInitialization, XServiceInfo
 
@@ -18,12 +21,17 @@ NAME = "org.libregui.Handler"
 SERVICES = ("com.sun.star.frame.ProtocolHandler",)
 
 PAGE = ("Width", "Height", "IsLandscape", "LeftMargin", "RightMargin",
-        "TopMargin", "BottomMargin")
+        "TopMargin", "BottomMargin", "GutterMargin")
 PARAGRAPH = ("ParaLeftMargin", "ParaRightMargin", "ParaFirstLineIndent",
              "ParaTopMargin", "ParaBottomMargin", "ParaAdjust")
+# Set by the paragraph dialog only.
+PARAGRAPH_MORE = ("ParaContextMargin", "ParaWidows", "ParaOrphans",
+                  "ParaKeepTogether", "ParaSplit", "ParaIsHyphenation",
+                  "ParaLineNumberCount", "OutlineLevel", "BreakType")
 CHARACTER = ("CharFontName", "CharHeight", "CharWeight", "CharPosture",
              "CharUnderline", "CharStrikeout", "CharColor", "CharBackColor",
-             "CharEscapement")
+             "CharEscapement", "CharUnderlineColor", "CharUnderlineHasColor",
+             "CharCaseMap", "CharHidden", "CharWordMode")
 
 
 # The formatting remembered by "copy format".
@@ -34,11 +42,22 @@ def enum(name, value):
     return uno.Enum(name, value)
 
 
-def set_line_spacing(cursor, percent):
+def set_line_spacing(cursor, height, mode=0):
+    """Mode 0 in percent, 1 at least and 3 exactly in 1/100 mm."""
     spacing = uno.createUnoStruct("com.sun.star.style.LineSpacing")
-    spacing.Mode = 0  # proportional
-    spacing.Height = percent
+    spacing.Mode = mode
+    spacing.Height = height
     cursor.ParaLineSpacing = spacing
+
+
+def set_character(cursor, name, value):
+    if name == "CharPosture":
+        value = enum("com.sun.star.awt.FontSlant", "ITALIC" if value else "NONE")
+    elif name == "CharEscapement":
+        # "Automatic" super- and subscript, as the commands set them.
+        cursor.setPropertyValue("CharEscapementHeight", 58 if value else 100)
+        value = 14000 if value > 0 else -14000 if value < 0 else 0
+    cursor.setPropertyValue(name, value)
 
 
 class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
@@ -66,6 +85,12 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
             if url.Path == "query":
                 self.query(document, cursor, values["File"])
                 return
+            if url.Path == "inspect":
+                self.inspect(document, values["File"])
+                return
+            if url.Path == "goto":
+                self.go_to(document, cursor, values)
+                return
             if url.Path == "copyformat":
                 copied.clear()
                 source = self.sample(cursor)
@@ -88,11 +113,37 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
                 if name in values:
                     style.setPropertyValue(name, values[name])
         elif what == "paragraph":
-            for name in PARAGRAPH:
+            for name in PARAGRAPH + PARAGRAPH_MORE:
                 if name in values:
-                    cursor.setPropertyValue(name, values[name])
+                    value = values[name]
+                    if name == "BreakType":
+                        value = enum("com.sun.star.style.BreakType", value)
+                    cursor.setPropertyValue(name, value)
             if "LineSpacing" in values:
-                set_line_spacing(cursor, values["LineSpacing"])
+                set_line_spacing(cursor, values["LineSpacing"],
+                                 values.get("LineSpacingMode", 0))
+        elif what == "character":
+            for name in CHARACTER:
+                if name in values:
+                    set_character(cursor, name, values[name])
+        elif what == "link":
+            self.link(cursor, values["Text"], values["URL"])
+        elif what == "unlink":
+            target = self.link_range(cursor) or cursor
+            target.HyperLinkURL = ""
+        elif what == "table":
+            # LibreOffice's own insertion, but waited for.
+            helper = uno.getComponentContext().ServiceManager.createInstanceWithContext(
+                "com.sun.star.frame.DispatchHelper", uno.getComponentContext())
+            arguments = tuple(
+                PropertyValue(Name=name, Value=value) for name, value in
+                (("Columns", values["Columns"]), ("Rows", values["Rows"]),
+                 ("SynchronMode", True)))
+            helper.executeDispatch(self.frame, ".uno:InsertTable", "", 0, arguments)
+            table = document.getCurrentController().getViewCursor().TextTable
+            if table is not None:
+                table.HoriOrient = 3  # left
+                table.Width = values["Column"] * table.getColumns().getCount()
         elif what == "style":
             # The programmatic name, independent of LibreOffice's language.
             cursor.ParaStyleName = values["Name"]
@@ -127,6 +178,157 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
         # The first pass moves the pages, the second numbers them.
         index.update()
         index.update()
+
+    def link_range(self, cursor):
+        """The whole link around the start of the selection, or None."""
+        url = self.sample(cursor).HyperLinkURL
+        if not url:
+            return None
+        text = cursor.getText()
+        start = text.createTextCursorByRange(cursor.getStart())
+        paragraphs = text.createTextCursorByRange(start)
+        paragraphs.gotoStartOfParagraph(False)
+        paragraphs.gotoEndOfParagraph(True)
+        first = last = None
+        for paragraph in paragraphs.createEnumeration():
+            for portion in paragraph.createEnumeration():
+                if portion.TextPortionType != "Text":
+                    continue
+                if portion.HyperLinkURL == url:
+                    first = first or portion.getStart()
+                    last = portion.getEnd()
+                    continue
+                if last is not None and text.compareRegionStarts(start, last) >= 0:
+                    break
+                first = last = None
+        if first is None:
+            return None
+        found = text.createTextCursorByRange(first)
+        found.gotoRange(last, True)
+        return found
+
+    def link(self, cursor, shown, url):
+        """Makes or changes a link; `shown` replaces its text."""
+        target = None if cursor.getString() else self.link_range(cursor)
+        text = cursor.getText()
+        target = target or text.createTextCursorByRange(cursor)
+        if target.getString() != shown:
+            target.setString(shown)
+        target.HyperLinkURL = url
+        cursor.gotoRange(target.getEnd(), False)
+
+    def paragraphs(self, text):
+        """Every paragraph, those in tables included."""
+        for element in text.createEnumeration():
+            if element.supportsService("com.sun.star.text.TextTable"):
+                for name in element.getCellNames():
+                    yield from self.paragraphs(element.getCellByName(name))
+            else:
+                yield element
+
+    def headings(self, document):
+        for element in document.getText().createEnumeration():
+            if not element.supportsService("com.sun.star.text.TextTable"):
+                if element.OutlineLevel > 0:
+                    yield element
+
+    def places(self, document, what):
+        """Where the things of one kind are, in the order of the text."""
+        if what == "heading":
+            found = list(self.headings(document))
+        elif what == "footnote":
+            notes = document.getFootnotes()
+            found = [notes.getByIndex(i).getAnchor() for i in range(notes.getCount())]
+        elif what == "endnote":
+            notes = document.getEndnotes()
+            found = [notes.getByIndex(i).getAnchor() for i in range(notes.getCount())]
+        elif what == "comment":
+            service = "com.sun.star.text.textfield.Annotation"
+            found = [field.getAnchor() for field in document.getTextFields()
+                     if field.supportsService(service)]
+        elif what == "table":
+            tables = document.getTextTables()
+            found = [tables.getByIndex(i).getAnchor() for i in range(tables.getCount())]
+        else:
+            pictures = document.getGraphicObjects()
+            found = [pictures.getByIndex(i).getAnchor()
+                     for i in range(pictures.getCount())]
+        # Only those in the body can be put in order.
+        text = document.getText()
+        body = [place for place in found if place.getText() == text]
+        order = functools.cmp_to_key(lambda a, b: -text.compareRegionStarts(a, b))
+        return sorted(body, key=order)
+
+    def go_to(self, document, cursor, values):
+        """To page, line or thing number `Number`, or that many further."""
+        what, number = values["What"], values["Number"]
+        relative = values.get("Relative", False)
+        if what == "page":
+            if relative:
+                number += cursor.getPage()
+            cursor.jumpToLastPage()
+            cursor.jumpToPage(max(1, min(number, cursor.getPage())))
+        elif what == "line":
+            if not relative:
+                cursor.gotoRange(document.getText().getStart(), False)
+                number -= 1
+            if number > 0:
+                cursor.goDown(number, False)
+            elif number < 0:
+                cursor.goUp(-number, False)
+        else:
+            places = self.places(document, what)
+            if not places:
+                return
+            if relative:
+                text = document.getText()
+                here = cursor.getStart()
+                if cursor.getText() != text:
+                    here = text.getStart()
+                before = sum(1 for p in places
+                             if text.compareRegionStarts(p, here) > 0)
+                on = sum(1 for p in places
+                         if text.compareRegionStarts(p, here) == 0)
+                # The first one after here is number `before + on`.
+                index = before + on + number - 1 if number > 0 else before + number
+                index %= len(places)
+            else:
+                index = max(1, min(number, len(places))) - 1
+            cursor.gotoRange(places[index].getStart(), False)
+
+    def inspect(self, document, file):
+        """Writes what may not survive elsewhere to `file` as JSON."""
+        toolkit = uno.getComponentContext().ServiceManager.createInstanceWithContext(
+            "com.sun.star.awt.Toolkit", uno.getComponentContext())
+        device = toolkit.createScreenCompatibleDevice(1, 1)
+        known = {font.Name.lower() for font in device.getFontDescriptors()}
+        used = []
+        texts = [document.getText()]
+        styles = document.getStyleFamilies().getByName("PageStyles")
+        for style in (styles.getByIndex(i) for i in range(styles.getCount())):
+            if style.isInUse():
+                if style.HeaderIsOn:
+                    texts.append(style.HeaderText)
+                if style.FooterIsOn:
+                    texts.append(style.FooterText)
+        for text in texts:
+            for paragraph in self.paragraphs(text):
+                for portion in paragraph.createEnumeration():
+                    name = portion.CharFontName.split(";")[0]
+                    if name and name.lower() not in known and name not in used:
+                        used.append(name)
+        macros = False
+        libraries = document.BasicLibraries
+        for name in libraries.getElementNames():
+            if libraries.isLibraryLoaded(name):
+                macros = macros or bool(libraries.getByName(name).getElementNames())
+        self.answer(file, {"Fonts": used, "Macros": macros,
+                           "Frames": document.getTextFrames().getCount()})
+
+    def answer(self, file, result):
+        with open(file + ".tmp", "w", encoding="utf-8") as out:
+            json.dump(result, out)
+        os.replace(file + ".tmp", file)
 
     def sample(self, cursor):
         """Where to read formatting: the first selected character, as Word."""
@@ -167,20 +369,25 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
         """Writes the formatting at the cursor to `file` as JSON."""
         result = {}
         source = self.sample(cursor)
-        for name in PARAGRAPH + CHARACTER:
+        for name in PARAGRAPH + PARAGRAPH_MORE + CHARACTER:
             value = source.getPropertyValue(name)
             # Enums such as the posture become their names.
             result[name] = getattr(value, "value", value)
         spacing = source.ParaLineSpacing
-        result["LineSpacing"] = spacing.Height if spacing.Mode == 0 else 100
+        result["LineSpacing"] = spacing.Height
+        result["LineSpacingMode"] = spacing.Mode
         result["ParaStyleName"] = cursor.ParaStyleName
         page = self.page_style(document, cursor)
         for name in PAGE:
             result[name] = page.getPropertyValue(name)
         result["Selection"] = cursor.getString()[:200]
-        with open(file + ".tmp", "w", encoding="utf-8") as out:
-            json.dump(result, out)
-        os.replace(file + ".tmp", file)
+        result["HyperLinkURL"] = source.HyperLinkURL
+        link = None if cursor.getString() else self.link_range(cursor)
+        if link is not None:
+            result["Selection"] = link.getString()[:200]
+        result["Headings"] = [p.getString()[:100]
+                              for _, p in zip(range(100), self.headings(document))]
+        self.answer(file, result)
 
     def addStatusListener(self, listener, url):
         pass

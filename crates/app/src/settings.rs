@@ -9,15 +9,51 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// What can be chosen as the language of the interface; "" is the system's.
+pub const LANGUAGES: [&str; 3] = ["", "de", "en"];
+
+/// What the quick access bar in the title can hold.
+pub const QUICK: [&str; 8] = [
+    "new",
+    "open",
+    "save",
+    "print",
+    "export-pdf",
+    "undo",
+    "redo",
+    "spelling",
+];
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// The name for comments and changes.
     pub author: String,
     pub dark: bool,
     pub ruler: bool,
+    /// Offered above what the mouse selects.
+    pub mini_toolbar: bool,
+    /// "odt" or "docx", for new documents.
+    pub default_format: String,
+    pub language: String,
+    pub quick: Vec<String>,
     #[serde(skip)]
     store: PathBuf,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            author: String::new(),
+            dark: false,
+            ruler: false,
+            mini_toolbar: true,
+            default_format: "odt".into(),
+            language: String::new(),
+            quick: ["save", "undo", "redo"].map(str::to_owned).into(),
+            store: PathBuf::new(),
+        }
+    }
 }
 
 impl Settings {
@@ -32,6 +68,10 @@ impl Settings {
         if settings.author.is_empty() {
             let account = std::env::var("USERNAME").or_else(|_| std::env::var("USER"));
             settings.author = account.unwrap_or_default();
+        }
+        // Only what is offered; the file may have been edited.
+        if settings.default_format != "docx" {
+            settings.default_format = "odt".into();
         }
         settings.store = store;
         settings

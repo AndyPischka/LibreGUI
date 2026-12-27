@@ -8,11 +8,13 @@ mod backup;
 mod commands;
 mod dialogs;
 mod engine;
+mod find;
 mod i18n;
 mod icons;
 mod input;
 mod keytips;
 mod lock;
+mod options;
 mod panels;
 mod recent;
 mod review;
@@ -29,12 +31,13 @@ use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, SystemTime};
 
 use eframe::egui::{self, Vec2, ViewportCommand};
-use protocol::{Area, Edit, Reply, Request};
+use protocol::{Area, Edit, Loss, Reply, Request};
 
 use backup::{Orphan, Session};
 use commands::{Cmd, Command, Gui, Run, Shortcut};
-use dialogs::{Dialog, Info, Kind};
+use dialogs::{Answer, Dialog, Info, Kind, Shape};
 use engine::Engine;
+use find::{Find, Page, Query};
 pub use i18n::Texts;
 use input::Translator;
 use keytips::{Act, Level, Tips};
@@ -132,6 +135,9 @@ struct Document {
 pub struct Editor {
     ctx: egui::Context,
     texts: Texts,
+    /// The system's, for the units and for new documents.
+    locale: String,
+    document_language: String,
     program: PathBuf,
     engine: Option<Engine>,
     state: State,
@@ -170,6 +176,12 @@ pub struct Editor {
     /// The navigation pane, while shown.
     navigation: Option<Navigation>,
     dialog: Option<Dialog>,
+    /// Word's window "Find and Replace".
+    find: Option<Find>,
+    /// What was searched for last.
+    searched: String,
+    /// The question on screen, to tell its first frame.
+    question: Option<&'static str>,
     /// The dialog to open when the formatting at the cursor arrives.
     wanted: Option<Kind>,
     shortcuts: Vec<Shortcut>,
@@ -198,6 +210,12 @@ impl Editor {
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
         let settings = Settings::load(backups.with_file_name("settings.json"));
         theme::apply(ctx, settings.dark);
+        let locale = texts.locale().to_owned();
+        let document_language = texts.get("document-language");
+        let texts = match settings.language.is_empty() {
+            true => texts,
+            false => Texts::in_language(&settings.language, &locale),
+        };
         let session = Session::start(&backups);
         if let Err(error) = &session {
             eprintln!("no backups: {error}");
@@ -214,6 +232,9 @@ impl Editor {
             palette: Palette::default(),
             navigation: None,
             dialog: None,
+            find: None,
+            searched: String::new(),
+            question: None,
             wanted: None,
             view_focused: false,
             pasting: None,
@@ -227,6 +248,8 @@ impl Editor {
             ruler: Ruler::default(),
             ruler_due: None,
             texts,
+            locale,
+            document_language,
             program,
             engine: None,
             state: State::Empty,
@@ -367,7 +390,11 @@ impl Editor {
 
     /// The search text that was not found.
     pub fn not_found(&self) -> Option<&str> {
-        self.navigation.as_ref()?.not_found.as_deref()
+        let in_window = self
+            .find
+            .as_ref()
+            .and_then(|find| find.not_found.as_deref());
+        in_window.or_else(|| self.navigation.as_ref()?.not_found.as_deref())
     }
 
     /// For tests: ends the engine process the hard way.
@@ -466,6 +493,7 @@ impl Editor {
             ..Formatting::default()
         };
         self.dialog = None;
+        self.find = None;
         self.wanted = None;
         self.printing = None;
         self.review = Review::default();
@@ -489,7 +517,7 @@ impl Editor {
         let request = match source {
             Source::File(path) => Request::Open { doc, path },
             Source::Empty => {
-                let language = self.texts.get("document-language");
+                let language = self.document_language.clone();
                 Request::New { doc, language }
             }
         };
@@ -536,7 +564,17 @@ impl Editor {
     }
 
     fn save_as(&mut self) {
-        self.save_as_type("odt");
+        // As the document is, so that a Word file does not quietly turn into
+        // something else; a new one gets the chosen format.
+        let own = self.document.path.as_deref().and_then(Path::extension);
+        let own = own.and_then(|e| e.to_str()).map(str::to_lowercase);
+        let first = match own.as_deref() {
+            Some("odt") => "odt",
+            Some("docx") => "docx",
+            _ => &self.settings.default_format,
+        };
+        let first = first.to_owned();
+        self.save_as_type(&first);
     }
 
     /// Asks for a name, suggesting `first` as the format.
@@ -559,7 +597,8 @@ impl Editor {
         }
     }
 
-    /// Saves in the format of the extension; without a known one as ODT.
+    /// Saves in the format of the extension; without a known one in the
+    /// chosen one.
     pub fn save_to(&mut self, path: PathBuf) {
         // A second save would find the file locked again by the first.
         if !matches!(self.state, State::Open(_)) || self.saving {
@@ -572,7 +611,8 @@ impl Editor {
         });
         if !known {
             let mut name = path.file_name().unwrap_or_default().to_owned();
-            name.push(".odt");
+            name.push(".");
+            name.push(&self.settings.default_format);
             path.set_file_name(name);
         }
         // Gone is fine, changed is not: someone else's work would be lost.
@@ -732,8 +772,13 @@ impl Editor {
                 {
                     self.recent.add(file);
                 }
+                let first = matches!(self.state, State::Loading);
                 self.state = State::Open((width, height));
                 self.view.pages = pages;
+                // Fonts the document asks for and this computer lacks.
+                if first && matches!(self.source, Source::File(_)) {
+                    self.send(&Request::Inspect { doc: current });
+                }
             }
             Reply::Failed { doc, message } if doc == current => {
                 let message = self.texts.with("error-open", "detail", &message);
@@ -759,7 +804,13 @@ impl Editor {
                 self.translator.copied(&text);
                 self.ctx.copy_text(text);
             }
-            Reply::Saved { doc, path, error } if doc == current => self.saved(path, error),
+            Reply::Saved {
+                doc,
+                path,
+                error,
+                lost,
+            } if doc == current => self.saved(path, error, &lost),
+            Reply::Inspected { doc, missing } if doc == current => self.inspected(&missing),
             Reply::Fonts { doc, json } if doc == current => self.format.set_fonts(&json),
             Reply::Comments { doc, json } if doc == current => {
                 if let Some(cmd) = self.review.set_comments(&json) {
@@ -783,8 +834,11 @@ impl Editor {
                 self.view.graphic = area;
             }
             Reply::SearchNotFound { doc } if doc == current => {
-                if let Some(navigation) = &mut self.navigation {
-                    navigation.not_found = Some(navigation.query.clone());
+                let text = Some(self.searched.clone());
+                if let Some(find) = &mut self.find {
+                    find.not_found = text;
+                } else if let Some(navigation) = &mut self.navigation {
+                    navigation.not_found = text;
                 }
             }
             Reply::Info { doc, json } if doc == current => {
@@ -813,7 +867,33 @@ impl Editor {
         }
     }
 
-    fn saved(&mut self, path: PathBuf, error: Option<String>) {
+    /// Says which fonts are missing and what is shown in their place.
+    fn inspected(&mut self, missing: &[(String, Option<String>)]) {
+        if missing.is_empty() || self.notice.is_some() {
+            return;
+        }
+        // A PDF writes "DejaVu Sans" as one word; the list of fonts knows where
+        // the spaces go.
+        let installed = |name: &str| {
+            let same = |f: &&String| f.replace(' ', "") == name.replace(' ', "");
+            let found = self.format.fonts.iter().find(same);
+            found.map_or(name, String::as_str).to_owned()
+        };
+        let fonts: Vec<String> = missing
+            .iter()
+            .map(|(font, substitute)| match substitute {
+                Some(substitute) => self.texts.with_all(
+                    "font-replaced",
+                    &[("font", font), ("substitute", &installed(substitute))],
+                ),
+                None => font.clone(),
+            })
+            .collect();
+        let fonts = fonts.join(", ");
+        self.notice = Some(self.texts.with("fonts-missing", "fonts", &fonts));
+    }
+
+    fn saved(&mut self, path: PathBuf, error: Option<String>, lost: &[Loss]) {
         self.saving = false;
         match error {
             Some(error) => {
@@ -830,6 +910,20 @@ impl Editor {
                 self.lock(&path);
                 self.seen = stamp(&path);
                 self.recent.add(&path);
+                if !lost.is_empty() {
+                    let what: Vec<String> = lost
+                        .iter()
+                        .map(|loss| {
+                            self.texts.get(match loss {
+                                Loss::Formatting => "lost-formatting",
+                                Loss::Frames => "lost-frames",
+                                Loss::Macros => "lost-macros",
+                            })
+                        })
+                        .collect();
+                    let what = what.join(", ");
+                    self.notice = Some(self.texts.with("saved-with-loss", "what", &what));
+                }
                 self.document.path = Some(path);
                 self.document.modified = false;
                 self.document.unsaved = false;
@@ -916,12 +1010,18 @@ impl Editor {
             Cmd::Run(command) => self.run_command(command),
             Cmd::With { name, arguments } => self.command_with(name, arguments),
             Cmd::Open(path) => self.open(path),
-            Cmd::Author(name) => self.set_author(name),
+            Cmd::Options(settings) => self.apply_settings(*settings),
         }
     }
 
     fn command_with(&mut self, name: &str, arguments: String) {
         let replaces = name == ".uno:ExecuteSearch" && arguments.contains("\"value\":3");
+        if name == ".uno:ExecuteSearch"
+            && let Ok(values) = serde_json::from_str::<serde_json::Value>(&arguments)
+            && let Some(text) = values["SearchItem.SearchString"]["value"].as_str()
+        {
+            text.clone_into(&mut self.searched);
+        }
         let name = name.to_owned();
         self.edit(Edit::CommandWith { name, arguments });
         // Searching does not count as a change, replacing does.
@@ -1030,6 +1130,8 @@ impl Editor {
                 self.settings.save();
             }
             Gui::Search => self.palette.focus = true,
+            Gui::Options => self.dialog = Some(Dialog::options(&self.settings, 0)),
+            Gui::Author => self.dialog = Some(Dialog::options(&self.settings, 0)),
             // The rest needs a document.
             _ if !open => {}
             Gui::ExportPdf => self.export_pdf_as(),
@@ -1040,10 +1142,14 @@ impl Editor {
             }
             Gui::Cut => self.edit(Edit::Cut),
             Gui::Copy => self.edit(Edit::Copy),
-            Gui::Find | Gui::Replace => {
+            // As in Word: Find is the pane, Replace and Go To are the window.
+            Gui::Find => {
                 let navigation = self.navigation.get_or_insert_default();
                 navigation.focus = true;
             }
+            Gui::Replace => self.show_find(Page::Replace),
+            Gui::GoTo => self.show_find(Page::GoTo),
+            Gui::TableDialog => self.dialog = Some(Dialog::table()),
             Gui::Navigation => match self.navigation {
                 Some(_) => self.navigation = None,
                 None => self.navigation = Some(Navigation::default()),
@@ -1051,13 +1157,13 @@ impl Editor {
             Gui::FontDialog => self.ask_formatting(Kind::Font),
             Gui::ParagraphDialog => self.ask_formatting(Kind::Paragraph),
             Gui::MarginsDialog => self.ask_formatting(Kind::Margins),
+            Gui::PaperDialog => self.ask_formatting(Kind::Paper),
             Gui::Link => self.ask_formatting(Kind::Link),
             Gui::Comment => {
                 if let Some(cursor) = self.view.cursor {
                     self.review.start_comment(cursor);
                 }
             }
-            Gui::Author => self.dialog = Some(Dialog::Author(self.settings.author.clone())),
             Gui::Language => {
                 let status = self.format.value("LanguageStatus");
                 let current = status.split(';').next().unwrap_or_default();
@@ -1099,10 +1205,41 @@ impl Editor {
         self.edit(Edit::Command(command.to_owned()));
     }
 
-    fn set_author(&mut self, name: String) {
-        self.send(&Request::Author { name: name.clone() });
-        self.settings.author = name;
+    fn show_find(&mut self, page: Page) {
+        match &mut self.find {
+            Some(find) => find.show_page(page),
+            None => {
+                // What the pane was searching for comes along.
+                let pane = self.navigation.as_ref();
+                let query = pane.map_or_else(Query::default, |n| n.query.clone());
+                self.find = Some(Find::new(page, query));
+            }
+        }
+    }
+
+    /// What the Options dialog was left with.
+    fn apply_settings(&mut self, chosen: Settings) {
+        let old = std::mem::replace(&mut self.settings, chosen);
         self.settings.save();
+        if old.dark != self.settings.dark {
+            theme::apply(&self.ctx, self.settings.dark);
+        }
+        self.format.dark = self.settings.dark;
+        self.format.ruler = self.settings.ruler;
+        if self.settings.ruler && !old.ruler {
+            self.ruler_due = Some(self.ctx.input(|i| i.time));
+        }
+        if old.author != self.settings.author {
+            let name = self.settings.author.clone();
+            self.send(&Request::Author { name });
+        }
+        if old.language != self.settings.language {
+            self.texts = Texts::in_language(&self.settings.language, &self.locale);
+            self.shortcuts = commands::shortcuts(&self.texts);
+            self.ribbon.forget_widths();
+            // Holds a message in the old language.
+            self.notice = None;
+        }
     }
 
     /// The access keys on screen.
@@ -1190,61 +1327,43 @@ impl Editor {
                 self.perform_cmd(cmd);
             }
         } else if let Some(action) = self.confirm.clone() {
-            let mut answer = None;
-            let modal = egui::Modal::new(egui::Id::unique("unsaved")).show(ctx, |ui| {
-                ui.heading(self.texts.get("unsaved-title"));
-                ui.label(self.texts.with("unsaved-text", "name", &self.name()));
-                ui.horizontal(|ui| {
-                    for key in ["unsaved-save", "unsaved-discard", "cancel"] {
-                        if ui.button(self.texts.get(key)).clicked() {
-                            answer = Some(key);
-                        }
-                    }
-                });
-            });
-            if modal.should_close() {
-                answer = answer.or(Some("cancel"));
-            }
-            if let Some(answer) = answer {
+            // Word's question, with its three answers.
+            let name = self.name();
+            let text = self.texts.with("unsaved-text", "name", &name);
+            let mut shape = Shape::new(self.texts.get("unsaved-title"), 420.0);
+            shape.ok = Some(self.texts.get("unsaved-save"));
+            shape.second = Some(self.texts.get("unsaved-discard"));
+            if let Some(answer) = self.ask(ctx, "unsaved", shape, &text) {
                 self.confirm = None;
                 match answer {
-                    "unsaved-save" => {
+                    Answer::Ok => {
                         self.after_save = Some(action);
                         self.save();
                     }
-                    "unsaved-discard" => {
+                    Answer::Extra => {
                         self.document.modified = false;
                         self.document.unsaved = false;
                         self.perform(action);
                     }
-                    _ => {}
+                    Answer::Cancel => {}
                 }
             }
         } else if let Some(path) = self.overwrite.clone() {
-            let mut answer = None;
-            let modal = egui::Modal::new(egui::Id::unique("overwrite")).show(ctx, |ui| {
-                ui.heading(self.texts.get("changed-title"));
-                ui.label(self.texts.with("changed-text", "name", &self.name()));
-                ui.horizontal(|ui| {
-                    for key in ["changed-overwrite", "save-as", "cancel"] {
-                        if ui.button(self.texts.get(key)).clicked() {
-                            answer = Some(key);
-                        }
-                    }
-                });
-            });
-            if modal.should_close() {
-                answer = answer.or(Some("cancel"));
-            }
-            if let Some(answer) = answer {
+            let name = self.name();
+            let text = self.texts.with("changed-text", "name", &name);
+            let mut shape = Shape::new(self.texts.get("changed-title"), 440.0);
+            // Enter takes the way that loses nothing.
+            shape.ok = Some(self.texts.get("save-as"));
+            shape.second = Some(self.texts.get("changed-overwrite"));
+            if let Some(answer) = self.ask(ctx, "overwrite", shape, &text) {
                 self.overwrite = None;
                 match answer {
-                    "changed-overwrite" => {
+                    Answer::Ok => self.save_as(),
+                    Answer::Extra => {
                         self.seen = stamp(&path);
                         self.save_to(path);
                     }
-                    "save-as" => self.save_as(),
-                    _ => self.after_save = None,
+                    Answer::Cancel => self.after_save = None,
                 }
             }
         } else if let Some(orphan) = self.orphans.first().cloned() {
@@ -1253,21 +1372,22 @@ impl Editor {
                 || self.texts.get("untitled"),
                 |n| n.to_string_lossy().into_owned(),
             );
-            let mut answer = None;
-            egui::Modal::new(egui::Id::unique("recovery")).show(ctx, |ui| {
-                ui.heading(self.texts.get("recovery-title"));
-                ui.label(self.texts.with("recovery-text", "name", &name));
-                ui.horizontal(|ui| {
-                    for key in ["recovery-restore", "recovery-discard", "recovery-later"] {
-                        if ui.button(self.texts.get(key)).clicked() {
-                            answer = Some(key);
-                        }
-                    }
-                });
-            });
-            match answer {
-                Some("recovery-restore") => {
-                    self.orphans.remove(0);
+            let mut text = self.texts.with("recovery-text", "name", &name);
+            if self.orphans.len() > 1 {
+                let more = (self.orphans.len() - 1).to_string();
+                text.push_str("\n\n");
+                text.push_str(&self.texts.with("recovery-more", "count", &more));
+            }
+            let mut shape = Shape::new(self.texts.get("recovery-title"), 440.0);
+            shape.ok = Some(self.texts.get("recovery-restore"));
+            shape.second = Some(self.texts.get("recovery-discard"));
+            shape.cancel = Some(self.texts.get("recovery-later"));
+            match self.ask(ctx, "recovery", shape, &text) {
+                Some(Answer::Ok) => {
+                    // One window shows one document: restoring the next would
+                    // drop this one's backup. The others come at the next
+                    // start.
+                    self.orphans.clear();
                     let source = Source::File(orphan.file.clone());
                     let backed_up = stamp(&orphan.file);
                     self.load(source, orphan.original.clone());
@@ -1278,15 +1398,36 @@ impl Editor {
                     self.document.unsaved = true;
                     self.recovered = Some(orphan);
                 }
-                Some("recovery-discard") => {
+                Some(Answer::Extra) => {
                     orphan.remove();
                     self.orphans.remove(0);
+                    // The next one is a new question.
+                    self.question = None;
                 }
                 // Stays on disk and is offered again next time.
-                Some(_) => self.orphans.clear(),
+                Some(Answer::Cancel) => self.orphans.clear(),
                 None => {}
             }
         }
+    }
+
+    /// One of the questions that have no fields, with OK as the default.
+    fn ask(
+        &mut self,
+        ctx: &egui::Context,
+        which: &'static str,
+        mut shape: Shape,
+        text: &str,
+    ) -> Option<Answer> {
+        let fresh = self.question.replace(which) != Some(which);
+        shape.focus_ok = true;
+        let answer = dialogs::modal(ctx, &self.texts, shape, fresh, |ui| {
+            ui.label(text);
+        });
+        if answer.is_some() {
+            self.question = None;
+        }
+        answer
     }
 
     /// A question waits for an answer.
@@ -1294,6 +1435,8 @@ impl Editor {
         self.confirm.is_some()
             || self.overwrite.is_some()
             || self.dialog.is_some()
+            // Keys typed before the dialog is there are not for the document.
+            || self.wanted.is_some()
             || !self.orphans.is_empty()
     }
 
@@ -1348,7 +1491,8 @@ impl Editor {
         if typing {
             self.view.selected_at = None;
         }
-        if typing || self.view.selection.is_empty() || self.is_busy() {
+        let off = !self.settings.mini_toolbar || self.is_busy();
+        if typing || off || self.view.selection.is_empty() {
             return;
         }
         egui::Area::new(egui::Id::unique("mini-toolbar"))
@@ -1400,6 +1544,7 @@ impl Editor {
                 &self.texts,
                 &self.format,
                 document,
+                &self.settings.quick,
                 &mut self.palette,
                 &mut out,
             );
@@ -1457,6 +1602,8 @@ impl Editor {
         // Asked now: closing a dialog must not let the same click through.
         let busy_now = self.is_busy();
         let mut focused = false;
+        // Of the last frame: Escape in a field already takes the focus away.
+        let typed_elsewhere = !self.view_focused;
         egui::CentralPanel::default()
             .frame(egui::Frame::new())
             .show(ui, |ui| match &self.state {
@@ -1533,6 +1680,11 @@ impl Editor {
             });
         self.view_focused = focused;
         self.mini_toolbar(&ctx, &mut beside_out);
+        if let Some(find) = &mut self.find
+            && !find.show(&ctx, &self.texts, typed_elsewhere, &mut beside_out)
+        {
+            self.find = None;
+        }
         self.refresh_ruler();
         for cmd in out.into_iter().chain(beside_out) {
             self.perform_cmd(cmd);

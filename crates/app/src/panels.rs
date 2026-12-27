@@ -8,8 +8,10 @@
 use eframe::egui::{self, Key, Modifiers, RichText, Ui, WidgetInfo, vec2};
 
 use crate::commands::{self, Cmd};
+use crate::find::{Query, Search};
 use crate::i18n::Texts;
 use crate::ribbon::{focus_ring, icon_button};
+use crate::settings::QUICK;
 use crate::state::Formatting;
 use crate::view::{ZOOM_MAX, ZOOM_MIN};
 
@@ -22,57 +24,17 @@ pub struct Palette {
     pub focus: bool,
 }
 
-/// The navigation pane with find and replace.
+/// The navigation pane with the search field.
 #[derive(Default)]
 pub struct Navigation {
-    pub query: String,
-    pub replacement: String,
-    pub match_case: bool,
+    pub query: Query,
     /// Take the keyboard in the next frame.
     pub focus: bool,
     /// What the last search did not find.
     pub not_found: Option<String>,
 }
 
-/// What `.uno:ExecuteSearch` can do.
-#[derive(Debug, Clone, Copy)]
-pub enum Search {
-    Next,
-    Previous,
-    Replace,
-    ReplaceAll,
-}
-
 impl Navigation {
-    pub fn command(&self, search: Search) -> Cmd {
-        // SvxSearchCmd and TransliterationModules of LibreOffice.
-        let (command, backward) = match search {
-            Search::Next => (0, false),
-            Search::Previous => (0, true),
-            Search::Replace => (2, false),
-            Search::ReplaceAll => (3, false),
-        };
-        let ignore_case = if self.match_case { 0 } else { 256 };
-        Cmd::with(
-            ".uno:ExecuteSearch",
-            &[
-                (
-                    "SearchItem.SearchString",
-                    "string",
-                    self.query.as_str().into(),
-                ),
-                (
-                    "SearchItem.ReplaceString",
-                    "string",
-                    self.replacement.as_str().into(),
-                ),
-                ("SearchItem.Command", "long", command.into()),
-                ("SearchItem.Backward", "boolean", backward.into()),
-                ("SearchItem.TransliterateFlags", "long", ignore_case.into()),
-            ],
-        )
-    }
-
     /// `false` once closed.
     pub fn show(&mut self, ui: &mut Ui, texts: &Texts, out: &mut Vec<Cmd>) -> bool {
         let mut open = true;
@@ -85,7 +47,7 @@ impl Navigation {
             });
         });
         let mut search = None;
-        let field = egui::TextEdit::singleline(&mut self.query)
+        let field = egui::TextEdit::singleline(&mut self.query.text)
             .hint_text(texts.get("search-field"))
             .desired_width(f32::INFINITY);
         let field = ui.add(field);
@@ -115,7 +77,7 @@ impl Navigation {
             }
             open &= !escape;
         }
-        ui.checkbox(&mut self.match_case, texts.get("match-case"));
+        ui.checkbox(&mut self.query.match_case, texts.get("match-case"));
         ui.horizontal(|ui| {
             if ui.button(texts.get("find-next")).clicked() {
                 search = Some(Search::Next);
@@ -124,25 +86,14 @@ impl Navigation {
                 search = Some(Search::Previous);
             }
         });
-        ui.separator();
-        let replacement = egui::TextEdit::singleline(&mut self.replacement)
-            .hint_text(texts.get("replace-field"))
-            .desired_width(f32::INFINITY);
-        let replacement = ui.add(replacement);
-        name(ui, &replacement, texts.get("replace-field"));
-        ui.horizontal(|ui| {
-            if ui.button(texts.get("replace-one")).clicked() {
-                search = Some(Search::Replace);
-            }
-            if ui.button(texts.get("replace-all")).clicked() {
-                search = Some(Search::ReplaceAll);
-            }
-        });
+        if ui.button(texts.get("replace")).clicked() {
+            out.push(Cmd::id("replace"));
+        }
         if let Some(search) = search
-            && !self.query.is_empty()
+            && !self.query.text.is_empty()
         {
             self.not_found = None;
-            out.push(self.command(search));
+            out.push(self.query.command(search));
         }
         if let Some(text) = &self.not_found {
             ui.colored_label(
@@ -165,16 +116,25 @@ pub fn title(
     texts: &Texts,
     format: &Formatting,
     document: Option<(&str, &str)>,
+    quick: &[String],
     palette: &mut Palette,
     out: &mut Vec<Cmd>,
 ) {
     ui.horizontal(|ui| {
-        ui.add_enabled_ui(document.is_some(), |ui| {
-            for id in ["save", "undo", "redo"] {
+        {
+            for id in quick {
+                let id = id.as_str();
+                // Settings are a file someone may have edited.
+                if !QUICK.contains(&id) {
+                    continue;
+                }
                 let command = commands::command(id);
-                let possible = command
-                    .state_name()
-                    .is_none_or(|state| format.is_possible(state));
+                // New and open need no document.
+                let possible = matches!(id, "new" | "open")
+                    || document.is_some()
+                        && command
+                            .state_name()
+                            .is_none_or(|state| format.is_possible(state));
                 ui.add_enabled_ui(possible, |ui| {
                     let label = texts.get(id);
                     let button =
@@ -186,7 +146,7 @@ pub fn title(
                     }
                 });
             }
-        });
+        }
         ui.separator();
         if let Some((name, status)) = document {
             ui.strong(name);
@@ -202,6 +162,8 @@ impl Palette {
     fn show(&mut self, ui: &mut Ui, texts: &Texts, out: &mut Vec<Cmd>) {
         let results = commands::search(texts, &self.query);
         let results = &results[..results.len().min(8)];
+        let missing = commands::missing(texts, &self.query);
+        let missing = &missing[..missing.len().min(3)];
         self.selected = self.selected.min(results.len().saturating_sub(1));
         // Before the field sees them.
         let id = egui::Id::unique("command-search");
@@ -245,7 +207,7 @@ impl Palette {
             .show(ui.ctx(), |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_width(360.0);
-                    if results.is_empty() {
+                    if results.is_empty() && missing.is_empty() {
                         ui.label(texts.get("no-command"));
                     }
                     for (i, command) in results.iter().enumerate() {
@@ -261,6 +223,11 @@ impl Palette {
                         if ui.add(button).clicked() {
                             run = Some(command);
                         }
+                    }
+                    for id in missing {
+                        let key = format!("missing-{id}");
+                        ui.strong(texts.with("not-yet", "name", &texts.get(&key)));
+                        ui.label(texts.attribute(&key, "instead").unwrap_or_default());
                     }
                 });
             });

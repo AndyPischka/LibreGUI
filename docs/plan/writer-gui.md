@@ -235,9 +235,15 @@ Bedienelement mit Namen für AccessKit, Kontrast der Textfarben nach WCAG AA (eg
 lag bei blassem Text und Warnfarben darunter), Bedienung bei 200 %. Nicht geprüft:
 mit einem echten Screenreader. Der Dokumentinhalt ist nicht vorlesbar (P3).
 
-Offen gegenüber der Spezifikation, in keinem Meilenstein eingeplant: `.docx` als
+Nachgezogen aus der Spezifikation, in keinem Meilenstein eingeplant: `.docx` als
 wählbares Standardformat, Wahl der Oberflächensprache, „Gehe zu“, Hinweis auf
-Ersatzschriften, Treffer der Befehlssuche für Befehle, die es nicht gibt.
+Ersatzschriften und auf Verluste beim Speichern, ein erklärender Satz zu jedem
+Befehl, anpassbarer Schnellzugriff, Treffer der Befehlssuche für Befehle, die es
+nicht gibt. Die Dialoge sind nach Word 16 aufgebaut
+(`crates/app/tests/dialogs.rs`).
+
+Offen: die Ribbon-Befehle aus §4 der Spezifikation mit P2 oder P3, etwa Zellen
+verbinden, Sortieren, Spalten und „Wörter zählen“.
 
 ## M6: Drei Plattformen und Auslieferung
 

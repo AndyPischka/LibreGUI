@@ -285,8 +285,13 @@ impl View {
             }
             self.hint_change(&response, origin, &beside);
             response.context_menu(menu);
+            // While a dialog is open, the keys are the dialog's.
             if keyboard {
                 focused = focus(ui, response.id, response.clicked());
+            } else {
+                ui.memory_mut(|memory| memory.surrender_focus(response.id));
+            }
+            if keyboard {
                 self.paint_cursor(ui, &painter, origin, focused);
             }
             self.paint_frame(&painter, origin, ui.input(|i| i.pointer.interact_pos()));

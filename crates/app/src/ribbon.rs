@@ -224,6 +224,11 @@ struct Draw<'a> {
 }
 
 impl Ribbon {
+    /// For another language, whose labels are of other widths.
+    pub fn forget_widths(&mut self) {
+        self.widths.clear();
+    }
+
     /// The row of tabs, with the File menu first.
     pub fn tabs(
         &mut self,
@@ -271,6 +276,7 @@ impl Ribbon {
                     "export-pdf",
                     "print",
                     "close-document",
+                    "options",
                 ] {
                     draw.entry(ui, id);
                 }
@@ -541,9 +547,14 @@ impl Draw<'_> {
             }
             Group::Styles => self.gallery(ui, tiles),
             Group::Editing => {
-                for id in ["find", "replace", "select-all"] {
-                    self.small(ui, id);
-                }
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        for id in ["find", "replace", "goto"] {
+                            self.small(ui, id);
+                        }
+                    });
+                    self.small(ui, "select-all");
+                });
             }
             Group::Pages => self.big(ui, "page-break"),
             Group::Tables => self.table(ui),
@@ -584,7 +595,13 @@ impl Draw<'_> {
                     self.offer_menu(&button, "orientation");
                     let name = self.texts.get("paper");
                     let button = drop_button(ui, &name, |ui| {
-                        for id in ["paper-a4", "paper-a5", "paper-letter", "paper-legal"] {
+                        for id in [
+                            "paper-a4",
+                            "paper-a5",
+                            "paper-letter",
+                            "paper-legal",
+                            "paper-more",
+                        ] {
                             self.entry(ui, id);
                         }
                     });
@@ -938,7 +955,11 @@ impl Draw<'_> {
         let name = self.texts.get("table");
         let button = ui
             .add_enabled_ui(!self.format.in_table(), |ui| {
-                drop_button(ui, &name, |ui| self.table_grid(ui))
+                drop_button(ui, &name, |ui| {
+                    self.table_grid(ui);
+                    ui.separator();
+                    self.entry(ui, "table-dialog");
+                })
             })
             .inner;
         self.offer_menu(&button, "table-size");
