@@ -204,10 +204,17 @@ pub unsafe fn init(
     profile_url: &std::ffi::CStr,
 ) -> Result<*mut Office, libloading::Error> {
     // Small or missing sofficeapp.dll means a merged build, as in LibreOfficeKitInit.h.
-    let app = program_dir.join("sofficeapp.dll");
+    let (app, merged) = if cfg!(windows) {
+        ("sofficeapp.dll", "mergedlo.dll")
+    } else if cfg!(target_os = "macos") {
+        ("libsofficeapp.dylib", "libmergedlo.dylib")
+    } else {
+        ("libsofficeapp.so", "libmergedlo.so")
+    };
+    let app = program_dir.join(app);
     let library = match app.metadata() {
         Ok(meta) if meta.len() > 1000 => app,
-        _ => program_dir.join("mergedlo.dll"),
+        _ => program_dir.join(merged),
     };
 
     unsafe {

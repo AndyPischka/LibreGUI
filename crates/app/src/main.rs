@@ -1,23 +1,25 @@
-//! The GUI. So far an empty window; the document view comes with the viewer milestone.
+//! LibreGui. The same program also runs as the engine process (`--engine`).
 
-use eframe::egui;
+// No console window behind the GUI in release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[derive(Default)]
-struct LibreGui;
-
-impl eframe::App for LibreGui {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.heading("LibreGui");
-            ui.label("Noch kein Dokument.");
-        });
-    }
-}
+use std::path::PathBuf;
 
 fn main() -> eframe::Result {
+    let argument = std::env::args_os().nth(1);
+    if argument.as_deref().is_some_and(|a| a == app::ENGINE_FLAG) {
+        engine_host::serve();
+    }
+    let program = std::env::current_exe().map_err(|e| eframe::Error::AppCreation(e.into()))?;
     eframe::run_native(
         "LibreGui",
         eframe::NativeOptions::default(),
-        Box::new(|_| Ok(Box::new(LibreGui))),
+        Box::new(move |cc| {
+            let mut viewer = app::Viewer::new(&cc.egui_ctx, program);
+            if let Some(path) = argument {
+                viewer.open(PathBuf::from(path));
+            }
+            Ok(Box::new(viewer))
+        }),
     )
 }

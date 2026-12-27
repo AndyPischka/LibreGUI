@@ -83,6 +83,22 @@ pub fn exit_process(code: i32) -> ! {
     std::process::exit(code)
 }
 
+/// How much larger than requested LibreOffice draws.
+///
+/// Writer assumes that its off-screen devices have 96 DPI, but on Windows they
+/// have the system DPI. With display scaling every tile would be enlarged by
+/// that ratio, leaving gaps between neighbouring tiles.
+fn render_scale() -> f64 {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
+        // SAFETY: no preconditions.
+        f64::from(unsafe { GetDpiForSystem() }) / 96.0
+    }
+    #[cfg(not(windows))]
+    1.0
+}
+
 /// The LibreOffice instance of this process. Not `Send`: stay on one thread.
 pub struct Office {
     raw: NonNull<lok_sys::Office>,
@@ -307,6 +323,10 @@ impl Document<'_> {
         let paint = entry!(self.raw, DocumentClass, paintTile)?;
         let mode = entry!(self.raw, DocumentClass, getTileMode)?;
         let mut pixels = vec![0u8; width as usize * height as usize * 4];
+        // Ask for a correspondingly larger region; see `render_scale`.
+        let enlarge = render_scale();
+        let tile_width = (f64::from(area.width) * enlarge).round() as i32;
+        let tile_height = (f64::from(area.height) * enlarge).round() as i32;
         // SAFETY: the buffer holds width * height * 4 bytes as paintTile requires.
         unsafe {
             paint(
@@ -316,8 +336,8 @@ impl Document<'_> {
                 height as i32,
                 area.x,
                 area.y,
-                area.width,
-                area.height,
+                tile_width,
+                tile_height,
             );
         }
         if unsafe { mode(self.raw.as_ptr()) } == lok_sys::TILEMODE_BGRA {

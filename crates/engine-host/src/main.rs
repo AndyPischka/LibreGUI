@@ -9,7 +9,6 @@ use std::io::BufWriter;
 use std::path::PathBuf;
 use std::time::Instant;
 
-const DEFAULT_PROGRAM: &str = r"C:\Program Files\LibreOffice\program";
 const WIDTH: u32 = 1000;
 const HEIGHT: u32 = 1000;
 
@@ -33,8 +32,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let copy = args.next().map(std::path::absolute).transpose()?;
     let input = std::path::absolute(PathBuf::from(input))?;
     let output = PathBuf::from(output);
-    let program = std::env::var_os("LOK_PROGRAM_PATH")
-        .map_or_else(|| PathBuf::from(DEFAULT_PROGRAM), PathBuf::from);
+    let program = engine_host::program_dir();
     let profile = std::path::absolute("target/lok-profile")?;
 
     let start = Instant::now();

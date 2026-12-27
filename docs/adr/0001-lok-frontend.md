@@ -10,7 +10,10 @@ LibreOffice soll eine neue, in Rust geschriebene Oberfläche bekommen.
 
 - Die GUI ist eine eigene Anwendung. LibreOffice liefert über LibreOfficeKit
   gerenderte Kacheln und nimmt Eingaben und UNO-Kommandos entgegen.
-- LibreOffice läuft in einem eigenen Prozess (`engine-host`).
+- LibreOffice läuft in einem eigenen Prozess. Das Programm startet sich dafür
+  selbst mit `--engine`; GUI und Engine sprechen über Pipes (`protocol`).
+  Kacheln gehen über die Pipe, Shared Memory erst bei messbarem Bedarf.
+- Zielplattformen sind Windows, Linux und macOS.
 - Die Bindings sind von Hand geschrieben; ein Test vergleicht die Reihenfolge
   der Tabelleneinträge mit dem Header. LLVM/bindgen wird nicht gebraucht.
 
