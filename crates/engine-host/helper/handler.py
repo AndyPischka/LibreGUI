@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # What UNO commands cannot do: page setup, paragraph measures, and reading the
 # current formatting for dialogs. Only the engine sends "libregui:" commands.
 # A Python exception would end the whole process, so none may escape.

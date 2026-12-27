@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Creates, inspects or surveys documents with the installed Microsoft Word.
 # Uses its own hidden Word instance and never touches documents already open.
 param([ValidateSet('create', 'inspect', 'survey')] [string] $Mode, [string] $Path)

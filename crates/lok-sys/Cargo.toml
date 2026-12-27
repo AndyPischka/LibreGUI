@@ -3,6 +3,7 @@ name = "lok-sys"
 edition.workspace = true
 version.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 libloading = "0.8"

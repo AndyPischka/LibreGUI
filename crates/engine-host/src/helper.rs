@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 //! Our LibreOffice extension, installed into the engine's own profile. It does
 //! what UNO commands cannot. See docs/adr/0003-helper-extension.md.
 

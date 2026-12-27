@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 //! Keeps the open document from being changed by others, as Word does.
 //!
 //! On Windows the system enforces this: others can read the file but cannot

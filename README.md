@@ -170,3 +170,7 @@ Rückmeldungen von LibreOffice. Das Dokument wird nicht gespeichert.
 
 Die Header unter `crates/lok-sys/include` stammen aus
 `libreoffice-26.8.4.1` und stehen unter der MPL 2.0.
+
+## Lizenz
+
+[MPL 2.0](LICENSE)

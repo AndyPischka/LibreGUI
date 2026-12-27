@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 //! Feasibility test for input: type, click and format, then read the text back.
 //!
 //! Usage: input_test <testdata/sample.fodt> <after.png>
