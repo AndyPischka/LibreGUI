@@ -42,6 +42,20 @@ Kurze Versuche, deren Ergebnis den weiteren Weg bestimmt.
 | `getCommandValues` für Schriften und Vorlagen | Listen kommen vollständig | Listen selbst ermitteln |
 | `.docx` öffnen, ändern, speichern, in Word prüfen | Beispieldokumente ohne sichtbaren Schaden | Grenzen dokumentieren |
 
+### Ergebnis Tippgeschwindigkeit (2026-12-27, Windows)
+
+Von der Taste bis zur gerenderten Kachel in der Engine, 95-%-Wert aus je 60 Tasten
+(`cargo run --release -p engine-host --example typing -- <Dokument>`):
+
+| Kachel | kurzes Dokument | 800 dichte Absätze |
+|---|---|---|
+| 512 × 512 | 7,9 ms | 31,5 ms |
+| 256 × 256 | 4,8 ms | 6,9 ms |
+
+Der Ansatz trägt. Für den Editor sind 256er-Kacheln vorzuziehen. Noch nicht
+enthalten sind Pipe und Bildaufbau der GUI; das Ziel von 50 ms wird in M1 am
+fertigen Editor gemessen.
+
 Dazu am installierten Word: Tastenkombinationen, Zugriffstasten und Vorgabewerte
 eines leeren Dokuments erfassen. Außerdem eine CI, die unter Windows, Linux und
 macOS baut und dort, wo LibreOffice installierbar ist, testet.
@@ -138,4 +152,4 @@ bearbeitet und zurückgegeben werden kann.
 
 ## Nächster Schritt
 
-M0 mit der Tippgeschwindigkeit im Viewer. Sie entscheidet, ob der ganze Ansatz trägt.
+Die übrigen Versuche aus M0, zuerst Texteingabe mit Emoji und IME sowie AltGr.
