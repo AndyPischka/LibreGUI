@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use app::Viewer;
+use app::{Texts, Viewer};
 use eframe::egui::{self, Key, Modifiers};
 use egui_kittest::Harness;
 
@@ -21,7 +21,11 @@ fn harness<'a>() -> Harness<'a, Option<Viewer>> {
             |ui, viewer: &mut Option<Viewer>| {
                 viewer
                     .get_or_insert_with(|| {
-                        Viewer::new(ui.ctx(), env!("CARGO_BIN_EXE_libregui").into())
+                        Viewer::new(
+                            ui.ctx(),
+                            env!("CARGO_BIN_EXE_libregui").into(),
+                            Texts::new("en"),
+                        )
                     })
                     .show(ui);
             },

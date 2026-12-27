@@ -1,0 +1,128 @@
+//! User interface texts. Each language is one Fluent file in `locales/`.
+//!
+//! To add a language, add its file and a line in `LANGUAGES`. The tests require
+//! every language to define the same messages.
+
+use fluent_bundle::{FluentArgs, FluentBundle, FluentResource};
+use unic_langid::LanguageIdentifier;
+
+const LANGUAGES: &[(&str, &str)] = &[
+    // The first one is used when the system language is not available.
+    ("en", include_str!("../locales/en.ftl")),
+    ("de", include_str!("../locales/de.ftl")),
+];
+
+pub struct Texts {
+    bundle: FluentBundle<FluentResource>,
+}
+
+impl Texts {
+    /// The language of the system, or the one named in `LIBREGUI_LANG`.
+    pub fn from_system() -> Self {
+        let locale = std::env::var("LIBREGUI_LANG")
+            .ok()
+            .or_else(sys_locale::get_locale)
+            .unwrap_or_default();
+        Self::new(&locale)
+    }
+
+    /// `locale` is a tag such as "de" or "de-AT".
+    pub fn new(locale: &str) -> Self {
+        let wanted = locale.split(['-', '_']).next().unwrap_or_default();
+        let (tag, source) = LANGUAGES
+            .iter()
+            .find(|(tag, _)| tag.eq_ignore_ascii_case(wanted))
+            .unwrap_or(&LANGUAGES[0]);
+        let language: LanguageIdentifier = tag.parse().expect("valid tag in LANGUAGES");
+        let mut bundle = FluentBundle::new(vec![language]);
+        // No invisible direction marks around inserted values.
+        bundle.set_use_isolating(false);
+        let resource =
+            FluentResource::try_new((*source).to_owned()).unwrap_or_else(|(partial, _)| partial);
+        bundle.add_resource_overriding(resource);
+        Self { bundle }
+    }
+
+    pub fn get(&self, key: &str) -> String {
+        self.format(key, None)
+    }
+
+    /// Inserts `value` for the placeholder `name`.
+    pub fn with(&self, key: &str, name: &str, value: &str) -> String {
+        let mut arguments = FluentArgs::new();
+        arguments.set(name.to_owned(), value.to_owned());
+        self.format(key, Some(&arguments))
+    }
+
+    /// An unknown key is shown as it is, so that the mistake is visible.
+    fn format(&self, key: &str, arguments: Option<&FluentArgs>) -> String {
+        let message = self.bundle.get_message(key);
+        let Some(pattern) = message.and_then(|m| m.value()) else {
+            return key.to_owned();
+        };
+        let mut errors = Vec::new();
+        self.bundle
+            .format_pattern(pattern, arguments, &mut errors)
+            .into_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    /// Keys with the placeholders each one uses.
+    fn messages(source: &str) -> BTreeSet<(&str, Vec<&str>)> {
+        assert!(FluentResource::try_new(source.to_owned()).is_ok());
+        source
+            .lines()
+            .filter(|line| !line.starts_with(['#', ' ']))
+            .filter_map(|line| line.split_once(" = "))
+            .map(|(key, text)| {
+                let placeholders = text.split("{ $").skip(1);
+                let mut names: Vec<_> = placeholders.filter_map(|p| p.split(' ').next()).collect();
+                names.sort();
+                (key, names)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn all_languages_define_the_same_messages() {
+        let reference = messages(LANGUAGES[0].1);
+        for (tag, source) in LANGUAGES {
+            assert_eq!(messages(source), reference, "language {tag}");
+        }
+    }
+
+    #[test]
+    fn every_key_in_the_code_exists() {
+        let known: BTreeSet<_> = messages(LANGUAGES[0].1)
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect();
+        let code = include_str!("lib.rs");
+        let mut used = 0;
+        for call in ["texts.get(\"", "texts.with(\""] {
+            for rest in code.split(call).skip(1) {
+                let key = rest.split('"').next().unwrap();
+                assert!(known.contains(key), "unknown message {key}");
+                used += 1;
+            }
+        }
+        assert!(used > 0);
+    }
+
+    #[test]
+    fn regional_and_unknown_locales() {
+        assert_eq!(Texts::new("de-AT").get("fit-width"), "Seitenbreite");
+        assert_eq!(Texts::new("en_US").get("fit-width"), "Page width");
+        assert_eq!(Texts::new("xx").get("fit-width"), "Page width");
+        assert_eq!(
+            Texts::new("de").with("zoom-value", "percent", "150"),
+            "150 %"
+        );
+    }
+}

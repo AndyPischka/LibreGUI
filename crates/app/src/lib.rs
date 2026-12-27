@@ -1,6 +1,7 @@
 //! The document viewer: toolbar, scrolling, zoom and tile display.
 
 mod engine;
+mod i18n;
 mod tiles;
 
 use std::collections::HashMap;
@@ -13,6 +14,7 @@ use eframe::egui::{
 use protocol::{Area, Reply, Request, TILE_PX, TileId};
 
 use engine::Engine;
+pub use i18n::Texts;
 use tiles::{Cache, TWIPS_PER_POINT};
 
 pub const ENGINE_FLAG: &str = "--engine";
@@ -36,6 +38,7 @@ enum State {
 
 pub struct Viewer {
     ctx: egui::Context,
+    texts: Texts,
     program: PathBuf,
     engine: Option<Engine>,
     state: State,
@@ -57,11 +60,12 @@ pub struct Viewer {
 
 impl Viewer {
     /// `program` is the executable to start as the engine process.
-    pub fn new(ctx: &egui::Context, program: PathBuf) -> Self {
+    pub fn new(ctx: &egui::Context, program: PathBuf, texts: Texts) -> Self {
         // Ctrl +/- zoom the document, not the whole user interface.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
         Self {
             ctx: ctx.clone(),
+            texts,
             program,
             engine: None,
             state: State::Empty,
@@ -90,7 +94,11 @@ impl Viewer {
             match Engine::start(&self.program, self.ctx.clone()) {
                 Ok(engine) => self.engine = Some(engine),
                 Err(e) => {
-                    self.state = State::Failed(format!("Engine lässt sich nicht starten: {e}"));
+                    self.state = State::Failed(self.texts.with(
+                        "error-engine-start",
+                        "detail",
+                        &e.to_string(),
+                    ));
                     return;
                 }
             }
@@ -169,7 +177,7 @@ impl Viewer {
                     self.engine = None;
                     self.in_flight.clear();
                     if !matches!(self.state, State::Failed(_)) {
-                        self.state = State::Failed("LibreOffice wurde unerwartet beendet.".into());
+                        self.state = State::Failed(self.texts.get("error-engine-stopped"));
                     }
                     return;
                 }
@@ -181,14 +189,17 @@ impl Viewer {
     fn handle(&mut self, reply: Reply) {
         match reply {
             Reply::Ready => {}
-            Reply::Fatal { message } => self.state = State::Failed(message),
+            Reply::Fatal { message } => {
+                self.state =
+                    State::Failed(self.texts.with("error-engine-start", "detail", &message));
+            }
             Reply::Opened { doc, width, height } | Reply::Resized { doc, width, height }
                 if doc == self.doc =>
             {
                 self.state = State::Open((width, height));
             }
             Reply::Failed { doc, message } if doc == self.doc => {
-                self.state = State::Failed(message);
+                self.state = State::Failed(self.texts.with("error-open", "detail", &message));
             }
             Reply::Tile { doc, tile, pixels } if doc == self.doc => {
                 let stale = self.in_flight.remove(&tile).unwrap_or(false);
@@ -253,8 +264,8 @@ impl Viewer {
     fn choose_file(&mut self) {
         let extensions = ["odt", "fodt", "docx", "doc", "rtf", "txt"];
         let chosen = rfd::FileDialog::new()
-            .add_filter("Textdokumente", &extensions)
-            .add_filter("Alle Dateien", &["*"])
+            .add_filter(self.texts.get("filter-text"), &extensions)
+            .add_filter(self.texts.get("filter-all"), &["*"])
             .pick_file();
         if let Some(path) = chosen {
             self.open(path);
@@ -263,7 +274,7 @@ impl Viewer {
 
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            if ui.button("Öffnen …").clicked() {
+            if ui.button(self.texts.get("open")).clicked() {
                 self.choose_file();
             }
             ui.separator();
@@ -271,23 +282,31 @@ impl Viewer {
             ui.add_enabled_ui(open, |ui| {
                 if ui
                     .button("−")
-                    .on_hover_text("Verkleinern (Strg −)")
+                    .on_hover_text(self.texts.get("zoom-out-hint"))
                     .clicked()
                 {
                     self.zoom_step(false);
                 }
-                let percent = format!("{:.0} %", self.zoom * 100.0);
-                if ui.button(percent).on_hover_text("100 % (Strg 0)").clicked() {
+                let percent = self.texts.with(
+                    "zoom-value",
+                    "percent",
+                    &format!("{:.0}", self.zoom * 100.0),
+                );
+                if ui
+                    .button(percent)
+                    .on_hover_text(self.texts.get("zoom-reset-hint"))
+                    .clicked()
+                {
                     self.set_zoom(1.0, self.view / 2.0);
                 }
                 if ui
                     .button("+")
-                    .on_hover_text("Vergrößern (Strg +)")
+                    .on_hover_text(self.texts.get("zoom-in-hint"))
                     .clicked()
                 {
                     self.zoom_step(true);
                 }
-                if ui.button("Seitenbreite").clicked() {
+                if ui.button(self.texts.get("fit-width")).clicked() {
                     self.fit_width();
                 }
             });
@@ -432,7 +451,7 @@ impl Viewer {
             .show(ui, |ui| match &self.state {
                 State::Empty => {
                     ui.centered_and_justified(|ui| {
-                        ui.label("Dokument öffnen (Strg O) oder hierher ziehen");
+                        ui.label(self.texts.get("open-hint"));
                     });
                 }
                 State::Loading => {

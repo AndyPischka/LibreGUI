@@ -16,6 +16,9 @@ Windows.**
 cargo run -p app -- testdata/sample.fodt
 ```
 
+Die Oberfläche folgt der Systemsprache (Deutsch oder Englisch);
+`LIBREGUI_LANG=en` legt sie fest. Texte: `crates/app/locales/`.
+
 Öffnen: Strg O oder Datei ins Fenster ziehen. Zoom: Strg + Mausrad, Strg +/−,
 Strg 0. Blättern: Bild auf/ab, Pos 1, Ende, Pfeiltasten.
 

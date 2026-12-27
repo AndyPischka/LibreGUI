@@ -1,0 +1,12 @@
+open = Öffnen …
+open-hint = Dokument öffnen (Strg+O) oder hierher ziehen
+zoom-in-hint = Vergrößern (Strg++)
+zoom-out-hint = Verkleinern (Strg+-)
+zoom-reset-hint = 100 % (Strg+0)
+zoom-value = { $percent } %
+fit-width = Seitenbreite
+filter-text = Textdokumente
+filter-all = Alle Dateien
+error-open = Das Dokument lässt sich nicht öffnen: { $detail }
+error-engine-start = LibreOffice lässt sich nicht starten: { $detail }
+error-engine-stopped = LibreOffice wurde unerwartet beendet.

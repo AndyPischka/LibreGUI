@@ -15,7 +15,7 @@ fn main() -> eframe::Result {
         "LibreGui",
         eframe::NativeOptions::default(),
         Box::new(move |cc| {
-            let mut viewer = app::Viewer::new(&cc.egui_ctx, program);
+            let mut viewer = app::Viewer::new(&cc.egui_ctx, program, app::Texts::from_system());
             if let Some(path) = argument {
                 viewer.open(PathBuf::from(path));
             }
