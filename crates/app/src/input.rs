@@ -131,8 +131,14 @@ pub fn changes_content(edit: &Edit) -> bool {
             *character != 0 || plain == BACKSPACE || plain == DELETE
         }
         Edit::Commit(text) => !text.is_empty(),
-        Edit::Paste(_) | Edit::Cut => true,
-        Edit::Command(name) => name != ".uno:SelectAll",
+        Edit::Paste(_) | Edit::Cut | Edit::InsertImage(_) => true,
+        Edit::Command(name) => !matches!(
+            name.as_str(),
+            ".uno:SelectAll" | ".uno:Escape" | ".uno:ControlCodes"
+        ),
+        // Searching changes nothing; replacing is counted where it is asked for.
+        Edit::CommandWith { name, .. } => name != ".uno:ExecuteSearch",
+        Edit::Handle { release, .. } => *release,
         Edit::Compose(_) | Edit::Mouse { .. } | Edit::Copy => false,
     }
 }

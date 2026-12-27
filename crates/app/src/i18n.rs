@@ -14,6 +14,10 @@ const LANGUAGES: &[(&str, &str)] = &[
 
 pub struct Texts {
     bundle: FluentBundle<FluentResource>,
+    /// Lengths in centimetres rather than inches.
+    metric: bool,
+    /// Decimal comma.
+    comma: bool,
 }
 
 impl Texts {
@@ -40,18 +44,53 @@ impl Texts {
         let resource =
             FluentResource::try_new((*source).to_owned()).unwrap_or_else(|(partial, _)| partial);
         bundle.add_resource_overriding(resource);
-        Self { bundle }
+        // The United States measure in inches.
+        let inches = locale.split(['-', '_', '.']).nth(1) == Some("US");
+        Self {
+            bundle,
+            metric: !inches,
+            comma: *tag == "de",
+        }
+    }
+
+    pub fn metric(&self) -> bool {
+        self.metric
+    }
+
+    pub fn decimal_comma(&self) -> bool {
+        self.comma
+    }
+
+    /// An attribute of a message, such as its keys.
+    pub fn attribute(&self, key: &str, name: &str) -> Option<String> {
+        let attribute = self.bundle.get_message(key)?.get_attribute(name)?;
+        let mut errors = Vec::new();
+        let value = self
+            .bundle
+            .format_pattern(attribute.value(), None, &mut errors);
+        Some(value.into_owned())
     }
 
     pub fn get(&self, key: &str) -> String {
         self.format(key, None)
     }
 
+    /// Inserts several values for their placeholders.
+    pub fn with_all(&self, key: &str, values: &[(&str, &str)]) -> String {
+        let mut arguments = FluentArgs::new();
+        for &(name, value) in values {
+            // As a number, so that the language can choose its plural.
+            match value.parse::<i64>() {
+                Ok(number) => arguments.set(name.to_owned(), number),
+                Err(_) => arguments.set(name.to_owned(), value.to_owned()),
+            }
+        }
+        self.format(key, Some(&arguments))
+    }
+
     /// Inserts `value` for the placeholder `name`.
     pub fn with(&self, key: &str, name: &str, value: &str) -> String {
-        let mut arguments = FluentArgs::new();
-        arguments.set(name.to_owned(), value.to_owned());
-        self.format(key, Some(&arguments))
+        self.with_all(key, &[(name, value)])
     }
 
     /// An unknown key is shown as it is, so that the mistake is visible.
@@ -103,9 +142,15 @@ mod tests {
             .into_iter()
             .map(|(k, _)| k)
             .collect();
-        let code = include_str!("lib.rs");
+        let code = [
+            include_str!("lib.rs"),
+            include_str!("ribbon.rs"),
+            include_str!("panels.rs"),
+            include_str!("dialogs.rs"),
+        ]
+        .concat();
         let mut used = 0;
-        for call in ["texts.get(\"", "texts.with(\""] {
+        for call in ["texts.get(\"", "texts.with(\"", "texts.with_all(\""] {
             for rest in code.split(call).skip(1) {
                 let key = rest.split('"').next().unwrap();
                 assert!(known.contains(key), "unknown message {key}");
@@ -118,11 +163,15 @@ mod tests {
     #[test]
     fn regional_and_unknown_locales() {
         assert_eq!(Texts::new("de-AT").get("fit-width"), "Seitenbreite");
-        assert_eq!(Texts::new("en_US").get("fit-width"), "Page width");
-        assert_eq!(Texts::new("xx").get("fit-width"), "Page width");
+        assert_eq!(Texts::new("en_US").get("fit-width"), "Page Width");
+        assert_eq!(Texts::new("xx").get("fit-width"), "Page Width");
         assert_eq!(
             Texts::new("de").with("zoom-value", "percent", "150"),
             "150 %"
         );
+        let words = |locale, count| Texts::new(locale).with("status-words", "count", count);
+        assert_eq!(words("de", "1"), "1 Wort");
+        assert_eq!(words("de", "2"), "2 Wörter");
+        assert_eq!(words("en", "1"), "1 word");
     }
 }

@@ -154,6 +154,19 @@ Offen und bewusst verschoben:
 **Fertig, wenn** alle P1-Befehle in Start und die P1-Tasten funktionieren und ihre
 Zustände dem Cursor folgen.
 
+### Stand M2 (2026-12-27, Windows)
+
+Alle sechs Punkte sind umgesetzt und gegen echtes LibreOffice getestet
+(`crates/app/tests/interface.rs`), auf Deutsch und Englisch. Die Zustände folgen
+dem Cursor mit 0,6 bis 1,2 Sekunden Verzögerung, weil LibreOffice sie erst im
+Leerlauf meldet. Was UNO-Befehle nicht können, erledigt eine eigene Erweiterung
+([ADR 0003](../adr/0003-helper-extension.md)).
+
+Offen: die P1-Tasten, die erst M4 braucht (Kommentar, Fußnote, Änderungen
+verfolgen), Strg+G „Gehe zu“ und die Abfrage am englischen Word.
+
+Der Vorabtest mit ein bis zwei Word-Nutzern (siehe M5) steht aus.
+
 ## M3: Einfügen, Layout, Tabellen, Bilder
 
 1. Tabellenraster und Register Tabellenlayout.
@@ -163,6 +176,13 @@ Zustände dem Cursor folgen.
 5. Export als PDF, Drucken.
 
 **Fertig, wenn** die Aufgaben Tabelle, Bild, Seitenzahl, Querformat und PDF gelingen.
+
+### Stand M3 (2026-12-27, Windows)
+
+Alle fünf Punkte sind umgesetzt; die genannten Aufgaben gelingen in den Tests
+gegen echtes LibreOffice. Gedruckt wird über ein PDF, das das System öffnet.
+Die Dateidialoge und das Öffnen des PDFs sind nur von Hand prüfbar und noch
+nicht ausprobiert.
 
 ## M4: Überprüfen und Referenzen
 
@@ -213,4 +233,4 @@ bearbeitet und zurückgegeben werden kann.
 
 ## Nächster Schritt
 
-M2: Menüband mit Register Start.
+M4: Überprüfen und Referenzen.

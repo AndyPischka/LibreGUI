@@ -65,6 +65,15 @@ pub enum Request {
         doc: u32,
         path: PathBuf,
     },
+    /// Asks for the formatting at the cursor, answered by [`Reply::Info`].
+    Query {
+        doc: u32,
+    },
+    /// Writes a PDF; the document stays as it is.
+    Export {
+        doc: u32,
+        path: PathBuf,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,8 +106,21 @@ pub enum Edit {
         clicks: i32,
         modifiers: i32,
     },
+    /// Inserts the image file at the cursor.
+    InsertImage(PathBuf),
     /// A UNO command such as ".uno:Undo".
     Command(String),
+    /// A command with arguments as LibreOfficeKit's JSON.
+    CommandWith {
+        name: String,
+        arguments: String,
+    },
+    /// Press or release of a drag on a handle of the selected image.
+    Handle {
+        release: bool,
+        x: i32,
+        y: i32,
+    },
     /// Copies the selection; answered by [`Reply::Copied`].
     Copy,
     Cut,
@@ -122,6 +144,12 @@ pub enum Reply {
     Failed {
         doc: u32,
         message: String,
+    },
+    /// The installed fonts, after [`Reply::Opened`].
+    Fonts {
+        doc: u32,
+        /// LibreOfficeKit's JSON for ".uno:CharFontName".
+        json: String,
     },
     /// `TILE_PX` x `TILE_PX` premultiplied RGBA.
     Tile {
@@ -172,6 +200,35 @@ pub enum Reply {
     },
     BackedUp {
         doc: u32,
+        error: Option<String>,
+    },
+    /// The state of a command, such as "true", "disabled" or a font name.
+    State {
+        doc: u32,
+        command: String,
+        value: String,
+    },
+    /// What the cursor is in, such as "Text", "Table" or "Graphic".
+    Context {
+        doc: u32,
+        context: String,
+    },
+    /// The frame of the selected image, in twips.
+    Graphic {
+        doc: u32,
+        area: Option<Area>,
+    },
+    SearchNotFound {
+        doc: u32,
+    },
+    /// JSON with the formatting at the cursor.
+    Info {
+        doc: u32,
+        json: String,
+    },
+    Exported {
+        doc: u32,
+        path: PathBuf,
         error: Option<String>,
     },
 }

@@ -12,7 +12,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use lok_sys::{DocumentClass, OfficeClass};
 use url::Url;
 
-pub use lok_sys::{callback, key_event, mouse_event, text_input, window_action};
+pub use lok_sys::{callback, graphic_selection, key_event, mouse_event, text_input, window_action};
 
 #[derive(Debug)]
 pub enum Error {
@@ -311,8 +311,27 @@ impl Document<'_> {
 
     /// Queues a UNO command such as ".uno:Bold".
     pub fn post_command(&self, command: &CStr) -> Result<(), Error> {
+        self.post(command, ptr::null())
+    }
+
+    /// Like [`Document::post_command`], with arguments such as
+    /// `{"FontHeight.Height":{"type":"float","value":"12"}}`.
+    pub fn post_command_with(&self, command: &CStr, arguments: &str) -> Result<(), Error> {
+        let arguments = CString::new(arguments).map_err(|_| Error::InvalidText)?;
+        self.post(command, arguments.as_ptr())
+    }
+
+    /// Drags a handle of the selected image or frame; positions are in twips
+    /// and `kind` is one of [`graphic_selection`].
+    pub fn set_graphic_selection(&self, kind: c_int, (x, y): (i32, i32)) -> Result<(), Error> {
+        let set = entry!(self.raw, DocumentClass, setGraphicSelection)?;
+        unsafe { set(self.raw.as_ptr(), kind, x, y) };
+        Ok(())
+    }
+
+    fn post(&self, command: &CStr, arguments: *const c_char) -> Result<(), Error> {
         let post = entry!(self.raw, DocumentClass, postUnoCommand)?;
-        unsafe { post(self.raw.as_ptr(), command.as_ptr(), ptr::null(), false) };
+        unsafe { post(self.raw.as_ptr(), command.as_ptr(), arguments, false) };
         match self.office.error_message() {
             Some(message) => Err(Error::LibreOffice(message)),
             None => Ok(()),

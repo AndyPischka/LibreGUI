@@ -11,8 +11,8 @@ use crate::engine::Engine;
 use crate::input::{COMMAND, SHIFT};
 use crate::tiles::{self, Cache, TWIPS_PER_POINT};
 
-const ZOOM_MIN: f32 = 0.25;
-const ZOOM_MAX: f32 = 4.0;
+pub const ZOOM_MIN: f32 = 0.25;
+pub const ZOOM_MAX: f32 = 4.0;
 const ZOOM_STEPS: [f32; 11] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0];
 /// Tile requests under way at once; more would delay the reaction to typing.
 const MAX_IN_FLIGHT: usize = 6;
@@ -24,6 +24,8 @@ const CURSOR_ROOM: f32 = 30.0;
 const BLINK: f64 = 0.53;
 /// Clicks closer together than this count as double and triple clicks.
 const DOUBLE_CLICK: f64 = 0.4;
+/// How close to a handle of an image the pointer grabs it, in points.
+const GRAB: f32 = 7.0;
 
 pub struct View {
     pub zoom: f32,
@@ -50,6 +52,10 @@ pub struct View {
     pointer: (i32, i32),
     /// Time, position and count of the last click.
     click: (f64, Pos2, i32),
+    /// The frame of the selected image, in twips.
+    pub graphic: Option<Area>,
+    /// The handle of the frame being dragged.
+    handle: Option<usize>,
 }
 
 impl Default for View {
@@ -72,6 +78,8 @@ impl Default for View {
             dragging: false,
             pointer: (0, 0),
             click: (f64::NEG_INFINITY, Pos2::ZERO, 0),
+            graphic: None,
+            handle: None,
         }
     }
 }
@@ -161,13 +169,16 @@ impl View {
     }
 
     /// Draws the pages and returns the mouse input for the document. With
-    /// `keyboard`, the document takes the keyboard focus.
+    /// `keyboard`, the document takes the keyboard focus. `menu` is the menu
+    /// of a right click.
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
         document: (u32, (i32, i32)),
         engine: &mut Engine,
         keyboard: bool,
+        label: &str,
+        menu: impl FnOnce(&mut egui::Ui),
     ) -> (Vec<Edit>, bool) {
         let (doc, size) = document;
         let points_per_twip = self.zoom / TWIPS_PER_POINT;
@@ -193,13 +204,22 @@ impl View {
             let spare = ((response.rect.width() - content.x) / 2.0).max(0.0);
             let origin = response.rect.min + vec2(spare + MARGIN, MARGIN);
             let dark = ui.visuals().dark_mode;
-            painter.rect_filled(view, 0.0, Color32::from_gray(if dark { 45 } else { 205 }));
+            painter.rect_filled(view, 0.0, Color32::from_gray(if dark { 45 } else { 225 }));
             self.paint_tiles(ui, &painter, origin, view, doc, size, engine);
-            self.mouse(ui, &response, origin, &mut edits);
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_label(label));
+            if !self.drag_handle(ui, &response, origin, &mut edits) {
+                self.mouse(ui, &response, origin, &mut edits);
+            }
+            if response.secondary_clicked() {
+                self.right_click(&response, origin, &mut edits);
+            }
+            response.context_menu(menu);
             if keyboard {
                 focused = focus(ui, response.id, response.clicked());
                 self.paint_cursor(ui, &painter, origin, focused);
             }
+            self.paint_frame(&painter, origin, ui.input(|i| i.pointer.interact_pos()));
         });
         self.offset = output.state.clamped_offset();
         self.size = output.inner_rect.size();
@@ -279,6 +299,125 @@ impl View {
         }
         if response.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
+        }
+    }
+
+    fn twips(&self, origin: Pos2, position: Pos2) -> (i32, i32) {
+        let twips = (position - origin) * (TWIPS_PER_POINT / self.zoom);
+        (twips.x.round() as i32, twips.y.round() as i32)
+    }
+
+    /// As Word: a right click inside the selection keeps it, elsewhere it moves
+    /// the cursor there first.
+    fn right_click(&self, response: &egui::Response, origin: Pos2, edits: &mut Vec<Edit>) {
+        let Some(position) = response.interact_pointer_pos() else {
+            return;
+        };
+        let inside = self
+            .selection
+            .iter()
+            .chain(&self.graphic)
+            .any(|&area| self.on_screen(origin, area).contains(position));
+        if inside {
+            return;
+        }
+        let (x, y) = self.twips(origin, position);
+        for kind in [MouseKind::Down, MouseKind::Up] {
+            edits.push(Edit::Mouse {
+                kind,
+                x,
+                y,
+                clicks: 1,
+                modifiers: 0,
+            });
+        }
+    }
+
+    /// Resizing the selected image by its handles. `true` while the pointer
+    /// belongs to it.
+    fn drag_handle(
+        &mut self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        origin: Pos2,
+        edits: &mut Vec<Edit>,
+    ) -> bool {
+        let Some(graphic) = self.graphic else {
+            self.handle = None;
+            return false;
+        };
+        let handles = handles(self.on_screen(origin, graphic));
+        let (position, pressed, down) = ui.input(|i| {
+            (
+                i.pointer.interact_pos(),
+                i.pointer.primary_pressed(),
+                i.pointer.primary_down(),
+            )
+        });
+        let Some(position) = position else {
+            return self.handle.is_some();
+        };
+        let over = handles.iter().position(|h| h.distance(position) < GRAB);
+        if let Some(index) = self.handle.or(over) {
+            use egui::CursorIcon as C;
+            ui.ctx().set_cursor_icon(match index {
+                0 | 7 => C::ResizeNwSe,
+                2 | 5 => C::ResizeNeSw,
+                1 | 6 => C::ResizeVertical,
+                _ => C::ResizeHorizontal,
+            });
+        }
+        if pressed && response.contains_pointer() {
+            self.handle = over;
+        }
+        let Some(index) = self.handle else {
+            return false;
+        };
+        if !down {
+            self.handle = None;
+            let (x, y) = self.twips(origin, handles[index]);
+            let (to_x, to_y) = self.twips(origin, position);
+            edits.push(Edit::Handle {
+                release: false,
+                x,
+                y,
+            });
+            edits.push(Edit::Handle {
+                release: true,
+                x: to_x,
+                y: to_y,
+            });
+        }
+        true
+    }
+
+    fn paint_frame(&self, painter: &egui::Painter, origin: Pos2, pointer: Option<Pos2>) {
+        let Some(graphic) = self.graphic else { return };
+        let accent = Color32::from_rgb(0, 95, 184);
+        let stroke = egui::Stroke::new(1.0, accent);
+        let rect = self.on_screen(origin, graphic);
+        painter.rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Outside);
+        for handle in handles(rect) {
+            let square = Rect::from_center_size(handle, Vec2::splat(7.0));
+            painter.rect_filled(square, 0.0, Color32::WHITE);
+            painter.rect_stroke(square, 0.0, stroke, egui::StrokeKind::Inside);
+        }
+        // Where the frame is being dragged to.
+        if let (Some(index), Some(pointer)) = (self.handle, pointer) {
+            let mut new = rect;
+            if [0, 3, 5].contains(&index) {
+                new.min.x = pointer.x;
+            }
+            if [2, 4, 7].contains(&index) {
+                new.max.x = pointer.x;
+            }
+            if index < 3 {
+                new.min.y = pointer.y;
+            }
+            if index > 4 {
+                new.max.y = pointer.y;
+            }
+            painter.rect_stroke(new, 0.0, stroke, egui::StrokeKind::Middle);
         }
     }
 
@@ -414,6 +553,20 @@ impl View {
             self.in_flight.insert(tile, false);
         }
     }
+}
+
+/// The corners and edge centres, row by row.
+fn handles(rect: Rect) -> [Pos2; 8] {
+    [
+        rect.left_top(),
+        rect.center_top(),
+        rect.right_top(),
+        rect.left_center(),
+        rect.right_center(),
+        rect.left_bottom(),
+        rect.center_bottom(),
+        rect.right_bottom(),
+    ]
 }
 
 /// Gives the document the keyboard when nothing else wants it, including keys

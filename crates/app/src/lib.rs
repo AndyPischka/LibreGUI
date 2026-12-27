@@ -1,10 +1,17 @@
-//! The editor: toolbar, files, backups and the conversation with the engine.
+//! The editor: commands, files, backups and the conversation with the engine.
 
 mod backup;
+mod commands;
+mod dialogs;
 mod engine;
 mod i18n;
+mod icons;
 mod input;
 mod lock;
+mod panels;
+mod recent;
+mod ribbon;
+mod state;
 mod tiles;
 mod view;
 
@@ -12,14 +19,20 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, SystemTime};
 
-use eframe::egui::{self, Key, Modifiers, Vec2, ViewportCommand};
+use eframe::egui::{self, Vec2, ViewportCommand};
 use protocol::{Area, Edit, Reply, Request};
 
 use backup::{Orphan, Session};
+use commands::{Cmd, Command, Gui, Run, Shortcut};
+use dialogs::{Dialog, Info, Kind};
 use engine::Engine;
 pub use i18n::Texts;
 use input::Translator;
 use lock::FileLock;
+use panels::{Navigation, Palette};
+use recent::Recent;
+use ribbon::Ribbon;
+use state::Formatting;
 use view::View;
 
 pub const ENGINE_FLAG: &str = "--engine";
@@ -30,6 +43,7 @@ const CRASH_LOOP: f64 = 30.0;
 /// lack the latest keys.
 const INPUT_PENDING: f64 = 0.5;
 const SAVE_EXTENSIONS: [&str; 5] = ["odt", "docx", "doc", "rtf", "txt"];
+const IMAGE_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "gif", "svg", "bmp", "tif", "webp"];
 
 /// Where the program keeps backups.
 pub fn backup_dir() -> PathBuf {
@@ -133,6 +147,22 @@ pub struct Editor {
     retried: bool,
     closing: bool,
     title: String,
+    format: Formatting,
+    ribbon: Ribbon,
+    palette: Palette,
+    /// The navigation pane, while shown.
+    navigation: Option<Navigation>,
+    dialog: Option<Dialog>,
+    /// The dialog to open when the formatting at the cursor arrives.
+    wanted: Option<Kind>,
+    shortcuts: Vec<Shortcut>,
+    /// The document had the keyboard in the last frame.
+    view_focused: bool,
+    /// A paste was asked for; `true` for text only.
+    pasting: Option<bool>,
+    /// The PDF to open for printing once it is written.
+    printing: Option<PathBuf>,
+    recent: Recent,
 }
 
 impl Editor {
@@ -141,12 +171,26 @@ impl Editor {
     pub fn new(ctx: &egui::Context, program: PathBuf, texts: Texts, backups: PathBuf) -> Self {
         // Ctrl +/- zoom the document, not the whole user interface.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
+        // As Word: light unless chosen otherwise.
+        ctx.set_theme(egui::Theme::Light);
         let session = Session::start(&backups);
         if let Err(error) = &session {
             eprintln!("no backups: {error}");
         }
         Self {
             ctx: ctx.clone(),
+            shortcuts: commands::shortcuts(&texts),
+            format: Formatting::default(),
+            ribbon: Ribbon::default(),
+            palette: Palette::default(),
+            navigation: None,
+            dialog: None,
+            wanted: None,
+            view_focused: false,
+            pasting: None,
+            printing: None,
+            // Next to the directory of the backups.
+            recent: Recent::load(backups.with_file_name("recent.txt")),
             texts,
             program,
             engine: None,
@@ -249,6 +293,48 @@ impl Editor {
         self.backup_delay = (idle, at_most);
     }
 
+    /// Runs a command of the ribbon by its id, such as "bold".
+    pub fn run(&mut self, id: &str) {
+        self.run_command(commands::command(id));
+    }
+
+    /// What LibreOffice reports for a command such as "Bold" or "StyleApply".
+    pub fn command_state(&self, name: &str) -> &str {
+        self.format.value(name)
+    }
+
+    /// Where the cursor is: "Text", "Table", "Graphic" and so on.
+    pub fn context(&self) -> &str {
+        &self.format.context
+    }
+
+    /// The frame of the selected image in twips.
+    pub fn graphic(&self) -> Option<Area> {
+        self.format.graphic
+    }
+
+    pub fn page_count(&self) -> usize {
+        self.view.pages.len()
+    }
+
+    /// Size of the whole document in twips.
+    pub fn document_size(&self) -> Option<(i32, i32)> {
+        match self.state {
+            State::Open(size) => Some(size),
+            _ => None,
+        }
+    }
+
+    /// Whether one of the formatting dialogs is open.
+    pub fn has_dialog(&self) -> bool {
+        self.dialog.is_some()
+    }
+
+    /// The search text that was not found.
+    pub fn not_found(&self) -> Option<&str> {
+        self.navigation.as_ref()?.not_found.as_deref()
+    }
+
     /// For tests: ends the engine process the hard way.
     pub fn kill_engine(&mut self) {
         if let Some(engine) = &mut self.engine {
@@ -339,6 +425,10 @@ impl Editor {
         self.saving = false;
         self.after_save = None;
         self.source = source.clone();
+        self.format = Formatting::default();
+        self.dialog = None;
+        self.wanted = None;
+        self.printing = None;
 
         if self.engine.is_none() {
             match Engine::start(&self.program, self.ctx.clone()) {
@@ -373,17 +463,21 @@ impl Editor {
         if !matches!(self.state, State::Open(_)) {
             return;
         }
-        let time = self.ctx.input(|i| i.time);
         if input::changes_content(&edit) {
-            // Assume it until LibreOffice says otherwise, so that closing
-            // right after typing still asks.
-            self.document.modified = true;
-            self.document.changes += 1;
-            self.document.first_change.get_or_insert(time);
-            self.document.last_change = time;
+            self.mark_changed();
         }
         let doc = self.doc;
         self.send(&Request::Edit { doc, edit });
+    }
+
+    /// Assume a change until LibreOffice says otherwise, so that closing right
+    /// after typing still asks.
+    fn mark_changed(&mut self) {
+        let time = self.ctx.input(|i| i.time);
+        self.document.modified = true;
+        self.document.changes += 1;
+        self.document.first_change.get_or_insert(time);
+        self.document.last_change = time;
     }
 
     /// Saves where the document came from, or asks for a place.
@@ -395,14 +489,21 @@ impl Editor {
     }
 
     fn save_as(&mut self) {
+        self.save_as_type("odt");
+    }
+
+    /// Asks for a name, suggesting `first` as the format.
+    fn save_as_type(&mut self, first: &str) {
         if !matches!(self.state, State::Open(_)) {
             return;
         }
         let name = self.name();
         let stem = Path::new(&name).file_stem().unwrap_or_default();
         let mut dialog =
-            rfd::FileDialog::new().set_file_name(format!("{}.odt", stem.to_string_lossy()));
-        for extension in SAVE_EXTENSIONS {
+            rfd::FileDialog::new().set_file_name(format!("{}.{first}", stem.to_string_lossy()));
+        let mut extensions = SAVE_EXTENSIONS;
+        extensions.sort_by_key(|e| *e != first);
+        for extension in extensions {
             dialog = dialog.add_filter(format!("*.{extension}"), &[extension]);
         }
         match dialog.save_file() {
@@ -577,6 +678,13 @@ impl Editor {
                 height,
                 pages,
             } if doc == current => {
+                // Loaded from its own file, not from a backup.
+                if matches!(self.state, State::Loading)
+                    && let Source::File(file) = &self.source
+                    && self.document.path.as_ref() == Some(file)
+                {
+                    self.recent.add(file);
+                }
                 self.state = State::Open((width, height));
                 self.view.pages = pages;
             }
@@ -604,6 +712,33 @@ impl Editor {
                 self.ctx.copy_text(text);
             }
             Reply::Saved { doc, path, error } if doc == current => self.saved(path, error),
+            Reply::Fonts { doc, json } if doc == current => self.format.set_fonts(&json),
+            Reply::State {
+                doc,
+                command,
+                value,
+            } if doc == current => {
+                self.format.states.insert(command, value);
+            }
+            Reply::Context { doc, context } if doc == current => self.format.context = context,
+            Reply::Graphic { doc, area } if doc == current => {
+                self.format.graphic = area;
+                self.view.graphic = area;
+            }
+            Reply::SearchNotFound { doc } if doc == current => {
+                if let Some(navigation) = &mut self.navigation {
+                    navigation.not_found = Some(navigation.query.clone());
+                }
+            }
+            Reply::Info { doc, json } if doc == current => {
+                if let Some(kind) = self.wanted.take() {
+                    match serde_json::from_str::<Info>(&json) {
+                        Ok(info) => self.dialog = Some(Dialog::new(kind, &info)),
+                        Err(e) => eprintln!("formatting: {e}"),
+                    }
+                }
+            }
+            Reply::Exported { doc, path, error } if doc == current => self.exported(path, error),
             Reply::BackedUp { doc, error } if doc == current => match error {
                 None => self.document.backed_up = self.document.requested,
                 Some(error) => {
@@ -634,6 +769,7 @@ impl Editor {
                 self.access = Access::Free;
                 self.lock(&path);
                 self.seen = stamp(&path);
+                self.recent.add(&path);
                 self.document.path = Some(path);
                 self.document.modified = false;
                 self.document.unsaved = false;
@@ -681,105 +817,224 @@ impl Editor {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
-        let command = |key| pressed(Modifiers::COMMAND, key);
-
-        // Before Ctrl+S, which would match it too.
-        if pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::S)
-            || pressed(Modifiers::NONE, Key::F12)
-        {
-            self.save_as();
-        }
-        if command(Key::S) {
-            self.save();
-        }
-        if command(Key::N) {
-            self.new_document();
-        }
-        if command(Key::O) {
-            self.request(Action::ChooseFile);
-        }
-        if command(Key::W) {
-            self.request(Action::CloseDocument);
-        }
-        if command(Key::Plus) || command(Key::Equals) {
-            self.view.zoom_step(true);
-        }
-        if command(Key::Minus) {
-            self.view.zoom_step(false);
-        }
-        if command(Key::Num0) {
-            self.view.set_zoom(1.0, self.view.center());
+        // A text field gets its own keys; only commands of the window remain.
+        let elsewhere = !self.view_focused && ctx.memory(|m| m.focused()).is_some();
+        for i in 0..self.shortcuts.len() {
+            let shortcut = self.shortcuts[i];
+            if elsewhere && !matches!(shortcut.command.run, Run::Gui(_)) {
+                continue;
+            }
+            if ctx.input_mut(|input| input.consume_key(shortcut.modifiers, shortcut.key)) {
+                self.run_command(shortcut.command);
+            }
         }
     }
 
-    fn toolbar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            let open = matches!(self.state, State::Open(_));
-            let button = |ui: &mut egui::Ui, texts: &Texts, key: &str| {
-                let hint = texts.get(&format!("{key}-hint"));
-                ui.button(texts.get(key)).on_hover_text(hint).clicked()
-            };
-            if button(ui, &self.texts, "new") {
-                self.new_document();
+    fn perform_cmd(&mut self, cmd: Cmd) {
+        match cmd {
+            Cmd::Run(command) => self.run_command(command),
+            Cmd::With { name, arguments } => self.command_with(name, arguments),
+            Cmd::Open(path) => self.open(path),
+        }
+    }
+
+    fn command_with(&mut self, name: &str, arguments: String) {
+        let replaces = name == ".uno:ExecuteSearch" && arguments.contains("\"value\":3");
+        let name = name.to_owned();
+        self.edit(Edit::CommandWith { name, arguments });
+        // Searching does not count as a change, replacing does.
+        if replaces {
+            self.mark_changed();
+        }
+    }
+
+    fn run_command(&mut self, command: &'static Command) {
+        let helper = |editor: &mut Self, cmd: Cmd| editor.perform_cmd(cmd);
+        match command.run {
+            Run::Uno(name) => self.edit(Edit::Command(name.to_owned())),
+            Run::UnoWith(name, arguments) => self.command_with(name, arguments.to_owned()),
+            Run::FontStep { up } => match self.format.value("FontHeight").parse() {
+                Ok(current) => {
+                    let size = commands::next_size(current, up).to_string();
+                    let value = [("FontHeight.Height", "float", size.into())];
+                    self.perform_cmd(Cmd::with(".uno:FontHeight", &value));
+                }
+                // Mixed sizes in the selection: LibreOffice steps each.
+                Err(_) => {
+                    let name = if up { ".uno:Grow" } else { ".uno:Shrink" };
+                    self.edit(Edit::Command(name.to_owned()));
+                }
+            },
+            Run::Style(style) => helper(
+                self,
+                Cmd::with("libregui:style", &[("Name", "string", style.into())]),
+            ),
+            Run::Spacing(percent) => helper(
+                self,
+                Cmd::with(
+                    "libregui:paragraph",
+                    &[("LineSpacing", "short", percent.into())],
+                ),
+            ),
+            Run::Margins(top, bottom, left, right) => helper(
+                self,
+                Cmd::with(
+                    "libregui:page",
+                    &[
+                        ("TopMargin", "long", top.into()),
+                        ("BottomMargin", "long", bottom.into()),
+                        ("LeftMargin", "long", left.into()),
+                        ("RightMargin", "long", right.into()),
+                    ],
+                ),
+            ),
+            Run::Paper(width, height) => {
+                let landscape = self.format.is_landscape();
+                let (width, height) = match landscape {
+                    true => (height, width),
+                    false => (width, height),
+                };
+                let values = [
+                    ("Width", "long", width.into()),
+                    ("Height", "long", height.into()),
+                    ("IsLandscape", "boolean", landscape.into()),
+                ];
+                helper(self, Cmd::with("libregui:page", &values));
             }
-            if button(ui, &self.texts, "open") {
-                self.request(Action::ChooseFile);
-            }
-            ui.add_enabled_ui(open, |ui| {
-                if button(ui, &self.texts, "save") {
-                    self.save();
-                }
-                if button(ui, &self.texts, "save-as") {
-                    self.save_as();
-                }
-            });
-            ui.separator();
-            ui.add_enabled_ui(open, |ui| {
-                if ui
-                    .button("−")
-                    .on_hover_text(self.texts.get("zoom-out-hint"))
-                    .clicked()
-                {
-                    self.view.zoom_step(false);
-                }
-                let percent = format!("{:.0}", self.view.zoom * 100.0);
-                let percent = self.texts.with("zoom-value", "percent", &percent);
-                if ui
-                    .button(percent)
-                    .on_hover_text(self.texts.get("zoom-reset-hint"))
-                    .clicked()
-                {
-                    self.view.set_zoom(1.0, self.view.center());
-                }
-                if ui
-                    .button("+")
-                    .on_hover_text(self.texts.get("zoom-in-hint"))
-                    .clicked()
-                {
-                    self.view.zoom_step(true);
-                }
-                if ui.button(self.texts.get("fit-width")).clicked()
-                    && let State::Open((width, _)) = self.state
-                {
+            Run::Header => self.command_with("libregui:header", "{}".into()),
+            Run::Footer => self.command_with("libregui:footer", "{}".into()),
+            Run::PageNumber { top } => helper(
+                self,
+                Cmd::with("libregui:pagenumber", &[("Top", "boolean", top.into())]),
+            ),
+            Run::Gui(gui) => self.run_gui(gui),
+        }
+    }
+
+    fn run_gui(&mut self, gui: Gui) {
+        let open = matches!(self.state, State::Open(_));
+        match gui {
+            Gui::New => self.new_document(),
+            Gui::Open => self.request(Action::ChooseFile),
+            Gui::Save => self.save(),
+            Gui::SaveAs => self.save_as(),
+            Gui::SaveDocx => self.save_as_type("docx"),
+            Gui::Close => self.request(Action::CloseDocument),
+            Gui::ZoomIn => self.view.zoom_step(true),
+            Gui::ZoomOut => self.view.zoom_step(false),
+            Gui::Zoom100 => self.view.set_zoom(1.0, self.view.center()),
+            Gui::FitWidth => {
+                if let State::Open((width, _)) = self.state {
                     self.view.fit_width(width);
                 }
-            });
-            ui.separator();
-            if !matches!(self.state, State::Empty) {
-                let mark = if self.is_modified() { " *" } else { "" };
-                let read_only = match self.is_read_only() {
-                    true => format!(" ({})", self.texts.get("read-only")),
-                    false => String::new(),
-                };
-                ui.label(format!("{}{mark}{read_only}", self.name()));
             }
-        });
+            Gui::ToggleRibbon => self.ribbon.hidden ^= true,
+            Gui::Search => self.palette.focus = true,
+            // The rest needs a document.
+            _ if !open => {}
+            Gui::ExportPdf => self.export_pdf_as(),
+            Gui::Print => self.print(),
+            Gui::Paste | Gui::PastePlain => {
+                self.pasting = Some(gui == Gui::PastePlain);
+                self.ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
+            }
+            Gui::Cut => self.edit(Edit::Cut),
+            Gui::Copy => self.edit(Edit::Copy),
+            Gui::Find | Gui::Replace => {
+                let navigation = self.navigation.get_or_insert_default();
+                navigation.focus = true;
+            }
+            Gui::Navigation => match self.navigation {
+                Some(_) => self.navigation = None,
+                None => self.navigation = Some(Navigation::default()),
+            },
+            Gui::FontDialog => self.ask_formatting(Kind::Font),
+            Gui::ParagraphDialog => self.ask_formatting(Kind::Paragraph),
+            Gui::MarginsDialog => self.ask_formatting(Kind::Margins),
+            Gui::Link => self.ask_formatting(Kind::Link),
+            Gui::Picture => {
+                let chosen = rfd::FileDialog::new()
+                    .add_filter(self.texts.get("filter-images"), &IMAGE_EXTENSIONS)
+                    .add_filter(self.texts.get("filter-all"), &["*"])
+                    .pick_file();
+                if let Some(path) = chosen {
+                    self.insert_image(path);
+                }
+            }
+        }
+    }
+
+    fn ask_formatting(&mut self, kind: Kind) {
+        self.wanted = Some(kind);
+        let doc = self.doc;
+        self.send(&Request::Query { doc });
+    }
+
+    pub fn insert_image(&mut self, path: PathBuf) {
+        let path = std::path::absolute(&path).unwrap_or(path);
+        self.edit(Edit::InsertImage(path));
+    }
+
+    fn export_pdf_as(&mut self) {
+        let name = self.name();
+        let stem = Path::new(&name).file_stem().unwrap_or_default();
+        let chosen = rfd::FileDialog::new()
+            .set_file_name(format!("{}.pdf", stem.to_string_lossy()))
+            .add_filter(self.texts.get("filter-pdf"), &["pdf"])
+            .save_file();
+        if let Some(path) = chosen {
+            self.export_pdf(path);
+        }
+    }
+
+    pub fn export_pdf(&mut self, path: PathBuf) {
+        if matches!(self.state, State::Open(_)) {
+            let path = std::path::absolute(&path).unwrap_or(path);
+            self.notice = None;
+            let doc = self.doc;
+            self.send(&Request::Export { doc, path });
+        }
+    }
+
+    /// As the specification has it: a PDF, handed to the system to print.
+    fn print(&mut self) {
+        let directory = engine_host::app_dir().join("print");
+        if std::fs::create_dir_all(&directory).is_err() {
+            return;
+        }
+        let name = self.name();
+        let stem = Path::new(&name).file_stem().unwrap_or_default();
+        let file = directory.join(format!("{}.pdf", stem.to_string_lossy()));
+        self.printing = Some(file.clone());
+        self.export_pdf(file);
+    }
+
+    fn exported(&mut self, path: PathBuf, error: Option<String>) {
+        let printing = self.printing.take().is_some_and(|wanted| wanted == path);
+        self.notice = match error {
+            Some(error) => Some(self.texts.with("export-failed", "detail", &error)),
+            None if printing => {
+                open_with_system(&path);
+                None
+            }
+            None => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                Some(self.texts.with("exported", "name", &name))
+            }
+        };
     }
 
     /// Questions that need an answer before work goes on.
     fn dialogs(&mut self, ctx: &egui::Context) {
-        if let Some(action) = self.confirm.clone() {
+        if let Some(mut dialog) = self.dialog.take() {
+            let mut out = Vec::new();
+            if dialog.show(ctx, &self.texts, &self.format.fonts, &mut out) {
+                self.dialog = Some(dialog);
+            }
+            for cmd in out {
+                self.perform_cmd(cmd);
+            }
+        } else if let Some(action) = self.confirm.clone() {
             let mut answer = None;
             let modal = egui::Modal::new(egui::Id::unique("unsaved")).show(ctx, |ui| {
                 ui.heading(self.texts.get("unsaved-title"));
@@ -881,7 +1136,10 @@ impl Editor {
 
     /// A question waits for an answer.
     fn is_busy(&self) -> bool {
-        self.confirm.is_some() || self.overwrite.is_some() || !self.orphans.is_empty()
+        self.confirm.is_some()
+            || self.overwrite.is_some()
+            || self.dialog.is_some()
+            || !self.orphans.is_empty()
     }
 
     /// Draws the whole editor into `ui`.
@@ -902,7 +1160,35 @@ impl Editor {
             self.shortcuts(&ctx);
         }
 
-        egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
+        let mut out = Vec::new();
+        let open = matches!(self.state, State::Open(_));
+        let name = self.name();
+        let status = self.texts.get(if self.is_read_only() {
+            "read-only"
+        } else if self.is_modified() {
+            "unsaved"
+        } else {
+            "saved"
+        });
+        egui::Panel::top("title").show(ui, |ui| {
+            let document = open.then_some((name.as_str(), status.as_str()));
+            panels::title(
+                ui,
+                &self.texts,
+                &self.format,
+                document,
+                &mut self.palette,
+                &mut out,
+            );
+        });
+        egui::Panel::top("ribbon").show(ui, |ui| {
+            let recent = &self.recent.files;
+            self.ribbon
+                .tabs(ui, &self.texts, &self.format, recent, &mut out);
+            ui.add_enabled_ui(open, |ui| {
+                self.ribbon.show(ui, &self.texts, &self.format, &mut out);
+            });
+        });
         if let Some(notice) = self.notice.clone() {
             egui::Panel::top("notice").show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -913,9 +1199,26 @@ impl Editor {
                 });
             });
         }
+        if open {
+            egui::Panel::bottom("status").show(ui, |ui| {
+                let mut zoom = self.view.zoom;
+                panels::status(ui, &self.texts, &self.format, &mut zoom, &mut out);
+                self.view.set_zoom(zoom, self.view.center());
+            });
+        }
+        if let Some(navigation) = &mut self.navigation {
+            let mut keep = true;
+            egui::Panel::left("navigation")
+                .default_size(240.0)
+                .show(ui, |ui| keep = navigation.show(ui, &self.texts, &mut out));
+            if !keep {
+                self.navigation = None;
+            }
+        }
         let mut edits = Vec::new();
         // Asked now: closing a dialog must not let the same click through.
         let busy_now = self.is_busy();
+        let mut focused = false;
         egui::CentralPanel::default()
             .frame(egui::Frame::new())
             .show(ui, |ui| match &self.state {
@@ -938,16 +1241,35 @@ impl Editor {
                     };
                     self.view.pinch(ui);
                     let document = (self.doc, size);
-                    let (mouse, focused) = self.view.show(ui, document, engine, !busy_now);
+                    let (texts, format) = (&self.texts, &self.format);
+                    let menu =
+                        |ui: &mut egui::Ui| panels::context_menu(ui, texts, format, &mut out);
+                    let label = texts.get("document-label");
+                    let (mouse, keyboard) = self
+                        .view
+                        .show(ui, document, engine, !busy_now, &label, menu);
+                    focused = keyboard;
                     if !busy_now {
                         edits = mouse;
                     }
-                    if focused {
-                        let events = ui.input(|i| i.events.clone());
-                        edits.extend(events.iter().filter_map(|e| self.translator.translate(e)));
+                    // A paste asked for by a button counts without the focus.
+                    if focused || self.pasting.is_some() {
+                        for event in ui.input(|i| i.events.clone()) {
+                            if let egui::Event::Paste(text) = &event
+                                && self.pasting.take() == Some(true)
+                            {
+                                edits.push(Edit::Paste(text.clone()));
+                            } else if focused || matches!(event, egui::Event::Paste(_)) {
+                                edits.extend(self.translator.translate(&event));
+                            }
+                        }
                     }
                 }
             });
+        self.view_focused = focused;
+        for cmd in out {
+            self.perform_cmd(cmd);
+        }
         for edit in edits {
             self.edit(edit);
         }
@@ -964,6 +1286,20 @@ impl Editor {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
         }
+    }
+}
+
+/// Shows a file in the program the system has for it.
+fn open_with_system(path: &Path) {
+    let program = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    if let Err(e) = std::process::Command::new(program).arg(path).spawn() {
+        eprintln!("{}: {e}", path.display());
     }
 }
 

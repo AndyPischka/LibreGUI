@@ -6,10 +6,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use protocol::{Edit, MouseKind, Reply, Request, TILE_PX};
 
 mod files;
+mod helper;
 mod payload;
 
 pub use files::app_dir;
@@ -113,7 +115,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         .as_ref()
         .map_err(|e| e.to_string())
         .and_then(|profile| {
-            lok::Office::new(&program_dir(), &profile.directory).map_err(|e| e.to_string())
+            let program = program_dir();
+            // Without it only page and paragraph measures are missing.
+            if let Err(e) = helper::install(&program, &profile.directory) {
+                eprintln!("engine: helper extension: {e}");
+            }
+            lok::Office::new(&program, &profile.directory).map_err(|e| e.to_string())
         }) {
         Ok(office) => office,
         Err(message) => {
@@ -173,13 +180,29 @@ fn run() -> Result<(), Box<dyn Error>> {
                 let error = files::backup(document, &path).err();
                 Reply::BackedUp { doc, error }
             }),
+            Input::Request(Request::Query { doc }) => {
+                current(&open, doc).and_then(|document| query(document, &work, doc))
+            }
+            Input::Request(Request::Export { doc, path }) => current(&open, doc).map(|document| {
+                let error = work.export(document, doc, &path).err();
+                Reply::Exported { doc, path, error }
+            }),
             Input::Event(doc, event) => match current(&open, doc) {
                 Some(document) => notification(document, doc, event)?,
                 None => None,
             },
         };
         if let Some(reply) = reply {
+            let opened = match reply {
+                Reply::Opened { doc, .. } => current(&open, doc).map(|document| (doc, document)),
+                _ => None,
+            };
             protocol::write(&mut out, &reply)?;
+            if let Some((doc, document)) = opened
+                && let Ok(json) = document.command_values(c".uno:CharFontName")
+            {
+                protocol::write(&mut out, &Reply::Fonts { doc, json })?;
+            }
         }
     }
     drop(open);
@@ -221,6 +244,38 @@ fn load<'office>(
         }
         Err(message) => Reply::Failed { doc, message },
     }
+}
+
+/// Asks the helper extension, which answers through a file.
+fn query(document: &lok::Document, work: &WorkDir, doc: u32) -> Option<Reply> {
+    let file = work.query_file();
+    let _ = std::fs::remove_file(&file);
+    let name = json_string(&file.to_string_lossy());
+    let arguments = format!(r#"{{"File":{{"type":"string","value":{name}}}}}"#);
+    document
+        .post_command_with(c"libregui:query", &arguments)
+        .ok()?;
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(5) {
+        if let Ok(json) = std::fs::read_to_string(&file) {
+            return Some(Reply::Info { doc, json });
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    None
+}
+
+fn json_string(text: &str) -> String {
+    let mut json = String::from('"');
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => json.extend(['\\', c]),
+            c if c < ' ' => json.push_str(&format!("\\u{:04x}", u32::from(c))),
+            c => json.push(c),
+        }
+    }
+    json.push('"');
+    json
 }
 
 /// Without them the GUI shows the whole document as one page.
@@ -284,7 +339,26 @@ fn apply(document: &lok::Document, doc: u32, edit: Edit) -> Result<Option<Reply>
             // 1 is the left button.
             document.post_mouse(kind, (x, y), clicks, 1, modifiers)?;
         }
+        Edit::InsertImage(path) => {
+            let Ok(url) = url::Url::from_file_path(&path) else {
+                return Err(lok::Error::InvalidText);
+            };
+            let name = json_string(url.as_str());
+            let arguments = format!(r#"{{"FileName":{{"type":"string","value":{name}}}}}"#);
+            document.post_command_with(c".uno:InsertGraphic", &arguments)?;
+        }
         Edit::Command(name) => command(&name)?,
+        Edit::CommandWith { name, arguments } => match std::ffi::CString::new(name) {
+            Ok(name) => document.post_command_with(&name, &arguments)?,
+            Err(_) => return Err(lok::Error::InvalidText),
+        },
+        Edit::Handle { release, x, y } => {
+            let kind = match release {
+                false => lok::graphic_selection::START,
+                true => lok::graphic_selection::END,
+            };
+            document.set_graphic_selection(kind, (x, y))?;
+        }
         Edit::Copy | Edit::Cut => {
             let Some(text) = document.selected_text()?.filter(|text| !text.is_empty()) else {
                 return Ok(None);
@@ -334,12 +408,30 @@ fn notification(
             areas: payload::areas(text),
         }),
         callback::STATE_CHANGED => {
-            text.strip_prefix(".uno:ModifiedStatus=")
-                .map(|value| Reply::Modified {
+            payload::state(text).map(|(command, value)| match command.as_str() {
+                "ModifiedStatus" => Reply::Modified {
                     doc,
                     modified: value == "true",
-                })
+                },
+                _ => Reply::State {
+                    doc,
+                    command,
+                    value,
+                },
+            })
         }
+        callback::CONTEXT_CHANGED => text
+            .split_whitespace()
+            .last()
+            .map(|context| Reply::Context {
+                doc,
+                context: context.to_owned(),
+            }),
+        callback::GRAPHIC_SELECTION => Some(Reply::Graphic {
+            doc,
+            area: payload::area(text),
+        }),
+        callback::SEARCH_NOT_FOUND => Some(Reply::SearchNotFound { doc }),
         _ => None,
     })
 }

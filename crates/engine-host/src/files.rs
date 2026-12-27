@@ -90,6 +90,23 @@ impl WorkDir {
         Ok(file)
     }
 
+    /// Where the helper extension writes its answers.
+    pub fn query_file(&self) -> PathBuf {
+        self.root.join("query.json")
+    }
+
+    /// Writes a PDF next to the document and puts it in place at `target`.
+    pub fn export(&self, document: &lok::Document, doc: u32, target: &Path) -> Result<(), String> {
+        let work = self
+            .directory(doc)
+            .map_err(|e| e.to_string())?
+            .join("export.pdf");
+        document
+            .save_copy(&work, "pdf")
+            .map_err(|e| e.to_string())?;
+        replace(&work, target).map_err(|e| e.to_string())
+    }
+
     /// Saves into the working directory, then replaces `target` with the result.
     pub fn save(&self, document: &lok::Document, doc: u32, target: &Path) -> Result<(), String> {
         let name = target.file_name().ok_or("no file name")?;
@@ -163,6 +180,33 @@ fn template(language: &str) -> String {
         let usual = if language == "de" { "DE" } else { "US" };
         usual.into()
     });
+    // Headings and titles as in Word, each followed by normal text.
+    let headings: String = [
+        ("Heading_20_1", 1, "16pt", "#2f5496", "0.423cm", "0cm"),
+        ("Heading_20_2", 2, "13pt", "#2f5496", "0.071cm", "0cm"),
+        ("Heading_20_3", 3, "12pt", "#1f3763", "0.071cm", "0cm"),
+        ("Title", 0, "28pt", "#000000", "0cm", "0cm"),
+        ("Subtitle", 0, "11pt", "#5a5a5a", "0cm", "0.282cm"),
+    ]
+    .iter()
+    .map(|&(name, level, size, color, above, below)| {
+        let display = name.replace("_20_", " ");
+        let outline = match level {
+            0 => String::new(),
+            level => format!(r#" style:default-outline-level="{level}""#),
+        };
+        format!(
+            r#"<style:style style:name="{name}" style:display-name="{display}"
+        style:family="paragraph" style:parent-style-name="Standard"
+        style:next-style-name="Standard"{outline}>
+      <style:paragraph-properties fo:margin-top="{above}" fo:margin-bottom="{below}"
+          fo:keep-with-next="always"/>
+      <style:text-properties style:font-name="Carlito" fo:font-family="Carlito"
+          fo:font-size="{size}" fo:color="{color}" fo:font-weight="normal"/>
+    </style:style>"#
+        )
+    })
+    .collect();
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
@@ -179,6 +223,7 @@ fn template(language: &str) -> String {
       <style:paragraph-properties fo:margin-top="0cm" fo:margin-bottom="0.282cm"
           fo:line-height="108%"/>
     </style:style>
+    {headings}
   </office:styles>
   <office:automatic-styles>
     <style:page-layout style:name="page">

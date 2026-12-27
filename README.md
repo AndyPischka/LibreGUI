@@ -4,9 +4,10 @@ Eine neue Oberfläche für LibreOffice in Rust. LibreOffice läuft als Engine oh
 eigene Oberfläche und wird über LibreOfficeKit (LOK) angesteuert, siehe
 [ADR 0001](docs/adr/0001-lok-frontend.md).
 
-Stand: Texte schreiben, als `.odt` oder `.docx` speichern, Sicherungen und
-Wiederherstellung. Formatieren kommt mit dem Menüband (M2 im
-[Plan](docs/plan/writer-gui.md)).
+Stand: schreiben, formatieren, Tabellen, Bilder, Seite einrichten, als `.odt`,
+`.docx` oder PDF speichern, drucken, Sicherungen und Wiederherstellung (M1 bis M3
+im [Plan](docs/plan/writer-gui.md)). Kommentare, Änderungsverfolgung,
+Rechtschreibvorschläge und Verzeichnisse folgen mit M4.
 
 Ziel sind Windows, Linux und macOS. **Gebaut und getestet ist bisher nur
 Windows.**
@@ -21,13 +22,38 @@ cargo run -p app -- testdata/sample.fodt  # Dokument öffnen
 Die Oberfläche folgt der Systemsprache (Deutsch oder Englisch);
 `LIBREGUI_LANG=en` legt sie fest. Texte: `crates/app/locales/`.
 
-| Tasten | Wirkung |
-|---|---|
-| Strg+N, Strg+O, Strg+W | neu, öffnen, Dokument schließen |
-| Strg+S, F12 oder Strg+Umschalt+S | speichern, speichern unter |
-| Strg+Z, Strg+Y | rückgängig, wiederholen |
-| Strg+X, Strg+C, Strg+V, Strg+A | ausschneiden, kopieren, einfügen, alles markieren |
-| Strg + Mausrad, Strg +/−, Strg+0 | Zoom |
+Die Oberfläche ist wie in Word aufgebaut: Menüband mit den Registern Start,
+Einfügen, Layout und Ansicht, dazu Tabellenlayout und Bildformat, sobald der
+Cursor in einer Tabelle steht oder ein Bild markiert ist. „Datei“ zeigt auch die
+zuletzt verwendeten Dokumente. Die Befehlssuche (Alt+Q) kennt die Begriffe aus
+Word und nennt, wo ein Befehl liegt.
+
+Die Tasten folgen dem Word der jeweiligen Sprache:
+
+| Wirkung | Deutsch | Englisch |
+|---|---|---|
+| neu, öffnen, Dokument schließen, drucken | Strg+N, O, W, P | Ctrl+N, O, W, P |
+| speichern, speichern unter | Strg+S; F12 oder Strg+Umschalt+S | Ctrl+S; F12 or Ctrl+Shift+S |
+| rückgängig, wiederholen | Strg+Z, Strg+Y | Ctrl+Z, Ctrl+Y |
+| ausschneiden, kopieren, einfügen, alles markieren | Strg+X, C, V, A | Ctrl+X, C, V, A |
+| fett, kursiv, unterstrichen | Strg+Umschalt+F, K, U | Ctrl+B, I, U |
+| Schrift größer, kleiner | Strg+9, Strg+8 | Ctrl+], Ctrl+[ |
+| links, zentriert, rechts, Blocksatz | Strg+L, E, R, B | Ctrl+L, E, R, J |
+| Zeilenabstand 1,0, 1,5, 2,0 | Strg+1, 5, 2 | Ctrl+1, 5, 2 |
+| Standard, Überschrift 1 bis 3, Aufzählung | Strg+Umschalt+N; Strg+Alt+1 bis 3; Strg+Umschalt+L | Ctrl+Shift+N; Ctrl+Alt+1 to 3; Ctrl+Shift+L |
+| Schriftart-Dialog, Link, Seitenumbruch | Strg+D, Strg+K, Strg+Eingabe | Ctrl+D, Ctrl+K, Ctrl+Enter |
+| suchen, ersetzen | Strg+F, Strg+H | Ctrl+F, Ctrl+H |
+| Befehlssuche, Menüband ein/aus | Alt+Q, Strg+F1 | Alt+Q, Ctrl+F1 |
+| Zoom | Strg + Mausrad, Strg +/−, Strg+0 | Ctrl + wheel, Ctrl +/−, Ctrl+0 |
+
+Bekannte Grenzen:
+
+- LibreOffice meldet den Zustand am Cursor erst, wenn es Zeit hat. Gedrückte
+  Knöpfe und Schriftangaben folgen deshalb mit etwa einer Sekunde Verzögerung.
+- Zwischen Programmen wird nur unformatierter Text ausgetauscht.
+- Drucken erstellt ein PDF und öffnet es mit dem Programm des Systems.
+- Lineal, Format übertragen, Minisymbolleiste, Zugriffstasten und der dunkle
+  Stil fehlen noch (M5).
 
 Ein geöffnetes Dokument ist gesperrt: Andere Programme können es lesen, aber
 nicht ändern, umbenennen oder löschen. Ist es schon anderswo geöffnet, öffnet
@@ -49,6 +75,8 @@ Bildschirmfotos landen in `out/`.
 - LibreOffice 26.8 unter `C:\Program Files\LibreOffice`
   (anderer Ort: `LOK_PROGRAM_PATH` auf den Ordner mit den LibreOffice-Bibliotheken
   setzen)
+- unter Linux zusätzlich LibreOffices Python-Anbindung (`python3-uno`), siehe
+  [ADR 0003](docs/adr/0003-helper-extension.md)
 
 ## Machbarkeitstest
 
@@ -92,6 +120,9 @@ Rückmeldungen von LibreOffice. Das Dokument wird nicht gespeichert.
 - Eine geöffnete Datei ist für andere Schreibzugriffe gesperrt.
 - Selten stürzt LibreOffice beim Laden in seiner Fensterfokus-Behandlung ab. Der
   Editor startet die Engine dann einmal neu und lädt erneut.
+- UNO-Befehle können nicht alles, und die Dialoge von LibreOffice lassen sich
+  nicht einbetten. Die Engine installiert deshalb eine eigene kleine Erweiterung
+  in ihr Profil ([ADR 0003](docs/adr/0003-helper-extension.md)).
 - Außerhalb der Seiten zeichnet LibreOffice je nach Systemthema schwarz; die GUI
   zeigt Kacheln nur innerhalb der Seiten.
 

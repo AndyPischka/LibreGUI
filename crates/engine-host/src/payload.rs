@@ -22,6 +22,22 @@ pub fn cursor(payload: &str) -> Option<Area> {
     }
 }
 
+/// The command without ".uno:" and its value, from "name=value" or from JSON
+/// with `commandName` and `state`.
+pub fn state(payload: &str) -> Option<(String, String)> {
+    let payload = payload.trim();
+    if let Some(text) = payload.strip_prefix(".uno:") {
+        let (command, value) = text.split_once('=')?;
+        return Some((command.to_owned(), value.to_owned()));
+    }
+    let after = |name: &str| payload.split_once(&format!("\"{name}\"")).map(|(_, r)| r);
+    let command = after("commandName")?.split('"').nth(1)?;
+    // Only plain values; structured states are not used.
+    let value = after("state")?.split('"').nth(1)?;
+    let command = command.strip_prefix(".uno:")?;
+    Some((command.to_owned(), value.to_owned()))
+}
+
 /// Rectangles separated by semicolons; empty without a selection.
 pub fn areas(payload: &str) -> Vec<Area> {
     payload.split(';').filter_map(area).collect()
@@ -50,6 +66,17 @@ mod tests {
         assert_eq!(cursor("284, 1418, 12239, 653"), Some(AREA));
         let json = r#"{ "viewId": "1", "rectangle": "284, 1418, 12239, 653" }"#;
         assert_eq!(cursor(json), Some(AREA));
+    }
+
+    #[test]
+    fn states() {
+        let plain = |c: &str, v: &str| Some((c.to_owned(), v.to_owned()));
+        assert_eq!(state(".uno:Bold=true"), plain("Bold", "true"));
+        let font = ".uno:CharFontName=Liberation Sans";
+        assert_eq!(state(font), plain("CharFontName", "Liberation Sans"));
+        let json = r#"{ "commandName": ".uno:Left", "disabled": false, "state": "true"}"#;
+        assert_eq!(state(json), plain("Left", "true"));
+        assert_eq!(state("nothing"), None);
     }
 
     #[test]

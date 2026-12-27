@@ -1,7 +1,8 @@
 //! The bindings must match the header: table order and enum values.
 
 use lok_sys::{
-    DocumentClass, OfficeClass, callback, key_event, mouse_event, text_input, window_action,
+    DocumentClass, OfficeClass, callback, graphic_selection, key_event, mouse_event, text_input,
+    window_action,
 };
 
 const HEADER: &str = include_str!("../include/LibreOfficeKit/LibreOfficeKit.h");
@@ -94,6 +95,7 @@ fn enum_values_match_header() {
         (mouse_event::C_ENUM, mouse_event::VALUES),
         (text_input::C_ENUM, text_input::VALUES),
         (window_action::C_ENUM, window_action::VALUES),
+        (graphic_selection::C_ENUM, graphic_selection::VALUES),
     ] {
         let header = header_enum(name);
         for &(constant, value) in values {

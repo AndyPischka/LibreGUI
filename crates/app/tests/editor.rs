@@ -1,159 +1,15 @@
 //! Writes, saves and recovers against a real LibreOffice, headlessly.
 //! Skipped when LibreOffice is not installed. Screenshots go to `out/`.
 
+mod common;
+
 use std::fs;
-use std::io::Read as _;
-use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use app::{Editor, Texts};
+use common::*;
 use eframe::egui::{self, Event, ImeEvent, Key, Modifiers};
-use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-
-/// A pause before backups, in the harness's time, which runs a quarter second
-/// per frame. Long enough for LibreOffice to have handled the input.
-const PAUSE: f64 = 30.0;
-
-type Gui<'a> = Harness<'a, Option<Editor>>;
-
-fn temporary(name: &str) -> PathBuf {
-    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).unwrap();
-    directory
-}
-
-fn gui<'a>(backups: PathBuf, language: &'static str) -> Gui<'a> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1000.0, 700.0))
-        .wgpu()
-        .build_ui_state(
-            move |ui, editor: &mut Option<Editor>| {
-                editor
-                    .get_or_insert_with(|| {
-                        Editor::new(
-                            ui.ctx(),
-                            env!("CARGO_BIN_EXE_libregui").into(),
-                            Texts::new(language),
-                            backups.clone(),
-                        )
-                    })
-                    .show(ui);
-            },
-            None,
-        );
-    harness.step();
-    harness
-}
-
-fn editor<'h>(harness: &'h mut Gui<'_>) -> &'h mut Editor {
-    harness.state_mut().as_mut().expect("created")
-}
-
-fn run_until(harness: &mut Gui<'_>, what: &str, mut done: impl FnMut(&mut Editor) -> bool) {
-    let start = Instant::now();
-    loop {
-        harness.step();
-        if done(editor(harness)) {
-            return;
-        }
-        if start.elapsed() > Duration::from_secs(60) {
-            let editor = editor(harness);
-            panic!(
-                "timed out: {what}, error {:?}, notice {:?}, path {:?}, modified {}, complete {}",
-                editor.error(),
-                editor.notice(),
-                editor.path(),
-                editor.is_modified(),
-                editor.is_complete(),
-            );
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-}
-
-/// Lets LibreOffice work through queued input and repaint.
-fn settle(harness: &mut Gui<'_>) {
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_millis(600) {
-        harness.step();
-        thread::sleep(Duration::from_millis(10));
-    }
-    run_until(harness, "painting", |editor| editor.is_complete());
-}
-
-fn ready(harness: &mut Gui<'_>) {
-    run_until(harness, "document", |editor| {
-        editor.is_complete() && editor.cursor().is_some()
-    });
-}
-
-fn event(harness: &mut Gui<'_>, event: Event) {
-    harness.event(event);
-    harness.step();
-}
-
-fn text(harness: &mut Gui<'_>, text: &str) {
-    for c in text.chars() {
-        event(harness, Event::Text(c.to_string()));
-    }
-}
-
-fn press(harness: &mut Gui<'_>, modifiers: Modifiers, key: Key) {
-    harness.key_press_modifiers(modifiers, key);
-    harness.step();
-}
-
-fn save(harness: &mut Gui<'_>, path: &Path) {
-    editor(harness).save_to(path.to_owned());
-    run_until(harness, "saving", |editor| {
-        editor.path() == Some(path) && !editor.is_modified() && editor.is_complete()
-    });
-    assert_eq!(editor(harness).notice(), None);
-}
-
-/// The text of an ODT or DOCX file, without markup.
-fn content(path: &Path) -> String {
-    let member = match path.extension().unwrap().to_str().unwrap() {
-        "docx" => "word/document.xml",
-        _ => "content.xml",
-    };
-    let mut archive = zip::ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
-    let mut xml = String::new();
-    archive
-        .by_name(member)
-        .unwrap()
-        .read_to_string(&mut xml)
-        .unwrap();
-    let mut plain = String::new();
-    let mut tag = false;
-    for c in xml.chars() {
-        match c {
-            '<' => tag = true,
-            '>' => tag = false,
-            c if !tag => plain.push(c),
-            _ => {}
-        }
-    }
-    plain
-}
-
-fn screenshot(harness: &mut Gui<'_>, name: &str) {
-    let image = harness.render().expect("render");
-    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../out");
-    fs::create_dir_all(&out).unwrap();
-    image.save(out.join(name)).unwrap();
-}
-
-fn installed() -> bool {
-    let installed = engine_host::program_dir().exists();
-    if !installed {
-        eprintln!("skipped: LibreOffice not found");
-    }
-    installed
-}
 
 #[test]
 fn write_format_and_save() {
@@ -197,7 +53,11 @@ fn write_format_and_save() {
     let leftovers: Vec<_> = fs::read_dir(&files)
         .unwrap()
         .map(|e| e.unwrap().file_name())
-        .filter(|name| name != "Brief.odt" && name != "backups" && name != ".~lock.Brief.odt#")
+        // The list of recent files lies next to the backups.
+        .filter(|name| {
+            let expected = ["Brief.odt", "backups", "recent.txt", ".~lock.Brief.odt#"];
+            !expected.iter().any(|expected| name == *expected)
+        })
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
 
@@ -236,7 +96,7 @@ fn write_format_and_save() {
     ready(&mut harness);
     settle(&mut harness);
     let before = editor(&mut harness).cursor().unwrap();
-    let click = egui::pos2(400.0, 160.0);
+    let click = egui::pos2(400.0, 300.0);
     harness.drag_at(click);
     harness.step();
     harness.drop_at(click);

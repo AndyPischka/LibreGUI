@@ -37,10 +37,14 @@ enum_values!(callback, "LibreOfficeKitCallbackType", "LOK_CALLBACK_" {
     INVALIDATE_TILES = 0,
     INVALIDATE_VISIBLE_CURSOR = 1,
     TEXT_SELECTION = 2,
+    GRAPHIC_SELECTION = 6,
     CURSOR_VISIBLE = 5,
     STATE_CHANGED = 8,
+    SEARCH_NOT_FOUND = 12,
     DOCUMENT_SIZE_CHANGED = 13,
+    SEARCH_RESULT_SELECTION = 15,
     WINDOW = 36,
+    CONTEXT_CHANGED = 39,
 });
 
 enum_values!(key_event, "LibreOfficeKitKeyEventType", "LOK_KEYEVENT_" {
@@ -55,6 +59,11 @@ enum_values!(text_input, "LibreOfficeKitExtTextInputType", "LOK_EXT_" {
 
 enum_values!(window_action, "LibreOfficeKitWindowAction", "LOK_WINDOW_" {
     CLOSE = 0,
+});
+
+enum_values!(graphic_selection, "LibreOfficeKitSetGraphicSelectionType", "LOK_SETGRAPHICSELECTION_" {
+    START = 0,
+    END = 1,
 });
 
 enum_values!(mouse_event, "LibreOfficeKitMouseEventType", "LOK_MOUSEEVENT_" {
@@ -139,7 +148,7 @@ class!(DocumentClass {
     setTextSelection: Unused,
     getTextSelection: Option<unsafe extern "C" fn(*mut Document, *const c_char, *mut *mut c_char) -> *mut c_char>,
     paste: Option<unsafe extern "C" fn(*mut Document, *const c_char, *const c_char, usize) -> bool>,
-    setGraphicSelection: Unused,
+    setGraphicSelection: Option<unsafe extern "C" fn(*mut Document, c_int, c_int, c_int)>,
     resetSelection: Unused,
     getCommandValues: Option<unsafe extern "C" fn(*mut Document, *const c_char) -> *mut c_char>,
     setClientZoom: Unused,
