@@ -1,0 +1,12 @@
+[package]
+name = "lok"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+lok-sys = { path = "../lok-sys" }
+url = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }

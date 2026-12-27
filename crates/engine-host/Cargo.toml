@@ -1,0 +1,9 @@
+[package]
+name = "engine-host"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+lok = { path = "../lok" }
+png = "0.17"

@@ -1,0 +1,227 @@
+//! Hand-written bindings for the LibreOfficeKit C API.
+//!
+//! Mirrors `include/LibreOfficeKit/LibreOfficeKit.h` of libreoffice-26.8.4.1.
+//! Every table entry after `nSize` is a function pointer, so the layout is
+//! defined by the order of the entries; `tests/layout.rs` checks that order
+//! against the header. Entries we do not call yet are typed as [`Unused`];
+//! give one its real signature before calling it.
+
+use std::ffi::{c_char, c_int, c_long, c_uchar, c_void};
+use std::path::Path;
+
+/// A table entry without a transcribed signature. Never call it.
+pub type Unused = Option<unsafe extern "C" fn()>;
+
+pub type Callback = unsafe extern "C" fn(kind: c_int, payload: *const c_char, data: *mut c_void);
+
+pub const TILEMODE_RGBA: c_int = 0;
+pub const TILEMODE_BGRA: c_int = 1;
+
+/// `LOK_FEATURE_PART_IN_INVALIDATION_CALLBACK` in `LibreOfficeKitEnums.h`.
+pub const FEATURE_PART_IN_INVALIDATION_CALLBACK: u64 = 1 << 2;
+
+macro_rules! enum_values {
+    ($module:ident, $enum_name:literal, $prefix:literal { $($name:ident = $value:literal,)* }) => {
+        pub mod $module {
+            $(pub const $name: std::ffi::c_int = $value;)*
+
+            /// Name of the C enum and the values used here, for `tests/layout.rs`.
+            pub const C_ENUM: &str = $enum_name;
+            pub const VALUES: &[(&str, std::ffi::c_int)] =
+                &[$((concat!($prefix, stringify!($name)), $value)),*];
+        }
+    };
+}
+
+enum_values!(callback, "LibreOfficeKitCallbackType", "LOK_CALLBACK_" {
+    INVALIDATE_TILES = 0,
+    INVALIDATE_VISIBLE_CURSOR = 1,
+    TEXT_SELECTION = 2,
+    STATE_CHANGED = 8,
+    DOCUMENT_SIZE_CHANGED = 13,
+});
+
+enum_values!(key_event, "LibreOfficeKitKeyEventType", "LOK_KEYEVENT_" {
+    KEYINPUT = 0,
+    KEYUP = 1,
+});
+
+enum_values!(mouse_event, "LibreOfficeKitMouseEventType", "LOK_MOUSEEVENT_" {
+    MOUSEBUTTONDOWN = 0,
+    MOUSEBUTTONUP = 1,
+    MOUSEMOVE = 2,
+});
+
+#[repr(C)]
+pub struct Office {
+    pub class: *const OfficeClass,
+}
+
+#[repr(C)]
+pub struct Document {
+    pub class: *const DocumentClass,
+}
+
+macro_rules! class {
+    ($name:ident { $($field:ident : $ty:ty,)* }) => {
+        #[repr(C)]
+        #[allow(non_snake_case)]
+        pub struct $name {
+            pub nSize: usize,
+            $(pub $field: $ty,)*
+        }
+
+        impl $name {
+            /// Table entries in declaration order, without `nSize`.
+            pub const FIELDS: &[&str] = &[$(stringify!($field)),*];
+        }
+    };
+}
+
+class!(OfficeClass {
+    destroy: Option<unsafe extern "C" fn(*mut Office)>,
+    documentLoad: Option<unsafe extern "C" fn(*mut Office, *const c_char) -> *mut Document>,
+    getError: Option<unsafe extern "C" fn(*mut Office) -> *mut c_char>,
+    documentLoadWithOptions: Unused,
+    freeError: Option<unsafe extern "C" fn(*mut c_char)>,
+    registerCallback: Option<unsafe extern "C" fn(*mut Office, Callback, *mut c_void)>,
+    getFilterTypes: Unused,
+    setOptionalFeatures: Option<unsafe extern "C" fn(*mut Office, u64)>,
+    setDocumentPassword: Unused,
+    getVersionInfo: Option<unsafe extern "C" fn(*mut Office) -> *mut c_char>,
+    runMacro: Unused,
+    signDocument: Unused,
+    runLoop: Unused,
+    setOption: Unused,
+    dumpState: Unused,
+    extractRequest: Unused,
+    trimMemory: Unused,
+    startURP: Unused,
+    stopURP: Unused,
+    joinThreads: Unused,
+    startThreads: Unused,
+    setForkedChild: Unused,
+    extractDocumentStructureRequest: Unused,
+    registerAnyInputCallback: Unused,
+    getDocsCount: Unused,
+    registerFileSaveDialogCallback: Unused,
+});
+
+class!(DocumentClass {
+    destroy: Option<unsafe extern "C" fn(*mut Document)>,
+    saveAs: Option<unsafe extern "C" fn(*mut Document, *const c_char, *const c_char, *const c_char) -> c_int>,
+    getDocumentType: Option<unsafe extern "C" fn(*mut Document) -> c_int>,
+    getParts: Option<unsafe extern "C" fn(*mut Document) -> c_int>,
+    getPartPageRectangles: Unused,
+    getPart: Unused,
+    setPart: Unused,
+    getPartName: Unused,
+    setPartMode: Unused,
+    paintTile: Option<unsafe extern "C" fn(*mut Document, *mut c_uchar, c_int, c_int, c_int, c_int, c_int, c_int)>,
+    getTileMode: Option<unsafe extern "C" fn(*mut Document) -> c_int>,
+    getDocumentSize: Option<unsafe extern "C" fn(*mut Document, *mut c_long, *mut c_long)>,
+    initializeForRendering: Option<unsafe extern "C" fn(*mut Document, *const c_char)>,
+    registerCallback: Option<unsafe extern "C" fn(*mut Document, Callback, *mut c_void)>,
+    postKeyEvent: Option<unsafe extern "C" fn(*mut Document, c_int, c_int, c_int)>,
+    postMouseEvent: Option<unsafe extern "C" fn(*mut Document, c_int, c_int, c_int, c_int, c_int, c_int)>,
+    postUnoCommand: Option<unsafe extern "C" fn(*mut Document, *const c_char, *const c_char, bool)>,
+    setTextSelection: Unused,
+    getTextSelection: Option<unsafe extern "C" fn(*mut Document, *const c_char, *mut *mut c_char) -> *mut c_char>,
+    paste: Unused,
+    setGraphicSelection: Unused,
+    resetSelection: Unused,
+    getCommandValues: Unused,
+    setClientZoom: Unused,
+    setClientVisibleArea: Unused,
+    createView: Option<unsafe extern "C" fn(*mut Document) -> c_int>,
+    destroyView: Option<unsafe extern "C" fn(*mut Document, c_int)>,
+    setView: Option<unsafe extern "C" fn(*mut Document, c_int)>,
+    getView: Option<unsafe extern "C" fn(*mut Document) -> c_int>,
+    getViewsCount: Unused,
+    renderFont: Unused,
+    getPartHash: Unused,
+    paintPartTile: Unused,
+    getViewIds: Unused,
+    setOutlineState: Unused,
+    paintWindow: Unused,
+    postWindow: Unused,
+    postWindowKeyEvent: Unused,
+    postWindowMouseEvent: Unused,
+    setViewLanguage: Unused,
+    postWindowExtTextInputEvent: Unused,
+    getPartInfo: Unused,
+    paintWindowDPI: Unused,
+    insertCertificate: Unused,
+    addCertificate: Unused,
+    getSignatureState: Unused,
+    renderShapeSelection: Unused,
+    postWindowGestureEvent: Unused,
+    createViewWithOptions: Unused,
+    selectPart: Unused,
+    moveSelectedParts: Unused,
+    resizeWindow: Unused,
+    getClipboard: Unused,
+    setClipboard: Unused,
+    getSelectionType: Unused,
+    removeTextContext: Unused,
+    renderFontOrientation: Unused,
+    paintWindowForView: Unused,
+    completeFunction: Unused,
+    setWindowTextSelection: Unused,
+    sendFormFieldEvent: Unused,
+    setBlockedCommandList: Unused,
+    renderSearchResult: Unused,
+    sendContentControlEvent: Unused,
+    getSelectionTypeAndText: Unused,
+    getDataArea: Unused,
+    getEditMode: Unused,
+    setViewTimezone: Unused,
+    setAccessibilityState: Unused,
+    getA11yFocusedParagraph: Unused,
+    getA11yCaretPosition: Unused,
+    setViewReadOnly: Unused,
+    getPresentationInfo: Unused,
+    createSlideRenderer: Unused,
+    postSlideshowCleanup: Unused,
+    renderNextSlideLayer: Unused,
+    setViewOption: Unused,
+    setColorPreviewState: Unused,
+});
+
+type Hook =
+    unsafe extern "C" fn(install_path: *const c_char, profile_url: *const c_char) -> *mut Office;
+
+/// Loads LibreOffice from its `program` directory and calls `libreofficekit_hook_2`.
+///
+/// The library stays loaded until the process exits.
+///
+/// # Safety
+/// Runs foreign initialisation code. Call at most once per process, with
+/// `program_dir` pointing to a trusted LibreOffice installation.
+pub unsafe fn init(
+    program_dir: &Path,
+    install_path: &std::ffi::CStr,
+    profile_url: &std::ffi::CStr,
+) -> Result<*mut Office, libloading::Error> {
+    // Small or missing sofficeapp.dll means a merged build, as in LibreOfficeKitInit.h.
+    let app = program_dir.join("sofficeapp.dll");
+    let library = match app.metadata() {
+        Ok(meta) if meta.len() > 1000 => app,
+        _ => program_dir.join("mergedlo.dll"),
+    };
+
+    unsafe {
+        #[cfg(windows)]
+        let library: libloading::Library = {
+            use libloading::os::windows::{LOAD_WITH_ALTERED_SEARCH_PATH, Library};
+            // Resolve dependent DLLs next to the library, not next to our exe.
+            Library::load_with_flags(&library, LOAD_WITH_ALTERED_SEARCH_PATH)?.into()
+        };
+        #[cfg(not(windows))]
+        let library = libloading::Library::new(&library)?;
+
+        let library = std::mem::ManuallyDrop::new(library);
+        let hook: libloading::Symbol<Hook> = library.get(b"libreofficekit_hook_2\0")?;
+        Ok(hook(install_path.as_ptr(), profile_url.as_ptr()))
+    }
+}
