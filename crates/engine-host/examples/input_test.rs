@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use lok::{Area, Document, Event, callback, key_event, mouse_event};
+use lok::{Area, Document, Event, callback, key_event, mouse_event, text_input};
 
 // Key codes from com.sun.star.awt.Key and KeyModifier.
 const HOME: i32 = 1028;
@@ -188,15 +188,41 @@ fn run() -> Result<(), Box<dyn Error>> {
     encoder.set_depth(png::BitDepth::Eight);
     encoder.write_header()?.write_image_data(&after)?;
 
-    // Characters outside the 16-bit range: report only, not required.
+    // Input methods and paste carry what key events cannot.
+    let sample = "😀 ^é ñ 中文 𝔘";
     document.post_command(c".uno:GoToEndOfDoc")?;
-    type_text(&document, " 😀")?;
+    // A composition is shown, replaced and then committed, as an IME does.
+    document.post_text(text_input::TEXTINPUT, "zhong")?;
+    document.post_text(text_input::TEXTINPUT, sample)?;
+    document.post_text(text_input::TEXTINPUT_END, sample)?;
     settle(&events);
     let text = all_text(&document, &events)?;
-    println!(
-        "note  emoji via key event arrives intact: {}",
-        text.contains('😀')
-    );
+    checks.check(text.contains(sample), "text input carries all of Unicode");
+    checks.check(!text.contains("zhong"), "the composition is replaced");
+
+    document.post_command(c".uno:GoToEndOfDoc")?;
+    settle(&events);
+    document.paste_text(" eingefügt 🎉")?;
+    settle(&events);
+    let text = all_text(&document, &events)?;
+    checks.check(text.ends_with(" eingefügt 🎉"), "paste inserts Unicode");
+
+    for command in [c".uno:CharFontName", c".uno:StyleApply"] {
+        let values = document.command_values(command)?;
+        let head: String = values.chars().take(160).collect();
+        println!(
+            "note  {command:?}: {} bytes: {}",
+            values.len(),
+            head.replace('\n', " ")
+        );
+        std::fs::write(
+            format!(
+                "out/values-{}.json",
+                command.to_str()?.trim_start_matches(".uno:")
+            ),
+            &values,
+        )?;
+    }
 
     let mut counts = std::collections::BTreeMap::new();
     for event in &total {

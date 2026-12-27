@@ -56,11 +56,37 @@ Der Ansatz trägt. Für den Editor sind 256er-Kacheln vorzuziehen. Noch nicht
 enthalten sind Pipe und Bildaufbau der GUI; das Ziel von 50 ms wird in M1 am
 fertigen Editor gemessen.
 
-Dazu am installierten Word: Tastenkombinationen, Zugriffstasten und Vorgabewerte
-eines leeren Dokuments erfassen. Außerdem eine CI, die unter Windows, Linux und
-macOS baut und dort, wo LibreOffice installierbar ist, testet.
+### Ergebnisse der übrigen Versuche (2026-12-27, Windows)
 
-**Entscheidung am Ende:** `egui` behalten? Dialoge einbetten oder selbst bauen?
+| Versuch | Ergebnis |
+|---|---|
+| Texteingabe | **Gelungen.** `postWindowExtTextInputEvent` überträgt Emoji und jedes Unicode-Zeichen, die IME-Komposition wird ersetzt; `paste` ebenso (`examples/input_test`). |
+| AltGr | **Laut Quelltext gelöst, nicht an der Tastatur getestet.** `winit` meldet bei rechtem AltGr weder Strg noch Alt, `egui` liefert also @, € und µ als Text. Linkes Strg+Alt als AltGr-Ersatz gilt als Kürzel, der Text entfällt. |
+| Dialoge einbetten | **Nicht gelungen.** LibreOffice meldet Dialog, Titel und Größe, `paintWindow` zeichnet aber nichts (sieben Dialoge, `examples/dialog`). Ein Dialog blockierte beim Schließen, `.uno:PageFormatDialog` ließ sich nicht öffnen. Die JSDialog-Schnittstelle ist nicht untersucht. |
+| Menüband-Prototyp | **Gelungen** (`crates/app/examples/ribbon.rs`): Gruppen klappen stufenweise ein, deutsch und englisch ab 600 Punkt Breite, darunter wird gescrollt; Tastatur erreicht die Elemente. |
+| `getCommandValues` | **Gelungen.** Schriften und Vorlagen kommen als JSON. |
+| `.docx` mit Word | **Gelungen mit Einschränkung.** Überschrift, Tabelle, Fußnote, Kommentar, nachverfolgte Änderung, Ränder und Seitenzahl bleiben erhalten; Words Positionsrahmen der Seitenzahl wird zum Textfeld (`examples/roundtrip`, `tools/word-probe.ps1`). Bilder und größere Dokumente sind ungeprüft. |
+
+Folgen für den Editor, aus dem Prototyp:
+
+- Die Standardschrift von `egui` hat weder Pfeilsymbole noch einen fetten Schnitt;
+  eigene Schriften und Symbole sind nötig.
+- Ein `ComboBox` in einer eingeklappten Gruppe schließt deren Popup. Auswahllisten
+  im Menüband sind deshalb Untermenüs.
+- Den Tastaturfokus müssen wir selbst deutlich zeichnen.
+
+**Word-Vorgaben** (deutsches Word 16, `Normal.dotm` dieses Rechners): Calibri 11,
+8 pt Abstand nach dem Absatz, Zeilenabstand mehrfach 1,08; A4, Ränder 2,5 cm,
+unten 2 cm. Die Tastenkombinationen stehen in der Spezifikation. Die
+Zugriffstasten lassen sich nicht per Automatisierung auslesen und sind noch offen.
+
+**CI** (`.github/workflows/ci.yml`) ist geschrieben, aber noch nie gelaufen, weil
+es kein Remote gibt. Lokal bestehen alle Crates die Typprüfung für
+`x86_64-unknown-linux-gnu` und `aarch64-apple-darwin`; gebaut und getestet wurde
+dort noch nicht.
+
+**Empfehlung zum Abschluss von M0:** `egui` behalten. Dialoge selbst bauen; was
+über P1 hinausgeht, vorerst weglassen.
 
 ## M1: Schreiben und Speichern
 
@@ -152,4 +178,5 @@ bearbeitet und zurückgegeben werden kann.
 
 ## Nächster Schritt
 
-Die übrigen Versuche aus M0, zuerst Texteingabe mit Emoji und IME sowie AltGr.
+M1: Schreiben und Speichern. Vorher zu bestätigen: die Empfehlung zu M0 und AltGr
+an einer echten Tastatur.

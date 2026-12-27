@@ -39,11 +39,21 @@ enum_values!(callback, "LibreOfficeKitCallbackType", "LOK_CALLBACK_" {
     TEXT_SELECTION = 2,
     STATE_CHANGED = 8,
     DOCUMENT_SIZE_CHANGED = 13,
+    WINDOW = 36,
 });
 
 enum_values!(key_event, "LibreOfficeKitKeyEventType", "LOK_KEYEVENT_" {
     KEYINPUT = 0,
     KEYUP = 1,
+});
+
+enum_values!(text_input, "LibreOfficeKitExtTextInputType", "LOK_EXT_" {
+    TEXTINPUT = 0,
+    TEXTINPUT_END = 2,
+});
+
+enum_values!(window_action, "LibreOfficeKitWindowAction", "LOK_WINDOW_" {
+    CLOSE = 0,
 });
 
 enum_values!(mouse_event, "LibreOfficeKitMouseEventType", "LOK_MOUSEEVENT_" {
@@ -127,10 +137,10 @@ class!(DocumentClass {
     postUnoCommand: Option<unsafe extern "C" fn(*mut Document, *const c_char, *const c_char, bool)>,
     setTextSelection: Unused,
     getTextSelection: Option<unsafe extern "C" fn(*mut Document, *const c_char, *mut *mut c_char) -> *mut c_char>,
-    paste: Unused,
+    paste: Option<unsafe extern "C" fn(*mut Document, *const c_char, *const c_char, usize) -> bool>,
     setGraphicSelection: Unused,
     resetSelection: Unused,
-    getCommandValues: Unused,
+    getCommandValues: Option<unsafe extern "C" fn(*mut Document, *const c_char) -> *mut c_char>,
     setClientZoom: Unused,
     setClientVisibleArea: Unused,
     createView: Option<unsafe extern "C" fn(*mut Document) -> c_int>,
@@ -143,12 +153,12 @@ class!(DocumentClass {
     paintPartTile: Unused,
     getViewIds: Unused,
     setOutlineState: Unused,
-    paintWindow: Unused,
-    postWindow: Unused,
+    paintWindow: Option<unsafe extern "C" fn(*mut Document, std::ffi::c_uint, *mut c_uchar, c_int, c_int, c_int, c_int)>,
+    postWindow: Option<unsafe extern "C" fn(*mut Document, std::ffi::c_uint, c_int, *const c_char)>,
     postWindowKeyEvent: Unused,
-    postWindowMouseEvent: Unused,
+    postWindowMouseEvent: Option<unsafe extern "C" fn(*mut Document, std::ffi::c_uint, c_int, c_int, c_int, c_int, c_int, c_int)>,
     setViewLanguage: Unused,
-    postWindowExtTextInputEvent: Unused,
+    postWindowExtTextInputEvent: Option<unsafe extern "C" fn(*mut Document, std::ffi::c_uint, c_int, *const c_char)>,
     getPartInfo: Unused,
     paintWindowDPI: Unused,
     insertCertificate: Unused,

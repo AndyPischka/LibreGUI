@@ -12,12 +12,14 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use lok_sys::{DocumentClass, OfficeClass};
 use url::Url;
 
-pub use lok_sys::{callback, key_event, mouse_event};
+pub use lok_sys::{callback, key_event, mouse_event, text_input, window_action};
 
 #[derive(Debug)]
 pub enum Error {
     AlreadyInitialised,
     InvalidPath,
+    /// Text for LibreOffice must not contain NUL.
+    InvalidText,
     Load(String),
     InitFailed,
     /// This LibreOffice version lacks the function.
@@ -31,6 +33,7 @@ impl fmt::Display for Error {
             Error::AlreadyInitialised => {
                 write!(f, "LibreOfficeKit was already initialised in this process")
             }
+            Error::InvalidText => write!(f, "text contains a NUL character"),
             Error::InvalidPath => {
                 write!(f, "path cannot be passed to LibreOffice (must be absolute)")
             }
@@ -253,6 +256,45 @@ impl Document<'_> {
         Ok(())
     }
 
+    /// Queues text from an input method. [`text_input::TEXTINPUT`] shows or
+    /// replaces the composition, [`text_input::TEXTINPUT_END`] commits it.
+    /// Unlike key events this carries any Unicode character.
+    pub fn post_text(&self, kind: c_int, text: &str) -> Result<(), Error> {
+        let post = entry!(self.raw, DocumentClass, postWindowExtTextInputEvent)?;
+        let text = CString::new(text).map_err(|_| Error::InvalidText)?;
+        // Window 0 is the document itself.
+        unsafe { post(self.raw.as_ptr(), 0, kind, text.as_ptr()) };
+        Ok(())
+    }
+
+    /// Replaces the selection with UTF-8 plain text.
+    pub fn paste_text(&self, text: &str) -> Result<(), Error> {
+        let paste = entry!(self.raw, DocumentClass, paste)?;
+        let mime = c"text/plain;charset=utf-8";
+        let ok = unsafe {
+            paste(
+                self.raw.as_ptr(),
+                mime.as_ptr(),
+                text.as_ptr().cast(),
+                text.len(),
+            )
+        };
+        if ok {
+            Ok(())
+        } else {
+            Err(self.office.last_error())
+        }
+    }
+
+    /// The possible values of a command such as ".uno:CharFontName", as JSON.
+    pub fn command_values(&self, command: &CStr) -> Result<String, Error> {
+        let get = entry!(self.raw, DocumentClass, getCommandValues)?;
+        let values = unsafe { get(self.raw.as_ptr(), command.as_ptr()) };
+        self.office
+            .take_string(values)
+            .ok_or_else(|| self.office.last_error())
+    }
+
     /// Queues a mouse event at a position in twips; `kind` is one of [`mouse_event`].
     pub fn post_mouse(
         &self,
@@ -346,6 +388,54 @@ impl Document<'_> {
             }
         }
         Ok(pixels)
+    }
+
+    /// Renders a dialog or popup announced by [`callback::WINDOW`] as RGBA.
+    pub fn paint_window(&self, window: u32, width: u32, height: u32) -> Result<Vec<u8>, Error> {
+        assert!(
+            (1..=MAX_CANVAS).contains(&width) && (1..=MAX_CANVAS).contains(&height),
+            "canvas size out of range"
+        );
+        let paint = entry!(self.raw, DocumentClass, paintWindow)?;
+        let mode = entry!(self.raw, DocumentClass, getTileMode)?;
+        let mut pixels = vec![0u8; width as usize * height as usize * 4];
+        // SAFETY: the buffer holds width * height * 4 bytes as paintWindow requires.
+        unsafe {
+            paint(
+                self.raw.as_ptr(),
+                window,
+                pixels.as_mut_ptr(),
+                0,
+                0,
+                width as i32,
+                height as i32,
+            );
+        }
+        if unsafe { mode(self.raw.as_ptr()) } == lok_sys::TILEMODE_BGRA {
+            for pixel in pixels.as_chunks_mut::<4>().0 {
+                pixel.swap(0, 2);
+            }
+        }
+        Ok(pixels)
+    }
+
+    /// Like [`Document::post_mouse`], in the pixels of a window.
+    pub fn post_window_mouse(
+        &self,
+        window: u32,
+        kind: c_int,
+        (x, y): (i32, i32),
+        buttons: c_int,
+    ) -> Result<(), Error> {
+        let post = entry!(self.raw, DocumentClass, postWindowMouseEvent)?;
+        unsafe { post(self.raw.as_ptr(), window, kind, x, y, 1, buttons, 0) };
+        Ok(())
+    }
+
+    pub fn close_window(&self, window: u32) -> Result<(), Error> {
+        let post = entry!(self.raw, DocumentClass, postWindow)?;
+        unsafe { post(self.raw.as_ptr(), window, window_action::CLOSE, ptr::null()) };
+        Ok(())
     }
 
     /// Saves a copy; `format` is an extension such as "odt".

@@ -178,32 +178,32 @@ Register, ohne den Nutzer dorthin umzuschalten.
 
 ## 5. Tastatur
 
-P1 sind folgende Kombinationen, belegt durch
-[Microsofts deutsche Liste](https://support.microsoft.com/de-de/office/tastenkombinationen-in-word-95ef89dd-7142-4b50-afb2-f762f663ceb2):
+P1 sind folgende Kombinationen. Die deutsche Belegung ist am installierten
+deutschen Word 16 ausgelesen (`tools/word-probe.ps1 -Mode survey`):
 
 | Bereich | Tasten |
 |---|---|
 | Datei | Strg+N, Strg+O, Strg+S, Strg+W, Strg+P |
-| Bearbeiten | Strg+Z, Strg+Y, Strg+X, Strg+C, Strg+V, Strg+Umschalt+V, Strg+A |
+| Bearbeiten | Strg+Z, Strg+Y, Strg+X, Strg+C, Strg+V, Strg+A |
+| Format übertragen | Strg+Umschalt+C kopieren, Strg+Umschalt+V anwenden |
+| Zeichen | Strg+Umschalt+F Fett, Strg+Umschalt+K Kursiv, Strg+Umschalt+U Unterstrichen, Strg+D Schriftart-Dialog, Strg+9 größer, Strg+8 kleiner |
 | Suchen | Strg+F Navigationsbereich, Strg+H Ersetzen, Strg+G Gehe zu |
-| Absatz | Strg+L, Strg+E, Strg+R, Strg+J; Strg+1, Strg+5, Strg+2 Zeilenabstand |
-| Vorlagen | Strg+Alt+1 bis 3 Überschriften, Strg+Umschalt+N Standard |
-| Einfügen | Strg+Eingabe Seitenumbruch, Strg+K Link, Strg+Alt+M Kommentar |
+| Absatz | Strg+L links, Strg+E zentriert, Strg+R rechts, Strg+B Blocksatz; Strg+1, Strg+5, Strg+2 Zeilenabstand |
+| Vorlagen | Strg+Umschalt+N Standard, Strg+Umschalt+L Aufzählung |
+| Einfügen | Strg+Eingabe Seitenumbruch, Strg+K Link, Strg+Alt+K Kommentar, Strg+Alt+F Fußnote |
 | Überprüfen | Strg+Umschalt+E Änderungen verfolgen |
 | Navigation | Strg+Pfeile, Strg+Pos1/Ende, Umschalt erweitert die Auswahl |
 
-**Noch am echten Word zu prüfen:** Microsofts deutsche Seite ist nicht
-widerspruchsfrei. Sie nennt Strg+Umschalt+K zugleich für Kursiv und Kapitälchen,
-und Strg+Umschalt+F für den Schriftart-Dialog. Betroffen sind vor allem Fett,
-Kursiv, Unterstrichen und die Zugriffstasten (Alt-Buchstaben), die die Seite
-offenbar aus dem Englischen übernimmt.
+**Noch offen:** Strg+Alt+1 bis 3 für Überschriften, Strg+Eingabe, die
+Navigationstasten und die Zugriffstasten (Alt-Buchstaben) hat die Abfrage nicht
+erfasst. Die englische Belegung ließ sich mangels englischem Word nicht auslesen.
 
 Regeln:
 
 - Die Belegung steht in einer Datei je Sprache und ist änderbar, denn deutsches
   und englisches Word unterscheiden sich, auch bei den Zugriffstasten.
-- Die Tabelle oben zeigt die deutsche Belegung; die englische wird ebenso am
-  englischen Word abgeglichen.
+- Die Tabelle oben zeigt die deutsche Belegung; die englische folgt Microsofts
+  englischer Liste und wird am englischen Word abgeglichen, sobald eines vorliegt.
 - **AltGr ist nicht Strg+Alt.** AltGr+Q, E und M müssen auf deutschen Tastaturen
   @, € und µ schreiben und dürfen keinen Befehl auslösen.
 - Alt oder F10 blendet Zugriffstasten über dem Menüband ein (P2).
