@@ -69,6 +69,10 @@ pub enum Request {
     Query {
         doc: u32,
     },
+    /// The name under which comments and changes are made from now on.
+    Author {
+        name: String,
+    },
     /// Writes a PDF; the document stays as it is.
     Export {
         doc: u32,
@@ -105,6 +109,12 @@ pub enum Edit {
         y: i32,
         clicks: i32,
         modifiers: i32,
+    },
+    /// A right click at a position in twips; LibreOffice answers with
+    /// [`Reply::Menu`].
+    ContextMenu {
+        x: i32,
+        y: i32,
     },
     /// Inserts the image file at the cursor.
     InsertImage(PathBuf),
@@ -144,6 +154,23 @@ pub enum Reply {
     Failed {
         doc: u32,
         message: String,
+    },
+    /// The comments, whenever they differ from those sent before.
+    Comments {
+        doc: u32,
+        /// LibreOfficeKit's JSON for ".uno:ViewAnnotations".
+        json: String,
+    },
+    /// The tracked changes, likewise.
+    Changes {
+        doc: u32,
+        /// LibreOfficeKit's JSON for ".uno:AcceptTrackedChanges".
+        json: String,
+    },
+    /// LibreOffice's own context menu, for its spelling suggestions.
+    Menu {
+        doc: u32,
+        json: String,
     },
     /// The installed fonts, after [`Reply::Opened`].
     Fonts {

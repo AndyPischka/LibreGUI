@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -13,9 +13,11 @@ use protocol::{Edit, MouseKind, Reply, Request, TILE_PX};
 mod files;
 mod helper;
 mod payload;
+mod review;
 
 pub use files::app_dir;
 use files::{Profile, WorkDir};
+use review::Review;
 
 #[cfg(windows)]
 const DEFAULT_PROGRAM: &str = r"C:\Program Files\LibreOffice\program";
@@ -137,19 +139,74 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let work = WorkDir::create()?;
     let mut open: Option<(u32, lok::Document)> = None;
-    for input in &inputs {
+    let mut review = Review::default();
+    // View settings for every document loaded.
+    let mut options = String::from("{}");
+    loop {
+        let input = match review.deadline() {
+            Some(due) => {
+                let wait = due.saturating_duration_since(Instant::now());
+                match inputs.recv_timeout(wait) {
+                    Ok(input) => Some(input),
+                    Err(RecvTimeoutError::Timeout) => None,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            }
+            None => match inputs.recv() {
+                Ok(input) => Some(input),
+                Err(_) => break,
+            },
+        };
+        let Some(input) = input else {
+            match &open {
+                Some((doc, document)) => {
+                    for reply in review.check(*doc, document) {
+                        protocol::write(&mut out, &reply)?;
+                    }
+                }
+                None => review = Review::default(),
+            }
+            continue;
+        };
+        match &input {
+            Input::Request(Request::Open { .. } | Request::New { .. }) => {
+                review = Review::default();
+                review.touch();
+            }
+            Input::Request(Request::Edit { .. }) => review.touch(),
+            Input::Event(_, event)
+                if matches!(
+                    event.kind,
+                    lok::callback::COMMENT
+                        | lok::callback::REDLINE_TABLE_SIZE_CHANGED
+                        | lok::callback::REDLINE_TABLE_ENTRY_MODIFIED
+                        | lok::callback::DOCUMENT_SIZE_CHANGED
+                ) =>
+            {
+                review.touch();
+            }
+            _ => {}
+        }
         let reply = match input {
             Input::Closed => break,
+            Input::Request(Request::Author { name }) => {
+                let name = json_string(&name);
+                options = format!(r#"{{".uno:Author":{{"type":"string","value":{name}}}}}"#);
+                if let Some((_, document)) = &open {
+                    document.initialize_for_rendering(&options)?;
+                }
+                None
+            }
             Input::Request(Request::Open { doc, path }) => {
                 // Close the previous document before loading the next one.
                 drop(open.take());
                 let copy = work.copy_of(doc, &path);
-                Some(load(&office, copy, doc, &sender, &mut open))
+                Some(load(&office, copy, doc, &options, &sender, &mut open))
             }
             Input::Request(Request::New { doc, language }) => {
                 drop(open.take());
                 let empty = work.empty_document(doc, &language);
-                Some(load(&office, empty, doc, &sender, &mut open))
+                Some(load(&office, empty, doc, &options, &sender, &mut open))
             }
             Input::Request(Request::Tile { doc, tile, area }) => match current(&open, doc) {
                 Some(document) => {
@@ -225,12 +282,13 @@ fn load<'office>(
     office: &'office lok::Office,
     file: io::Result<PathBuf>,
     doc: u32,
+    options: &str,
     sender: &Sender<Input>,
     open: &mut Option<(u32, lok::Document<'office>)>,
 ) -> Reply {
     let result = file
         .map_err(|e| e.to_string())
-        .and_then(|file| start(office, &file, doc, sender).map_err(|e| e.to_string()));
+        .and_then(|file| start(office, &file, doc, options, sender).map_err(|e| e.to_string()));
     match result {
         Ok((document, width, height)) => {
             let pages = pages(&document);
@@ -290,10 +348,11 @@ fn start<'office>(
     office: &'office lok::Office,
     path: &Path,
     doc: u32,
+    options: &str,
     sender: &Sender<Input>,
 ) -> Result<(lok::Document<'office>, i32, i32), lok::Error> {
     let document = office.load(path)?;
-    document.initialize_for_rendering()?;
+    document.initialize_for_rendering(options)?;
     let events = document.subscribe()?;
     let sender = sender.clone();
     thread::spawn(move || {
@@ -338,6 +397,12 @@ fn apply(document: &lok::Document, doc: u32, edit: Edit) -> Result<Option<Reply>
             };
             // 1 is the left button.
             document.post_mouse(kind, (x, y), clicks, 1, modifiers)?;
+        }
+        Edit::ContextMenu { x, y } => {
+            // 4 is the right button.
+            for kind in [mouse_event::MOUSEBUTTONDOWN, mouse_event::MOUSEBUTTONUP] {
+                document.post_mouse(kind, (x, y), 1, 4, 0)?;
+            }
         }
         Edit::InsertImage(path) => {
             let Ok(url) = url::Url::from_file_path(&path) else {
@@ -432,6 +497,10 @@ fn notification(
             area: payload::area(text),
         }),
         callback::SEARCH_NOT_FOUND => Some(Reply::SearchNotFound { doc }),
+        callback::CONTEXT_MENU => Some(Reply::Menu {
+            doc,
+            json: text.to_owned(),
+        }),
         _ => None,
     })
 }

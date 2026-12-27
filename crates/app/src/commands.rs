@@ -65,6 +65,13 @@ pub enum Gui {
     Navigation,
     ToggleRibbon,
     Search,
+    Comment,
+    Author,
+    Language,
+    /// Accept or reject the change at the cursor, or go to the next one.
+    Accept,
+    Reject,
+    Contents,
 }
 
 /// What the user interface asks the editor to do.
@@ -73,6 +80,8 @@ pub enum Cmd {
     Run(&'static Command),
     /// One of the recent files.
     Open(std::path::PathBuf),
+    /// The name for comments and changes.
+    Author(String),
     /// A UNO or "libregui:" command with JSON arguments.
     With {
         name: &'static str,
@@ -237,6 +246,34 @@ pub static COMMANDS: &[Command] = commands! {
         "navigation", I::None, Own(G::Navigation);
         "toggle-ribbon", I::None, Own(G::ToggleRibbon);
         "command-search", I::None, Own(G::Search);
+    }
+    "tab-references" "group-contents" {
+        "contents", I::None, Own(G::Contents);
+        "update-index", I::None, Uno(".uno:UpdateAllIndexes");
+    }
+    "tab-references" "group-footnotes" {
+        "footnote", I::None, Uno(".uno:InsertFootnote");
+        "endnote", I::None, Uno(".uno:InsertEndnote");
+    }
+    "tab-review" "group-proofing" {
+        "spelling", I::None, Uno(".uno:SpellOnline");
+        "language", I::None, Own(G::Language);
+    }
+    "tab-review" "group-comments" {
+        "comment", I::None, Own(G::Comment);
+        "author", I::None, Own(G::Author);
+    }
+    "tab-review" "group-tracking" {
+        "track-changes", I::None, Uno(".uno:TrackChanges");
+        "show-changes", I::None, Uno(".uno:ShowTrackedChanges");
+    }
+    "tab-review" "group-changes" {
+        "accept", I::None, Own(G::Accept);
+        "reject", I::None, Own(G::Reject);
+        "previous-change", I::None, Uno(".uno:PreviousTrackedChange");
+        "next-change", I::None, Uno(".uno:NextTrackedChange");
+        "accept-all", I::None, Uno(".uno:AcceptAllTrackedChanges");
+        "reject-all", I::None, Uno(".uno:RejectAllTrackedChanges");
     }
     "tab-table" "group-rows-columns" {
         "rows-above", I::None, Uno(".uno:InsertRowsBefore");

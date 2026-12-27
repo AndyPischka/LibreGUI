@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
+ <office:styles>
+  <style:default-style style:family="paragraph">
+   <style:text-properties fo:font-size="12pt" fo:language="de" fo:country="DE"/>
+  </style:default-style>
+  <style:style style:name="Standard" style:family="paragraph" style:class="text"/>
+ </office:styles>
+ <office:body>
+  <office:text>
+   <text:tracked-changes text:track-changes="false">
+    <text:changed-region xml:id="ct1" text:id="ct1">
+     <text:insertion>
+      <office:change-info>
+       <dc:creator>Erika Muster</dc:creator>
+       <dc:date>2026-05-04T10:15:00</dc:date>
+      </office:change-info>
+     </text:insertion>
+    </text:changed-region>
+   </text:tracked-changes>
+   <text:p text:style-name="Standard"><office:annotation><dc:creator>Erika Muster</dc:creator><dc:date>2026-05-04T10:15:00</dc:date><text:p>Bitte den Termin prüfen.</text:p></office:annotation>Angebot für den Auftrag.</text:p>
+   <text:p text:style-name="Standard">Der Preis gilt <text:change-start text:change-id="ct1"/>bis Ende Juni <text:change-end text:change-id="ct1"/>unverändert.</text:p>
+   <text:p text:style-name="Standard">Dieses Wort ist Fehlerhafft geschrieben.</text:p>
+  </office:text>
+ </office:body>
+</office:document>

@@ -4,10 +4,10 @@ Eine neue Oberfläche für LibreOffice in Rust. LibreOffice läuft als Engine oh
 eigene Oberfläche und wird über LibreOfficeKit (LOK) angesteuert, siehe
 [ADR 0001](docs/adr/0001-lok-frontend.md).
 
-Stand: schreiben, formatieren, Tabellen, Bilder, Seite einrichten, als `.odt`,
-`.docx` oder PDF speichern, drucken, Sicherungen und Wiederherstellung (M1 bis M3
-im [Plan](docs/plan/writer-gui.md)). Kommentare, Änderungsverfolgung,
-Rechtschreibvorschläge und Verzeichnisse folgen mit M4.
+Stand: schreiben, formatieren, Tabellen, Bilder, Seite einrichten, Kommentare,
+Änderungsverfolgung, Rechtschreibung, Inhaltsverzeichnis und Fußnoten; speichern
+als `.odt`, `.docx` oder PDF, drucken, Sicherungen und Wiederherstellung (M1 bis
+M4 im [Plan](docs/plan/writer-gui.md)).
 
 Ziel sind Windows, Linux und macOS. **Gebaut und getestet ist bisher nur
 Windows.**
@@ -23,7 +23,7 @@ Die Oberfläche folgt der Systemsprache (Deutsch oder Englisch);
 `LIBREGUI_LANG=en` legt sie fest. Texte: `crates/app/locales/`.
 
 Die Oberfläche ist wie in Word aufgebaut: Menüband mit den Registern Start,
-Einfügen, Layout und Ansicht, dazu Tabellenlayout und Bildformat, sobald der
+Einfügen, Layout, Referenzen, Überprüfen und Ansicht, dazu Tabellenlayout und Bildformat, sobald der
 Cursor in einer Tabelle steht oder ein Bild markiert ist. „Datei“ zeigt auch die
 zuletzt verwendeten Dokumente. Die Befehlssuche (Alt+Q) kennt die Begriffe aus
 Word und nennt, wo ein Befehl liegt.
@@ -42,15 +42,29 @@ Die Tasten folgen dem Word der jeweiligen Sprache:
 | Zeilenabstand 1,0, 1,5, 2,0 | Strg+1, 5, 2 | Ctrl+1, 5, 2 |
 | Standard, Überschrift 1 bis 3, Aufzählung | Strg+Umschalt+N; Strg+Alt+1 bis 3; Strg+Umschalt+L | Ctrl+Shift+N; Ctrl+Alt+1 to 3; Ctrl+Shift+L |
 | Schriftart-Dialog, Link, Seitenumbruch | Strg+D, Strg+K, Strg+Eingabe | Ctrl+D, Ctrl+K, Ctrl+Enter |
+| Kommentar | Strg+Alt+K | Ctrl+Alt+M |
+| Fußnote, Endnote | Strg+Alt+F, Strg+Alt+D | Ctrl+Alt+F, Ctrl+Alt+D |
+| Änderungen nachverfolgen | Strg+Umschalt+E | Ctrl+Shift+E |
 | suchen, ersetzen | Strg+F, Strg+H | Ctrl+F, Ctrl+H |
 | Befehlssuche, Menüband ein/aus | Alt+Q, Strg+F1 | Alt+Q, Ctrl+F1 |
 | Zoom | Strg + Mausrad, Strg +/−, Strg+0 | Ctrl + wheel, Ctrl +/−, Ctrl+0 |
+
+Kommentare stehen als Sprechblasen neben der Seite; dort wird geantwortet,
+erledigt und gelöscht (Enter sendet, Umschalt+Enter beginnt eine neue Zeile).
+Rechtschreibvorschläge stehen im Menü der rechten Maustaste. Kommentare und
+Änderungen tragen den Kontonamen; unter Überprüfen → „Mein Name“ lässt er sich
+ändern.
 
 Bekannte Grenzen:
 
 - LibreOffice meldet den Zustand am Cursor erst, wenn es Zeit hat. Gedrückte
   Knöpfe und Schriftangaben folgen deshalb mit etwa einer Sekunde Verzögerung.
 - Zwischen Programmen wird nur unformatierter Text ausgetauscht.
+- Ein bearbeiteter Kommentar verliert seine Formatierung.
+- Rechtschreibung gibt es für die Sprachen, deren Wörterbücher LibreOffice
+  installiert hat. Unter Last fehlen manchmal die Vorschläge; ein zweiter
+  Rechtsklick hilft.
+- Das Inhaltsverzeichnis erfasst die Überschriften 1 bis 3.
 - Drucken erstellt ein PDF und öffnet es mit dem Programm des Systems.
 - Lineal, Format übertragen, Minisymbolleiste, Zugriffstasten und der dunkle
   Stil fehlen noch (M5).

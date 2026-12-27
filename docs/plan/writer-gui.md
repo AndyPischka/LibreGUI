@@ -194,6 +194,21 @@ nicht ausprobiert.
 **Fertig, wenn** ein in Word kommentiertes und überarbeitetes Dokument fertig
 bearbeitet und zurückgegeben werden kann.
 
+### Stand M4 (2026-12-27, Windows)
+
+Alle vier Punkte sind umgesetzt und gegen echtes LibreOffice getestet
+(`crates/app/tests/review.rs`). Das Abschlusskriterium ist mit Word nachgeprüft:
+ein in Word erzeugtes `.docx` mit Kommentar und nachverfolgter Änderung wurde
+beantwortet, erledigt, die Änderung angenommen, eine eigene nachverfolgt und
+gespeichert. Word zeigt die Antwort im Thread, beide als erledigt und die neue
+Änderung mit Namen.
+
+- Kommentar- und Änderungslisten liest die Engine neu, sobald LibreOffice zur
+  Ruhe gekommen ist; LibreOfficeKit meldet nicht jede Änderung.
+- Die Sprechblasen zeichnet LibreGui selbst; die Kommentarspalte, die
+  LibreOffice in die Kacheln malt, wird abgeschnitten.
+- Wörter zählen, Thesaurus und der Grammatikdialog (P2) fehlen noch.
+
 ## M5: Umstieg perfektionieren
 
 1. Nutzertest mit fünf Word-Nutzern nach den Kriterien der Spezifikation. Einen
@@ -233,4 +248,4 @@ bearbeitet und zurückgegeben werden kann.
 
 ## Nächster Schritt
 
-M4: Überprüfen und Referenzen.
+M5: Umstieg perfektionieren.

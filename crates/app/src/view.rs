@@ -7,8 +7,11 @@ use eframe::egui::{
 };
 use protocol::{Area, Edit, MouseKind, Request, TILE_PX, TileId};
 
+use crate::commands::Cmd;
 use crate::engine::Engine;
+use crate::i18n::Texts;
 use crate::input::{COMMAND, SHIFT};
+use crate::review::{self, Review};
 use crate::tiles::{self, Cache, TWIPS_PER_POINT};
 
 pub const ZOOM_MIN: f32 = 0.25;
@@ -27,8 +30,17 @@ const DOUBLE_CLICK: f64 = 0.4;
 /// How close to a handle of an image the pointer grabs it, in points.
 const GRAB: f32 = 7.0;
 
+/// What stands beside the pages.
+pub struct Beside<'a> {
+    pub review: &'a mut Review,
+    pub texts: &'a Texts,
+    pub out: &'a mut Vec<Cmd>,
+}
+
 pub struct View {
     pub zoom: f32,
+    /// The room taken by comments, in points.
+    beside: f32,
     cache: Cache,
     /// Requested tiles; `true` if they changed while on their way.
     in_flight: HashMap<TileId, bool>,
@@ -62,6 +74,7 @@ impl Default for View {
     fn default() -> Self {
         Self {
             zoom: 1.0,
+            beside: 0.0,
             cache: Cache::default(),
             in_flight: HashMap::new(),
             offset: Vec2::ZERO,
@@ -128,8 +141,21 @@ impl View {
     }
 
     pub fn fit_width(&mut self, width: i32) {
-        let available = self.size.x - 2.0 * MARGIN;
-        self.set_zoom(available * TWIPS_PER_POINT / width as f32, Vec2::ZERO);
+        let available = self.size.x - 2.0 * MARGIN - self.beside;
+        let (_, span) = self.pages_across(width);
+        self.set_zoom(available * TWIPS_PER_POINT / span as f32, Vec2::ZERO);
+    }
+
+    /// The right edge of the pages and their width with equal borders, in
+    /// twips. LibreOffice's own width includes room for its comments, which we
+    /// draw ourselves.
+    fn pages_across(&self, width: i32) -> (i32, i32) {
+        let left = self.pages.iter().map(|p| p.x).min();
+        let right = self.pages.iter().map(|p| p.x + p.width).max();
+        match (left, right) {
+            (Some(left), Some(right)) => (right, left + right),
+            _ => (width, width),
+        }
     }
 
     /// Zoom by the mouse wheel or a pinch, around the pointer.
@@ -177,13 +203,20 @@ impl View {
         document: (u32, (i32, i32)),
         engine: &mut Engine,
         keyboard: bool,
-        label: &str,
+        beside: Beside,
         menu: impl FnOnce(&mut egui::Ui),
     ) -> (Vec<Edit>, bool) {
         let (doc, size) = document;
         let points_per_twip = self.zoom / TWIPS_PER_POINT;
-        let page = vec2(size.0 as f32, size.1 as f32) * points_per_twip;
-        let content = page + Vec2::splat(2.0 * MARGIN);
+        let (right, span) = self.pages_across(size.0);
+        self.beside = if beside.review.is_shown() {
+            review::WIDTH
+        } else {
+            0.0
+        };
+        let page = vec2(span as f32, size.1 as f32) * points_per_twip;
+        let mut content = page + vec2(self.beside, 0.0) + Vec2::splat(2.0 * MARGIN);
+        content.y = content.y.max(beside.review.bottom + 2.0 * MARGIN);
         let view_size = ui.available_size();
 
         if std::mem::take(&mut self.reveal) {
@@ -206,14 +239,31 @@ impl View {
             let dark = ui.visuals().dark_mode;
             painter.rect_filled(view, 0.0, Color32::from_gray(if dark { 45 } else { 225 }));
             self.paint_tiles(ui, &painter, origin, view, doc, size, engine);
+            let label = beside.texts.get("document-label");
             ui.ctx()
                 .accesskit_node_builder(response.id, |node| node.set_label(label));
+            let balloons = if self.beside > 0.0 {
+                beside.review.show(
+                    ui,
+                    beside.texts,
+                    origin,
+                    points_per_twip,
+                    origin.x + right as f32 * points_per_twip,
+                    beside.out,
+                )
+            } else {
+                Vec::new()
+            };
+            let on_balloon = ui
+                .input(|i| i.pointer.interact_pos())
+                .is_some_and(|p| balloons.iter().any(|b| b.contains(p)));
             if !self.drag_handle(ui, &response, origin, &mut edits) {
-                self.mouse(ui, &response, origin, &mut edits);
+                self.mouse(ui, &response, origin, on_balloon, &mut edits);
             }
-            if response.secondary_clicked() {
+            if response.secondary_clicked() && !on_balloon {
                 self.right_click(&response, origin, &mut edits);
             }
+            self.hint_change(&response, origin, &beside);
             response.context_menu(menu);
             if keyboard {
                 focused = focus(ui, response.id, response.clicked());
@@ -257,6 +307,7 @@ impl View {
         ui: &egui::Ui,
         response: &egui::Response,
         origin: Pos2,
+        covered: bool,
         edits: &mut Vec<Edit>,
     ) {
         let (position, pressed, down, time, modifiers) = ui.input(|i| {
@@ -281,7 +332,7 @@ impl View {
             modifiers: held,
         };
 
-        if pressed && response.contains_pointer() {
+        if pressed && response.contains_pointer() && !covered {
             let (last, place, count) = self.click;
             let again = time - last < DOUBLE_CLICK && place.distance(position) < 4.0;
             let count = if again { count % 3 + 1 } else { 1 };
@@ -307,29 +358,29 @@ impl View {
         (twips.x.round() as i32, twips.y.round() as i32)
     }
 
-    /// As Word: a right click inside the selection keeps it, elsewhere it moves
-    /// the cursor there first.
+    /// LibreOffice moves the cursor unless the click is inside the selection,
+    /// and tells us its spelling suggestions.
     fn right_click(&self, response: &egui::Response, origin: Pos2, edits: &mut Vec<Edit>) {
-        let Some(position) = response.interact_pointer_pos() else {
+        if let Some(position) = response.interact_pointer_pos() {
+            let (x, y) = self.twips(origin, position);
+            edits.push(Edit::ContextMenu { x, y });
+        }
+    }
+
+    /// Who made the tracked change under the pointer.
+    fn hint_change(&self, response: &egui::Response, origin: Pos2, beside: &Beside) {
+        let Some(pointer) = response.hover_pos() else {
             return;
         };
-        let inside = self
-            .selection
-            .iter()
-            .chain(&self.graphic)
-            .any(|&area| self.on_screen(origin, area).contains(position));
-        if inside {
-            return;
-        }
-        let (x, y) = self.twips(origin, position);
-        for kind in [MouseKind::Down, MouseKind::Up] {
-            edits.push(Edit::Mouse {
-                kind,
-                x,
-                y,
-                clicks: 1,
-                modifiers: 0,
-            });
+        let under = beside.review.changes.iter().find(|change| {
+            change
+                .areas()
+                .any(|area| self.on_screen(origin, area).contains(pointer))
+        });
+        if let Some(change) = under {
+            response
+                .clone()
+                .on_hover_text_at_pointer(change.hint(beside.texts));
         }
     }
 

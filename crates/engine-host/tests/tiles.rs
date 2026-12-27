@@ -24,7 +24,7 @@ fn run(program: &Path) -> u32 {
     let document = office
         .load(&std::path::absolute(sample).unwrap())
         .expect("sample");
-    document.initialize_for_rendering().expect("rendering");
+    document.initialize_for_rendering("{}").expect("rendering");
 
     // RGBA of the rectangle given in pixels.
     let paint = |x: u32, y: u32, width: u32, height: u32| {

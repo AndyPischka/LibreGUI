@@ -91,6 +91,22 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
             cursor.gotoRange(text.getStart(), False)
         elif what == "pagenumber":
             self.page_number(document, cursor, values.get("Top", False))
+        elif what == "contents":
+            self.contents(document, cursor, values.get("Title", ""))
+
+    def contents(self, document, cursor, title):
+        """A table of contents of the headings, at the cursor."""
+        if cursor.getText() != document.getText():
+            return  # in a footnote, header or table cell
+        index = document.createInstance("com.sun.star.text.ContentIndex")
+        index.Title = title
+        index.CreateFromOutline = True
+        index.Level = 3
+        cursor.collapseToEnd()
+        cursor.getText().insertTextContent(cursor, index, False)
+        # The first pass moves the pages, the second numbers them.
+        index.update()
+        index.update()
 
     def page_style(self, document, cursor):
         families = document.getStyleFamilies()

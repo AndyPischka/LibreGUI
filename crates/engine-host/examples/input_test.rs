@@ -96,7 +96,7 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let office = lok::Office::new(&program, &std::path::absolute("target/lok-profile")?)?;
     let document = office.load(&input)?;
-    document.initialize_for_rendering()?;
+    document.initialize_for_rendering("{}")?;
     let events = document.subscribe()?;
     settle(&events);
 

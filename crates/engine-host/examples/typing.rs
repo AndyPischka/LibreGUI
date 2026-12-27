@@ -42,7 +42,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let profile = std::path::absolute("target/lok-profile")?;
     let office = lok::Office::new(&engine_host::program_dir(), &profile)?;
     let document = office.load(&std::path::absolute(input)?)?;
-    document.initialize_for_rendering()?;
+    document.initialize_for_rendering("{}")?;
     let events = document.subscribe()?;
     // Repaint requests only cover regions that have been painted.
     let page = Area {

@@ -42,7 +42,7 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let start = Instant::now();
     let document = office.load(&input)?;
-    document.initialize_for_rendering()?;
+    document.initialize_for_rendering("{}")?;
     let (width, height) = document.size()?;
     println!(
         "load      {:?}, size {width} x {height} twips",

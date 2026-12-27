@@ -21,7 +21,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let profile = std::path::absolute("target/lok-profile")?;
     let office = lok::Office::new(&engine_host::program_dir(), &profile)?;
     let document = office.load(&std::path::absolute(input)?)?;
-    document.initialize_for_rendering()?;
+    document.initialize_for_rendering("{}")?;
     let events = document.subscribe()?;
     document.post_command(c".uno:GoToEndOfDoc")?;
     while events.recv_timeout(Duration::from_millis(500)).is_ok() {}

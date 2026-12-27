@@ -134,12 +134,18 @@ pub fn changes_content(edit: &Edit) -> bool {
         Edit::Paste(_) | Edit::Cut | Edit::InsertImage(_) => true,
         Edit::Command(name) => !matches!(
             name.as_str(),
-            ".uno:SelectAll" | ".uno:Escape" | ".uno:ControlCodes"
+            ".uno:SelectAll"
+                | ".uno:Escape"
+                | ".uno:ControlCodes"
+                | ".uno:SpellOnline"
+                | ".uno:ShowTrackedChanges"
+                | ".uno:NextTrackedChange"
+                | ".uno:PreviousTrackedChange"
         ),
         // Searching changes nothing; replacing is counted where it is asked for.
         Edit::CommandWith { name, .. } => name != ".uno:ExecuteSearch",
         Edit::Handle { release, .. } => *release,
-        Edit::Compose(_) | Edit::Mouse { .. } | Edit::Copy => false,
+        Edit::Compose(_) | Edit::Mouse { .. } | Edit::ContextMenu { .. } | Edit::Copy => false,
     }
 }
 

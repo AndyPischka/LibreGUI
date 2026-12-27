@@ -10,6 +10,7 @@ mod input;
 mod lock;
 mod panels;
 mod recent;
+mod review;
 mod ribbon;
 mod state;
 mod tiles;
@@ -31,9 +32,12 @@ use input::Translator;
 use lock::FileLock;
 use panels::{Navigation, Palette};
 use recent::Recent;
+use review::Review;
 use ribbon::Ribbon;
 use state::Formatting;
-use view::View;
+use view::{Beside, View};
+
+pub use review::Comment;
 
 pub const ENGINE_FLAG: &str = "--engine";
 
@@ -163,6 +167,12 @@ pub struct Editor {
     /// The PDF to open for printing once it is written.
     printing: Option<PathBuf>,
     recent: Recent,
+    review: Review,
+    /// LibreOffice's suggestions for the last right click.
+    spelling: Vec<(String, Cmd)>,
+    /// The name for comments and changes, and where it is kept.
+    author: String,
+    author_file: PathBuf,
 }
 
 impl Editor {
@@ -191,6 +201,10 @@ impl Editor {
             printing: None,
             // Next to the directory of the backups.
             recent: Recent::load(backups.with_file_name("recent.txt")),
+            review: Review::default(),
+            spelling: Vec::new(),
+            author: author(&backups.with_file_name("author.txt")),
+            author_file: backups.with_file_name("author.txt"),
             texts,
             program,
             engine: None,
@@ -429,6 +443,8 @@ impl Editor {
         self.dialog = None;
         self.wanted = None;
         self.printing = None;
+        self.review = Review::default();
+        self.spelling.clear();
 
         if self.engine.is_none() {
             match Engine::start(&self.program, self.ctx.clone()) {
@@ -441,6 +457,8 @@ impl Editor {
                 }
             }
         }
+        let name = self.author.clone();
+        self.send(&Request::Author { name });
         let doc = self.doc;
         let request = match source {
             Source::File(path) => Request::Open { doc, path },
@@ -462,6 +480,9 @@ impl Editor {
     fn edit(&mut self, edit: Edit) {
         if !matches!(self.state, State::Open(_)) {
             return;
+        }
+        if matches!(edit, Edit::ContextMenu { .. }) {
+            self.spelling.clear();
         }
         if input::changes_content(&edit) {
             self.mark_changed();
@@ -713,6 +734,15 @@ impl Editor {
             }
             Reply::Saved { doc, path, error } if doc == current => self.saved(path, error),
             Reply::Fonts { doc, json } if doc == current => self.format.set_fonts(&json),
+            Reply::Comments { doc, json } if doc == current => {
+                if let Some(cmd) = self.review.set_comments(&json) {
+                    self.perform_cmd(cmd);
+                }
+            }
+            Reply::Changes { doc, json } if doc == current => self.review.set_changes(&json),
+            Reply::Menu { doc, json } if doc == current => {
+                self.spelling = review::spelling(&self.texts, &json);
+            }
             Reply::State {
                 doc,
                 command,
@@ -835,6 +865,7 @@ impl Editor {
             Cmd::Run(command) => self.run_command(command),
             Cmd::With { name, arguments } => self.command_with(name, arguments),
             Cmd::Open(path) => self.open(path),
+            Cmd::Author(name) => self.set_author(name),
         }
     }
 
@@ -952,6 +983,25 @@ impl Editor {
             Gui::ParagraphDialog => self.ask_formatting(Kind::Paragraph),
             Gui::MarginsDialog => self.ask_formatting(Kind::Margins),
             Gui::Link => self.ask_formatting(Kind::Link),
+            Gui::Comment => {
+                if let Some(cursor) = self.view.cursor {
+                    self.review.start_comment(cursor);
+                }
+            }
+            Gui::Author => self.dialog = Some(Dialog::Author(self.author.clone())),
+            Gui::Language => {
+                let status = self.format.value("LanguageStatus");
+                let current = status.split(';').next().unwrap_or_default();
+                let selection = !self.view.selection.is_empty();
+                self.dialog = Some(Dialog::language(current, selection));
+            }
+            Gui::Accept => self.on_change(".uno:AcceptTrackedChangeToNext"),
+            Gui::Reject => self.on_change(".uno:RejectTrackedChangeToNext"),
+            Gui::Contents => {
+                let title = self.texts.get("contents-title");
+                let values = [("Title", "string", title.into())];
+                self.perform_cmd(Cmd::with("libregui:contents", &values));
+            }
             Gui::Picture => {
                 let chosen = rfd::FileDialog::new()
                     .add_filter(self.texts.get("filter-images"), &IMAGE_EXTENSIONS)
@@ -962,6 +1012,42 @@ impl Editor {
                 }
             }
         }
+    }
+
+    fn at_change(&self) -> bool {
+        // The state is exact but late, the position early but rough.
+        self.format.value("AcceptTrackedChange") == "enabled"
+            || self.view.cursor.is_some_and(|c| self.review.at_change(c))
+    }
+
+    /// As Word: with no change at the cursor, go to the next one.
+    fn on_change(&mut self, command: &str) {
+        let command = if self.at_change() {
+            command
+        } else {
+            ".uno:NextTrackedChange"
+        };
+        self.edit(Edit::Command(command.to_owned()));
+    }
+
+    fn set_author(&mut self, name: String) {
+        if let Some(directory) = self.author_file.parent() {
+            let _ = std::fs::create_dir_all(directory);
+        }
+        if let Err(e) = std::fs::write(&self.author_file, &name) {
+            eprintln!("{}: {e}", self.author_file.display());
+        }
+        self.send(&Request::Author { name: name.clone() });
+        self.author = name;
+    }
+
+    pub fn comments(&self) -> &[Comment] {
+        &self.review.comments
+    }
+
+    /// The number of tracked changes.
+    pub fn change_count(&self) -> usize {
+        self.review.changes.len()
     }
 
     fn ask_formatting(&mut self, kind: Kind) {
@@ -1216,6 +1302,8 @@ impl Editor {
             }
         }
         let mut edits = Vec::new();
+        let mut beside_out = Vec::new();
+        let at_change = self.at_change();
         // Asked now: closing a dialog must not let the same click through.
         let busy_now = self.is_busy();
         let mut focused = false;
@@ -1242,12 +1330,18 @@ impl Editor {
                     self.view.pinch(ui);
                     let document = (self.doc, size);
                     let (texts, format) = (&self.texts, &self.format);
-                    let menu =
-                        |ui: &mut egui::Ui| panels::context_menu(ui, texts, format, &mut out);
-                    let label = texts.get("document-label");
+                    let spelling = &self.spelling;
+                    let menu = |ui: &mut egui::Ui| {
+                        panels::context_menu(ui, texts, format, spelling, at_change, &mut out);
+                    };
+                    let beside = Beside {
+                        review: &mut self.review,
+                        texts,
+                        out: &mut beside_out,
+                    };
                     let (mouse, keyboard) = self
                         .view
-                        .show(ui, document, engine, !busy_now, &label, menu);
+                        .show(ui, document, engine, !busy_now, beside, menu);
                     focused = keyboard;
                     if !busy_now {
                         edits = mouse;
@@ -1267,7 +1361,7 @@ impl Editor {
                 }
             });
         self.view_focused = focused;
-        for cmd in out {
+        for cmd in out.into_iter().chain(beside_out) {
             self.perform_cmd(cmd);
         }
         for edit in edits {
@@ -1287,6 +1381,17 @@ impl Editor {
             self.title = title;
         }
     }
+}
+
+/// The stored name, or the one of the account.
+fn author(file: &Path) -> String {
+    let stored = std::fs::read_to_string(file).ok();
+    stored
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .or_else(|| std::env::var("USERNAME").ok())
+        .or_else(|| std::env::var("USER").ok())
+        .unwrap_or_default()
 }
 
 /// Shows a file in the program the system has for it.

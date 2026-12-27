@@ -35,6 +35,19 @@ pub struct Info {
     pub selection: String,
 }
 
+/// The languages offered for spelling, by LibreOffice's names.
+const LANGUAGES: [(&str, &str); 9] = [
+    ("German (Germany)", "language-german"),
+    ("German (Austria)", "language-austrian"),
+    ("German (Switzerland)", "language-swiss"),
+    ("English (USA)", "language-english-us"),
+    ("English (UK)", "language-english-uk"),
+    ("French (France)", "language-french"),
+    ("Spanish (Spain)", "language-spanish"),
+    ("Italian (Italy)", "language-italian"),
+    ("LANGUAGE_NONE", "language-none"),
+];
+
 /// Which dialog waits for [`Info`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -83,9 +96,31 @@ pub enum Dialog {
         text: String,
         address: String,
     },
+    Language {
+        chosen: &'static str,
+        /// Text is selected; otherwise the paragraph is meant.
+        selection: bool,
+        whole_document: bool,
+    },
+    /// The name for comments and changes.
+    Author(String),
 }
 
 impl Dialog {
+    /// `current` is LibreOffice's name of the language at the cursor.
+    pub fn language(current: &str, selection: bool) -> Self {
+        let chosen = LANGUAGES
+            .iter()
+            .map(|&(name, _)| name)
+            .find(|&name| name == current)
+            .unwrap_or(LANGUAGES[0].0);
+        Self::Language {
+            chosen,
+            selection,
+            whole_document: false,
+        }
+    }
+
     pub fn new(kind: Kind, info: &Info) -> Self {
         match kind {
             Kind::Font => {
@@ -139,6 +174,8 @@ impl Dialog {
             Dialog::Paragraph { .. } => "paragraph-dialog",
             Dialog::Margins(_) => "margins-custom",
             Dialog::Link { .. } => "link",
+            Dialog::Language { .. } => "language",
+            Dialog::Author(_) => "author",
         }
     }
 
@@ -166,6 +203,23 @@ impl Dialog {
                             length(ui, texts, name, margin, 0..=10_000);
                         }
                     });
+                }
+                Dialog::Language {
+                    chosen,
+                    whole_document,
+                    ..
+                } => {
+                    for (name, key) in LANGUAGES {
+                        ui.radio_value(chosen, name, texts.get(key));
+                    }
+                    ui.add_space(4.0);
+                    ui.checkbox(whole_document, texts.get("whole-document"));
+                }
+                Dialog::Author(name) => {
+                    let label = ui.label(texts.get("author-name"));
+                    let field =
+                        ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
+                    field.labelled_by(label.id);
                 }
                 Dialog::Link { text, address } => {
                     egui::Grid::new("link").num_columns(2).show(ui, |ui| {
@@ -273,6 +327,28 @@ impl Dialog {
                         ("RightMargin", "long", (*right).into()),
                     ],
                 ));
+            }
+            Dialog::Language {
+                chosen,
+                selection,
+                whole_document,
+            } => {
+                let scope = match (whole_document, selection) {
+                    (true, _) => "Default_",
+                    (false, true) => "Current_",
+                    (false, false) => "Paragraph_",
+                };
+                let value = format!("{scope}{chosen}").into();
+                out.push(Cmd::with(
+                    ".uno:LanguageStatus",
+                    &[("Language", "string", value)],
+                ));
+            }
+            Dialog::Author(name) => {
+                let name = name.trim();
+                if !name.is_empty() {
+                    out.push(Cmd::Author(name.to_owned()));
+                }
             }
             Dialog::Link { text, address } => {
                 let address = address.trim();

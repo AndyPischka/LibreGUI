@@ -147,6 +147,7 @@ mod tests {
             include_str!("ribbon.rs"),
             include_str!("panels.rs"),
             include_str!("dialogs.rs"),
+            include_str!("review.rs"),
         ]
         .concat();
         let mut used = 0;

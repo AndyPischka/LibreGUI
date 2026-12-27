@@ -230,10 +230,12 @@ unsafe extern "C" fn forward_event(kind: c_int, payload: *const c_char, data: *m
 pub const MAX_CANVAS: u32 = 8192;
 
 impl Document<'_> {
-    /// Must be called once before the first `paint_tile`.
-    pub fn initialize_for_rendering(&self) -> Result<(), Error> {
+    /// Must be called once before the first `paint_tile`. `options` is a JSON
+    /// object of view settings such as ".uno:Author", or "{}".
+    pub fn initialize_for_rendering(&self, options: &str) -> Result<(), Error> {
         let init = entry!(self.raw, DocumentClass, initializeForRendering)?;
-        unsafe { init(self.raw.as_ptr(), c"{}".as_ptr()) };
+        let options = CString::new(options).map_err(|_| Error::InvalidText)?;
+        unsafe { init(self.raw.as_ptr(), options.as_ptr()) };
         self.activate_view()
     }
 

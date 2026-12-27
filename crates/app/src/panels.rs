@@ -298,11 +298,17 @@ pub fn status(ui: &mut Ui, texts: &Texts, format: &Formatting, zoom: &mut f32, o
             let key = format!("language-{code}");
             let translated = texts.get(&key);
             ui.separator();
-            ui.label(if translated == key {
+            let shown = if translated == key {
                 name.to_owned()
             } else {
                 translated
-            });
+            };
+            let button = ui
+                .button(shown)
+                .on_hover_text(commands::hint(texts, "language"));
+            if button.clicked() {
+                out.push(Cmd::id("language"));
+            }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let mut button = |ui: &mut Ui, label: String, id: &str| {
@@ -338,12 +344,31 @@ pub fn status(ui: &mut Ui, texts: &Texts, format: &Formatting, zoom: &mut f32, o
 }
 
 /// The menu of a right click in the document.
-pub fn context_menu(ui: &mut Ui, texts: &Texts, format: &Formatting, out: &mut Vec<Cmd>) {
+pub fn context_menu(
+    ui: &mut Ui,
+    texts: &Texts,
+    format: &Formatting,
+    spelling: &[(String, Cmd)],
+    at_change: bool,
+    out: &mut Vec<Cmd>,
+) {
+    for (label, cmd) in spelling {
+        if ui.button(label).clicked() {
+            out.push(cmd.clone());
+            ui.close();
+        }
+    }
+    if !spelling.is_empty() {
+        ui.separator();
+    }
     let mut ids = vec!["cut", "copy", "paste", "paste-plain", ""];
     if format.at_image() {
         ids.extend(["wrap-top-bottom", "wrap-square", "wrap-behind"]);
     } else {
-        ids.extend(["font-dialog", "paragraph-dialog", "link"]);
+        ids.extend(["font-dialog", "paragraph-dialog", "link", "comment"]);
+    }
+    if at_change {
+        ids.extend(["", "accept", "reject"]);
     }
     if format.in_table() {
         ids.extend([

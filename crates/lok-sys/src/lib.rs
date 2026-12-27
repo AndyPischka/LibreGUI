@@ -44,6 +44,10 @@ enum_values!(callback, "LibreOfficeKitCallbackType", "LOK_CALLBACK_" {
     DOCUMENT_SIZE_CHANGED = 13,
     SEARCH_RESULT_SELECTION = 15,
     WINDOW = 36,
+    CONTEXT_MENU = 23,
+    REDLINE_TABLE_SIZE_CHANGED = 30,
+    REDLINE_TABLE_ENTRY_MODIFIED = 31,
+    COMMENT = 32,
     CONTEXT_CHANGED = 39,
 });
 

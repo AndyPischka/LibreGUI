@@ -29,6 +29,8 @@ pub enum Tab {
     Home,
     Insert,
     Layout,
+    References,
+    Review,
     View,
     Table,
     Picture,
@@ -40,6 +42,8 @@ impl Tab {
             Tab::Home => "tab-home",
             Tab::Insert => "tab-insert",
             Tab::Layout => "tab-layout",
+            Tab::References => "tab-references",
+            Tab::Review => "tab-review",
             Tab::View => "tab-view",
             Tab::Table => "tab-table",
             Tab::Picture => "tab-picture",
@@ -65,6 +69,12 @@ enum Group {
     RowsColumns,
     Delete,
     Wrap,
+    Contents,
+    Footnotes,
+    Proofing,
+    Comments,
+    Tracking,
+    Changes,
 }
 
 impl Group {
@@ -86,6 +96,12 @@ impl Group {
             Group::RowsColumns => "group-rows-columns",
             Group::Delete => "group-delete",
             Group::Wrap => "group-wrap",
+            Group::Contents => "group-contents",
+            Group::Footnotes => "group-footnotes",
+            Group::Proofing => "group-proofing",
+            Group::Comments => "group-comments",
+            Group::Tracking => "group-tracking",
+            Group::Changes => "group-changes",
         }
     }
 
@@ -127,15 +143,26 @@ fn groups(tab: Tab) -> (&'static [Group], &'static [Step]) {
                 G::Tables,
                 G::Illustrations,
                 G::Links,
+                G::Comments,
                 G::HeaderFooter,
             ],
             &[
+                Collapse(G::Comments),
                 Collapse(G::HeaderFooter),
                 Collapse(G::Links),
                 Collapse(G::Illustrations),
             ],
         ),
         Tab::Layout => (&[G::PageSetup], &[]),
+        Tab::References => (&[G::Contents, G::Footnotes], &[]),
+        Tab::Review => (
+            &[G::Proofing, G::Comments, G::Tracking, G::Changes],
+            &[
+                Collapse(G::Changes),
+                Collapse(G::Tracking),
+                Collapse(G::Proofing),
+            ],
+        ),
         Tab::View => (&[G::Zoom, G::Show], &[Collapse(G::Show)]),
         Tab::Table => (&[G::RowsColumns, G::Delete], &[Collapse(G::Delete)]),
         Tab::Picture => (&[G::Wrap], &[]),
@@ -179,6 +206,7 @@ pub struct Ribbon {
 
 /// What the drawing functions need.
 struct Draw<'a> {
+    tab: Tab,
     texts: &'a Texts,
     format: &'a Formatting,
     out: &'a mut Vec<Cmd>,
@@ -194,8 +222,20 @@ impl Ribbon {
         recent: &[PathBuf],
         out: &mut Vec<Cmd>,
     ) {
-        let mut draw = Draw { texts, format, out };
-        let mut tabs = vec![Tab::Home, Tab::Insert, Tab::Layout, Tab::View];
+        let mut draw = Draw {
+            tab: self.tab,
+            texts,
+            format,
+            out,
+        };
+        let mut tabs = vec![
+            Tab::Home,
+            Tab::Insert,
+            Tab::Layout,
+            Tab::References,
+            Tab::Review,
+            Tab::View,
+        ];
         if format.in_table() {
             tabs.push(Tab::Table);
         }
@@ -258,7 +298,12 @@ impl Ribbon {
         }
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         let steps = self.fit(ui.available_width(), ui.spacing().item_spacing.x);
-        let mut draw = Draw { texts, format, out };
+        let mut draw = Draw {
+            tab: self.tab,
+            texts,
+            format,
+            out,
+        };
         // Below the smallest shape the ribbon scrolls.
         egui::ScrollArea::horizontal().show(ui, |ui| {
             ui.horizontal_top(|ui| {
@@ -468,6 +513,53 @@ impl Draw<'_> {
                 self.small(ui, "formatting-marks");
                 self.small(ui, "toggle-ribbon");
             }
+            Group::Contents => {
+                ui.horizontal_top(|ui| {
+                    self.big(ui, "contents");
+                    self.small(ui, "update-index");
+                });
+            }
+            Group::Footnotes => {
+                ui.horizontal_top(|ui| {
+                    self.big(ui, "footnote");
+                    self.small(ui, "endnote");
+                });
+            }
+            Group::Proofing => {
+                ui.horizontal_top(|ui| {
+                    self.big(ui, "spelling");
+                    self.big(ui, "language");
+                });
+            }
+            Group::Comments => {
+                ui.horizontal_top(|ui| {
+                    self.big(ui, "comment");
+                    if self.tab == Tab::Review {
+                        self.small(ui, "author");
+                    }
+                });
+            }
+            Group::Tracking => {
+                ui.horizontal_top(|ui| {
+                    self.big(ui, "track-changes");
+                    self.small(ui, "show-changes");
+                });
+            }
+            Group::Changes => {
+                ui.horizontal_top(|ui| {
+                    for pair in [
+                        ["accept", "reject"],
+                        ["previous-change", "next-change"],
+                        ["accept-all", "reject-all"],
+                    ] {
+                        ui.vertical(|ui| {
+                            for id in pair {
+                                self.small(ui, id);
+                            }
+                        });
+                    }
+                });
+            }
             Group::RowsColumns => {
                 ui.horizontal(|ui| {
                     self.small(ui, "rows-above");
@@ -510,6 +602,11 @@ impl Draw<'_> {
     }
 
     fn is_possible(&self, command: &Command) -> bool {
+        // A table of contents belongs into the text, not into a note, where
+        // there can be no further note either.
+        if command.id == "contents" {
+            return self.format.is_possible("InsertFootnote");
+        }
         // Contextual tabs only show what applies; LibreOffice reports it late.
         matches!(command.place.0, "tab-table" | "tab-picture")
             || command
