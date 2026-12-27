@@ -57,6 +57,10 @@ impl Engine {
         })
     }
 
+    pub fn kill(&mut self) {
+        let _ = self.child.kill();
+    }
+
     /// A failure means the engine is gone, which `replies` reports as well.
     pub fn send(&mut self, request: &Request) {
         if let Some(pipe) = &mut self.requests

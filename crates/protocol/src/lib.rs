@@ -11,9 +11,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Edge length of a tile in pixels.
-pub const TILE_PX: u32 = 512;
+pub const TILE_PX: u32 = 256;
 
-/// Largest frame accepted; a tile is about 1 MiB.
+/// Largest frame accepted; pasted text is the biggest message.
 const MAX_FRAME: usize = 16 * 1024 * 1024;
 
 /// A region of the document in twips (1/1440 inch).
@@ -36,8 +36,72 @@ pub struct TileId {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
-    Open { doc: u32, path: PathBuf },
-    Tile { doc: u32, tile: TileId, area: Area },
+    /// The engine works on a copy, so `path` is never locked.
+    Open {
+        doc: u32,
+        path: PathBuf,
+    },
+    /// An empty document; `language` is a tag such as "de-DE".
+    New {
+        doc: u32,
+        language: String,
+    },
+    Tile {
+        doc: u32,
+        tile: TileId,
+        area: Area,
+    },
+    Edit {
+        doc: u32,
+        edit: Edit,
+    },
+    /// Writes the document to `path`, in the format of its extension.
+    Save {
+        doc: u32,
+        path: PathBuf,
+    },
+    /// Writes an ODT copy without changing the document's state.
+    Backup {
+        doc: u32,
+        path: PathBuf,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MouseKind {
+    Down,
+    Up,
+    Move,
+}
+
+/// Input for the document.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Edit {
+    /// A key press. `character` is the Unicode code point for text, `code` a
+    /// `com.sun.star.awt.Key` code with modifiers for other keys.
+    Key {
+        character: i32,
+        code: i32,
+    },
+    /// Shows or replaces the text an input method is composing.
+    Compose(String),
+    /// Inserts text, ending a composition.
+    Commit(String),
+    /// Inserts plain text from the system clipboard.
+    Paste(String),
+    /// A left-button mouse event at a position in twips.
+    Mouse {
+        kind: MouseKind,
+        x: i32,
+        y: i32,
+        clicks: i32,
+        modifiers: i32,
+    },
+    /// A UNO command such as ".uno:Undo".
+    Command(String),
+    /// Copies the selection; answered by [`Reply::Copied`].
+    Copy,
+    Cut,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -48,11 +112,12 @@ pub enum Reply {
     Fatal {
         message: String,
     },
-    /// Size in twips.
+    /// Size and pages in twips.
     Opened {
         doc: u32,
         width: i32,
         height: i32,
+        pages: Vec<Area>,
     },
     Failed {
         doc: u32,
@@ -74,6 +139,40 @@ pub enum Reply {
         doc: u32,
         width: i32,
         height: i32,
+        pages: Vec<Area>,
+    },
+    /// The text cursor, in twips.
+    Cursor {
+        doc: u32,
+        area: Area,
+    },
+    CursorVisible {
+        doc: u32,
+        visible: bool,
+    },
+    /// The highlighted areas; empty without a selection.
+    Selection {
+        doc: u32,
+        areas: Vec<Area>,
+    },
+    /// Whether there are changes since the last [`Request::Save`].
+    Modified {
+        doc: u32,
+        modified: bool,
+    },
+    /// The selected text, after [`Edit::Copy`] or [`Edit::Cut`].
+    Copied {
+        doc: u32,
+        text: String,
+    },
+    Saved {
+        doc: u32,
+        path: PathBuf,
+        error: Option<String>,
+    },
+    BackedUp {
+        doc: u32,
+        error: Option<String>,
     },
 }
 

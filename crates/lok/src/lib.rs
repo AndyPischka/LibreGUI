@@ -346,6 +346,15 @@ impl Document<'_> {
         Ok(())
     }
 
+    /// The pages of a text document as "x, y, width, height; ..." in twips.
+    pub fn page_rectangles(&self) -> Result<String, Error> {
+        let get = entry!(self.raw, DocumentClass, getPartPageRectangles)?;
+        let pages = unsafe { get(self.raw.as_ptr()) };
+        self.office
+            .take_string(pages)
+            .ok_or_else(|| self.office.last_error())
+    }
+
     /// Width and height in twips.
     pub fn size(&self) -> Result<(i32, i32), Error> {
         let get = entry!(self.raw, DocumentClass, getDocumentSize)?;
@@ -438,8 +447,19 @@ impl Document<'_> {
         Ok(())
     }
 
-    /// Saves a copy; `format` is an extension such as "odt".
+    /// Saves a copy; `format` is an extension such as "odt". The document
+    /// stays connected to its file and stays marked as modified.
+    pub fn save_copy(&self, path: &Path, format: &str) -> Result<(), Error> {
+        self.save_with(path, format, c"")
+    }
+
+    /// Like "Save as": the document now belongs to `path` and counts as
+    /// unmodified.
     pub fn save_as(&self, path: &Path, format: &str) -> Result<(), Error> {
+        self.save_with(path, format, c"TakeOwnership")
+    }
+
+    fn save_with(&self, path: &Path, format: &str, options: &CStr) -> Result<(), Error> {
         let url = file_url(path)?;
         let format = CString::new(format).map_err(|_| Error::InvalidPath)?;
         let save = entry!(self.raw, DocumentClass, saveAs)?;
@@ -448,7 +468,7 @@ impl Document<'_> {
                 self.raw.as_ptr(),
                 url.as_ptr(),
                 format.as_ptr(),
-                c"".as_ptr(),
+                options.as_ptr(),
             )
         };
         if ok != 0 {

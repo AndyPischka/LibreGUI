@@ -9,7 +9,7 @@ use protocol::{Area, TILE_PX, TileId};
 pub const TWIPS_PER_POINT: f32 = 15.0;
 
 /// Enough for about 160 MiB of textures.
-const CAPACITY: usize = 160;
+const CAPACITY: usize = 640;
 
 /// The key part for one combination of zoom and display density.
 pub fn scale(zoom: f32, pixels_per_point: f32) -> u32 {
@@ -138,10 +138,6 @@ impl Cache {
         }
     }
 
-    pub fn clear(&mut self) {
-        self.entries.clear();
-    }
-
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -153,9 +149,9 @@ mod tests {
 
     #[test]
     fn tile_size_follows_the_scale() {
-        assert_eq!(tile_twips(scale(1.0, 1.0)), 7680);
-        assert_eq!(tile_twips(scale(2.0, 1.0)), 3840);
-        assert_eq!(tile_twips(scale(1.0, 1.5)), 5120);
+        assert_eq!(tile_twips(scale(1.0, 1.0)), 3840);
+        assert_eq!(tile_twips(scale(2.0, 1.0)), 1920);
+        assert_eq!(tile_twips(scale(1.0, 1.5)), 2560);
     }
 
     #[test]
@@ -169,7 +165,19 @@ mod tests {
         let tiles = covering(1000, visible, (12_808, 16_408));
         let mut grid: Vec<_> = tiles.iter().map(|t| (t.col, t.row)).collect();
         grid.sort();
-        assert_eq!(grid, [(0, 1), (1, 1)]);
+        assert_eq!(
+            grid,
+            [
+                (0, 2),
+                (0, 3),
+                (1, 2),
+                (1, 3),
+                (2, 2),
+                (2, 3),
+                (3, 2),
+                (3, 3)
+            ]
+        );
     }
 
     #[test]

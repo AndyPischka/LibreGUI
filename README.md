@@ -4,25 +4,43 @@ Eine neue Oberfläche für LibreOffice in Rust. LibreOffice läuft als Engine oh
 eigene Oberfläche und wird über LibreOfficeKit (LOK) angesteuert, siehe
 [ADR 0001](docs/adr/0001-lok-frontend.md).
 
-Stand: Ein Viewer für Textdokumente (öffnen, scrollen, zoomen). Bearbeiten
-geht noch nicht; die Eingabe ist per Machbarkeitstest nachgewiesen.
+Stand: Texte schreiben, als `.odt` oder `.docx` speichern, Sicherungen und
+Wiederherstellung. Formatieren kommt mit dem Menüband (M2 im
+[Plan](docs/plan/writer-gui.md)).
 
 Ziel sind Windows, Linux und macOS. **Gebaut und getestet ist bisher nur
 Windows.**
 
-## Viewer starten
+## Starten
 
 ```powershell
-cargo run -p app -- testdata/sample.fodt
+cargo run -p app                          # neues Dokument
+cargo run -p app -- testdata/sample.fodt  # Dokument öffnen
 ```
 
 Die Oberfläche folgt der Systemsprache (Deutsch oder Englisch);
 `LIBREGUI_LANG=en` legt sie fest. Texte: `crates/app/locales/`.
 
-Öffnen: Strg O oder Datei ins Fenster ziehen. Zoom: Strg + Mausrad, Strg +/−,
-Strg 0. Blättern: Bild auf/ab, Pos 1, Ende, Pfeiltasten.
+| Tasten | Wirkung |
+|---|---|
+| Strg+N, Strg+O, Strg+W | neu, öffnen, Dokument schließen |
+| Strg+S, F12 oder Strg+Umschalt+S | speichern, speichern unter |
+| Strg+Z, Strg+Y | rückgängig, wiederholen |
+| Strg+X, Strg+C, Strg+V, Strg+A | ausschneiden, kopieren, einfügen, alles markieren |
+| Strg + Mausrad, Strg +/−, Strg+0 | Zoom |
 
-`cargo test` prüft auch Kacheln und Viewer gegen das installierte LibreOffice;
+Ein geöffnetes Dokument ist gesperrt: Andere Programme können es lesen, aber
+nicht ändern, umbenennen oder löschen. Ist es schon anderswo geöffnet, öffnet
+LibreGui es schreibgeschützt. Unter Linux und macOS sind solche Sperren nur
+Vereinbarungen; dafür legt LibreGui zusätzlich LibreOffices Sperrdatei
+`.~lock.<Name>#` an, die auch LibreOffice beachtet. Hat ein anderes Programm die
+Datei trotzdem geändert, fragt Speichern nach, statt zu überschreiben.
+
+Die Engine arbeitet mit einer Kopie des Dokuments; Speichern ersetzt die Datei
+in einem Schritt, die Sperre wird nur dafür kurz gelöst. Sicherungen ungespeicherter Änderungen liegen unter
+`%LOCALAPPDATA%\LibreGui\backup` und werden beim nächsten Start angeboten.
+
+`cargo test` prüft auch Kacheln und Editor gegen das installierte LibreOffice;
 Bildschirmfotos landen in `out/`.
 
 ## Voraussetzungen
@@ -67,9 +85,15 @@ Rückmeldungen von LibreOffice. Das Dokument wird nicht gespeichert.
   `engine-host/tests/tiles.rs`).
 - Ein wartender Lesevorgang auf der Standardeingabe kann das Laden eines
   Dokuments blockieren. Die Engine übernimmt die Pipe deshalb privat.
-
-Noch nicht gelöst: Zeichen außerhalb des 16-Bit-Bereichs (z. B. Emoji) kommen
-über Tastaturereignisse nicht unbeschädigt an.
+- Zwei Prozesse dürfen sich kein Profil teilen, sonst stirbt der zweite. Jede
+  Engine nimmt ein freies aus `%LOCALAPPDATA%\LibreGui\profiles`.
+- `saveAs` lässt das Dokument als geändert gelten; erst die Option
+  `TakeOwnership` setzt den Status zurück.
+- Eine geöffnete Datei ist für andere Schreibzugriffe gesperrt.
+- Selten stürzt LibreOffice beim Laden in seiner Fensterfokus-Behandlung ab. Der
+  Editor startet die Engine dann einmal neu und lädt erneut.
+- Außerhalb der Seiten zeichnet LibreOffice je nach Systemthema schwarz; die GUI
+  zeigt Kacheln nur innerhalb der Seiten.
 
 ## Crates
 
@@ -79,7 +103,7 @@ Noch nicht gelöst: Zeichen außerhalb des 16-Bit-Bereichs (z. B. Emoji) kommen
 | `lok` | Sichere Rust-API |
 | `engine-host` | Engine-Prozess, in dem LibreOffice läuft; Render-Testprogramm |
 | `protocol` | Nachrichten zwischen GUI und Engine |
-| `app` | Viewer; startet sich selbst ein zweites Mal als Engine |
+| `app` | Editor; startet sich selbst ein zweites Mal als Engine |
 
 Die Header unter `crates/lok-sys/include` stammen aus
 `libreoffice-26.8.4.1` und stehen unter der MPL 2.0.

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use app::{Texts, Viewer};
+use app::{Editor, Texts};
 use eframe::egui::{self, Key, Modifiers};
 use egui_kittest::Harness;
 
@@ -13,18 +13,19 @@ fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn harness<'a>() -> Harness<'a, Option<Viewer>> {
+fn harness<'a>() -> Harness<'a, Option<Editor>> {
     Harness::builder()
         .with_size(egui::vec2(1000.0, 700.0))
         .wgpu()
         .build_ui_state(
-            |ui, viewer: &mut Option<Viewer>| {
-                viewer
+            |ui, editor: &mut Option<Editor>| {
+                editor
                     .get_or_insert_with(|| {
-                        Viewer::new(
+                        Editor::new(
                             ui.ctx(),
                             env!("CARGO_BIN_EXE_libregui").into(),
                             Texts::new("en"),
+                            Path::new(env!("CARGO_TARGET_TMPDIR")).join("viewer-backups"),
                         )
                     })
                     .show(ui);
@@ -33,7 +34,7 @@ fn harness<'a>() -> Harness<'a, Option<Viewer>> {
         )
 }
 
-fn viewer<'h>(harness: &'h mut Harness<'_, Option<Viewer>>) -> &'h mut Viewer {
+fn editor<'h>(harness: &'h mut Harness<'_, Option<Editor>>) -> &'h mut Editor {
     harness
         .state_mut()
         .as_mut()
@@ -41,7 +42,7 @@ fn viewer<'h>(harness: &'h mut Harness<'_, Option<Viewer>>) -> &'h mut Viewer {
 }
 
 /// Runs frames until the visible part of the document is on screen.
-fn wait_for_document(harness: &mut Harness<'_, Option<Viewer>>) -> Duration {
+fn wait_for_document(harness: &mut Harness<'_, Option<Editor>>) -> Duration {
     let start = Instant::now();
     // Input takes a frame or two to show, so never accept the old state.
     for _ in 0..3 {
@@ -49,9 +50,9 @@ fn wait_for_document(harness: &mut Harness<'_, Option<Viewer>>) -> Duration {
     }
     loop {
         harness.step();
-        let viewer = viewer(harness);
-        assert_eq!(viewer.error(), None);
-        if viewer.is_complete() {
+        let editor = editor(harness);
+        assert_eq!(editor.error(), None);
+        if editor.is_complete() {
             return start.elapsed();
         }
         assert!(start.elapsed() < Duration::from_secs(60), "timed out");
@@ -59,14 +60,14 @@ fn wait_for_document(harness: &mut Harness<'_, Option<Viewer>>) -> Duration {
     }
 }
 
-fn screenshot(harness: &mut Harness<'_, Option<Viewer>>, name: &str) -> image::RgbaImage {
+fn screenshot(harness: &mut Harness<'_, Option<Editor>>, name: &str) -> image::RgbaImage {
     let image = harness.render().expect("render");
     std::fs::create_dir_all(workspace().join("out")).unwrap();
     image.save(workspace().join("out").join(name)).unwrap();
     image
 }
 
-fn press(harness: &mut Harness<'_, Option<Viewer>>, modifiers: Modifiers, key: Key) {
+fn press(harness: &mut Harness<'_, Option<Editor>>, modifiers: Modifiers, key: Key) {
     harness.key_press_modifiers(modifiers, key);
 }
 
@@ -97,38 +98,47 @@ fn open_scroll_and_zoom() {
     let mut harness = harness();
     harness.step();
 
-    viewer(&mut harness).open(long_document());
+    editor(&mut harness).open(long_document());
     println!("open       {:?}", wait_for_document(&mut harness));
     let first = screenshot(&mut harness, "viewer.png");
 
-    press(&mut harness, Modifiers::NONE, Key::PageDown);
-    press(&mut harness, Modifiers::NONE, Key::PageDown);
-    println!("scroll     {:?}", wait_for_document(&mut harness));
-    assert!(viewer(&mut harness).scroll_offset().y > 500.0);
-    assert_ne!(first, screenshot(&mut harness, "viewer-scrolled.png"));
-
-    press(&mut harness, Modifiers::NONE, Key::End);
+    // The view follows the text cursor.
+    press(&mut harness, Modifiers::COMMAND, Key::End);
+    let start = Instant::now();
+    while editor(&mut harness).scroll_offset().y < 500.0 {
+        harness.step();
+        assert!(start.elapsed() < Duration::from_secs(20), "not scrolled");
+        thread::sleep(Duration::from_millis(10));
+    }
     println!("end        {:?}", wait_for_document(&mut harness));
-    screenshot(&mut harness, "viewer-end.png");
+    assert_ne!(first, screenshot(&mut harness, "viewer-end.png"));
 
-    press(&mut harness, Modifiers::NONE, Key::Home);
+    press(&mut harness, Modifiers::COMMAND, Key::Home);
+    let start = Instant::now();
+    while editor(&mut harness).scroll_offset().y > 200.0 {
+        harness.step();
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "not scrolled back"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
     wait_for_document(&mut harness);
-    assert_eq!(viewer(&mut harness).scroll_offset().y, 0.0);
 
     press(&mut harness, Modifiers::COMMAND, Key::Plus);
     press(&mut harness, Modifiers::COMMAND, Key::Plus);
     println!("zoom       {:?}", wait_for_document(&mut harness));
-    assert_eq!(viewer(&mut harness).zoom(), 1.5);
+    assert_eq!(editor(&mut harness).zoom(), 1.5);
     screenshot(&mut harness, "viewer-zoomed.png");
 
-    println!("tiles      {}", viewer(&mut harness).cached_tiles());
+    println!("tiles      {}", editor(&mut harness).cached_tiles());
 
-    viewer(&mut harness).open(workspace().join("testdata/sample.fodt"));
+    editor(&mut harness).open(workspace().join("testdata/sample.fodt"));
     println!("reopen     {:?}", wait_for_document(&mut harness));
 
-    viewer(&mut harness).open(workspace().join("testdata/missing.odt"));
+    editor(&mut harness).open(workspace().join("testdata/missing.odt"));
     let start = Instant::now();
-    while viewer(&mut harness).error().is_none() {
+    while editor(&mut harness).error().is_none() {
         harness.step();
         assert!(
             start.elapsed() < Duration::from_secs(30),

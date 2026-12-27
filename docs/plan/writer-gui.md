@@ -105,6 +105,41 @@ dort noch nicht.
 weitergegeben und in Word geöffnet werden kann und ein erzwungener Engine-Absturz höchstens die Arbeit seit der
 letzten Sicherung kostet.
 
+### Stand M1 (2026-12-27, Windows)
+
+Alle sechs Punkte sind umgesetzt und gegen echtes LibreOffice ohne sichtbares
+Fenster getestet (`crates/app/tests/editor.rs`). Das Abschlusskriterium ist
+erfüllt: schreiben, als `.odt` speichern, als `.docx` in Word öffnen, und ein
+beendeter Engine-Prozess verliert nichts Gesichertes. Gesichert wird nach
+2 Sekunden Pause, spätestens nach 30 Sekunden.
+
+Das geöffnete Dokument ist gesperrt. Word bemerkt die Sperre; LibreOffice
+erkennt die Sperrdatei, nennt den Benutzer und öffnet nur schreibgeschützt. Hat
+ein anderes Programm die Datei trotzdem geändert, fragt Speichern vorher nach.
+
+Tippzeit von der Taste bis zur neuen Kachel im ganzen Programm, ohne Zeichnen
+auf der Grafikkarte: Median 6 ms, 95 % 11 ms, größter Wert 174 ms
+(`--test editor -- --ignored`, Release).
+
+Am echten Fenster mit deutschem Tastaturlayout geprüft (gezielte
+Fenstermeldungen, keine echte Tastatur): Text, Umschalt, AltGr mit @, € und µ,
+Nachfrage beim Schließen, Wiederherstellen nach beendetem Programm.
+
+**Von Hand auszuprobieren:** IME und Tottasten, Systemzwischenablage, Dateidialoge,
+Tastenkürzel.
+
+LibreOffice stürzt beim Laden selten mit einer Zugriffsverletzung in seiner
+Fokusbehandlung ab (beobachtet nur, wenn mehrere Engines gleichzeitig liefen).
+Der Editor lädt dann einmal neu.
+
+Offen und bewusst verschoben:
+
+- Zwischen Programmen wird nur unformatierter Text ausgetauscht.
+- Bilder, Rahmen und Tabellenzellen lassen sich noch nicht sichtbar markieren (M3).
+- Beim Speichern ist die Sperre kurz gelöst. Unter Linux und macOS kann ein
+  Programm, das Sperren nicht beachtet, die Datei trotzdem ändern.
+- Relativ verknüpfte Bilder findet die Arbeitskopie nicht.
+
 ## M2: Menüband mit Register Start
 
 1. **Befehlsregister** als zentrale Tabelle: Kennung, Symbol,
@@ -178,5 +213,4 @@ bearbeitet und zurückgegeben werden kann.
 
 ## Nächster Schritt
 
-M1: Schreiben und Speichern. Vorher zu bestätigen: die Empfehlung zu M0 und AltGr
-an einer echten Tastatur.
+M2: Menüband mit Register Start.

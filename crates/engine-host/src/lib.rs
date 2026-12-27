@@ -3,11 +3,17 @@
 use std::error::Error;
 use std::fs::File;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
 use std::thread;
 
-use protocol::{Area, Reply, Request, TILE_PX};
+use protocol::{Edit, MouseKind, Reply, Request, TILE_PX};
+
+mod files;
+mod payload;
+
+pub use files::app_dir;
+use files::{Profile, WorkDir};
 
 #[cfg(windows)]
 const DEFAULT_PROGRAM: &str = r"C:\Program Files\LibreOffice\program";
@@ -20,25 +26,6 @@ const DEFAULT_PROGRAM: &str = "/usr/lib/libreoffice/program";
 pub fn program_dir() -> PathBuf {
     std::env::var_os("LOK_PROGRAM_PATH")
         .map_or_else(|| PathBuf::from(DEFAULT_PROGRAM), PathBuf::from)
-}
-
-/// The directory for per-user application data.
-fn data_dir() -> PathBuf {
-    let var = |name| std::env::var_os(name).map(PathBuf::from);
-    let home = |rest| var("HOME").map(|home| home.join(rest));
-    let dir = if cfg!(windows) {
-        var("LOCALAPPDATA")
-    } else if cfg!(target_os = "macos") {
-        home("Library/Application Support")
-    } else {
-        var("XDG_DATA_HOME").or_else(|| home(".local/share"))
-    };
-    dir.unwrap_or_else(std::env::temp_dir)
-}
-
-/// A user profile of our own, so the user's LibreOffice settings stay untouched.
-fn profile_dir() -> io::Result<PathBuf> {
-    std::path::absolute(data_dir().join("LibreGui").join("lok-profile"))
 }
 
 enum Input {
@@ -121,10 +108,13 @@ fn run() -> Result<(), Box<dyn Error>> {
     let reader = sender.clone();
     thread::spawn(move || read_requests(input, reader));
 
-    let office = match profile_dir()
+    let profile = Profile::claim();
+    let office = match profile
+        .as_ref()
         .map_err(|e| e.to_string())
-        .and_then(|profile| lok::Office::new(&program_dir(), &profile).map_err(|e| e.to_string()))
-    {
+        .and_then(|profile| {
+            lok::Office::new(&program_dir(), &profile.directory).map_err(|e| e.to_string())
+        }) {
         Ok(office) => office,
         Err(message) => {
             protocol::write(
@@ -138,6 +128,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
     protocol::write(&mut out, &Reply::Ready)?;
 
+    let work = WorkDir::create()?;
     let mut open: Option<(u32, lok::Document)> = None;
     for input in &inputs {
         let reply = match input {
@@ -145,19 +136,16 @@ fn run() -> Result<(), Box<dyn Error>> {
             Input::Request(Request::Open { doc, path }) => {
                 // Close the previous document before loading the next one.
                 drop(open.take());
-                match load(&office, &path, doc, &sender) {
-                    Ok((document, width, height)) => {
-                        open = Some((doc, document));
-                        Some(Reply::Opened { doc, width, height })
-                    }
-                    Err(e) => Some(Reply::Failed {
-                        doc,
-                        message: e.to_string(),
-                    }),
-                }
+                let copy = work.copy_of(doc, &path);
+                Some(load(&office, copy, doc, &sender, &mut open))
             }
-            Input::Request(Request::Tile { doc, tile, area }) => match &open {
-                Some((current, document)) if *current == doc => {
+            Input::Request(Request::New { doc, language }) => {
+                drop(open.take());
+                let empty = work.empty_document(doc, &language);
+                Some(load(&office, empty, doc, &sender, &mut open))
+            }
+            Input::Request(Request::Tile { doc, tile, area }) => match current(&open, doc) {
+                Some(document) => {
                     let area = lok::Area {
                         x: area.x,
                         y: area.y,
@@ -167,21 +155,27 @@ fn run() -> Result<(), Box<dyn Error>> {
                     let pixels = document.paint_tile(TILE_PX, TILE_PX, area)?;
                     Some(Reply::Tile { doc, tile, pixels })
                 }
-                _ => None,
+                None => None,
             },
-            Input::Event(doc, event) => match &open {
-                Some((current, document)) if *current == doc => match event.kind {
-                    lok::callback::INVALIDATE_TILES => Some(Reply::Invalidated {
-                        doc,
-                        area: parse_invalidation(&event.payload),
-                    }),
-                    lok::callback::DOCUMENT_SIZE_CHANGED => {
-                        let (width, height) = document.size()?;
-                        Some(Reply::Resized { doc, width, height })
-                    }
-                    _ => None,
-                },
-                _ => None,
+            Input::Request(Request::Edit { doc, edit }) => match current(&open, doc) {
+                // A refused command must not end the engine.
+                Some(document) => apply(document, doc, edit).unwrap_or_else(|e| {
+                    eprintln!("engine: {e}");
+                    None
+                }),
+                None => None,
+            },
+            Input::Request(Request::Save { doc, path }) => current(&open, doc).map(|document| {
+                let error = work.save(document, doc, &path).err();
+                Reply::Saved { doc, path, error }
+            }),
+            Input::Request(Request::Backup { doc, path }) => current(&open, doc).map(|document| {
+                let error = files::backup(document, &path).err();
+                Reply::BackedUp { doc, error }
+            }),
+            Input::Event(doc, event) => match current(&open, doc) {
+                Some(document) => notification(document, doc, event)?,
+                None => None,
             },
         };
         if let Some(reply) = reply {
@@ -189,13 +183,57 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
     }
     drop(open);
+    drop(work);
     drop(office);
     Ok(())
 }
 
+/// The open document, if the request is meant for it.
+fn current<'a, 'office>(
+    open: &'a Option<(u32, lok::Document<'office>)>,
+    doc: u32,
+) -> Option<&'a lok::Document<'office>> {
+    open.as_ref()
+        .filter(|(number, _)| *number == doc)
+        .map(|(_, document)| document)
+}
+
 fn load<'office>(
     office: &'office lok::Office,
-    path: &std::path::Path,
+    file: io::Result<PathBuf>,
+    doc: u32,
+    sender: &Sender<Input>,
+    open: &mut Option<(u32, lok::Document<'office>)>,
+) -> Reply {
+    let result = file
+        .map_err(|e| e.to_string())
+        .and_then(|file| start(office, &file, doc, sender).map_err(|e| e.to_string()));
+    match result {
+        Ok((document, width, height)) => {
+            let pages = pages(&document);
+            *open = Some((doc, document));
+            Reply::Opened {
+                doc,
+                width,
+                height,
+                pages,
+            }
+        }
+        Err(message) => Reply::Failed { doc, message },
+    }
+}
+
+/// Without them the GUI shows the whole document as one page.
+fn pages(document: &lok::Document) -> Vec<protocol::Area> {
+    document
+        .page_rectangles()
+        .map(|text| payload::areas(&text))
+        .unwrap_or_default()
+}
+
+fn start<'office>(
+    office: &'office lok::Office,
+    path: &Path,
     doc: u32,
     sender: &Sender<Input>,
 ) -> Result<(lok::Document<'office>, i32, i32), lok::Error> {
@@ -214,35 +252,94 @@ fn load<'office>(
     Ok((document, width, height))
 }
 
-/// The payload is "x, y, width, height, ..." or starts with "EMPTY", meaning all.
-fn parse_invalidation(payload: &str) -> Option<Area> {
-    let mut numbers = payload.split(',').map(|n| n.trim().parse::<i32>().ok());
-    let mut next = || numbers.next().flatten();
-    Some(Area {
-        x: next()?,
-        y: next()?,
-        width: next()?,
-        height: next()?,
-    })
+fn apply(document: &lok::Document, doc: u32, edit: Edit) -> Result<Option<Reply>, lok::Error> {
+    use lok::{key_event, mouse_event, text_input};
+    let command = |name: &str| match std::ffi::CString::new(name) {
+        Ok(name) => document.post_command(&name),
+        Err(_) => Err(lok::Error::InvalidText),
+    };
+    match edit {
+        Edit::Key { character, code } => {
+            document.post_key(key_event::KEYINPUT, character, code)?;
+            document.post_key(key_event::KEYUP, character, code)?;
+        }
+        Edit::Compose(text) => document.post_text(text_input::TEXTINPUT, &text)?,
+        Edit::Commit(text) => {
+            document.post_text(text_input::TEXTINPUT, &text)?;
+            document.post_text(text_input::TEXTINPUT_END, &text)?;
+        }
+        Edit::Paste(text) => document.paste_text(&text)?,
+        Edit::Mouse {
+            kind,
+            x,
+            y,
+            clicks,
+            modifiers,
+        } => {
+            let kind = match kind {
+                MouseKind::Down => mouse_event::MOUSEBUTTONDOWN,
+                MouseKind::Up => mouse_event::MOUSEBUTTONUP,
+                MouseKind::Move => mouse_event::MOUSEMOVE,
+            };
+            // 1 is the left button.
+            document.post_mouse(kind, (x, y), clicks, 1, modifiers)?;
+        }
+        Edit::Command(name) => command(&name)?,
+        Edit::Copy | Edit::Cut => {
+            let Some(text) = document.selected_text()?.filter(|text| !text.is_empty()) else {
+                return Ok(None);
+            };
+            // LibreOffice's own clipboard keeps the formatting.
+            command(match edit {
+                Edit::Cut => ".uno:Cut",
+                _ => ".uno:Copy",
+            })?;
+            return Ok(Some(Reply::Copied { doc, text }));
+        }
+    }
+    Ok(None)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn invalidation_payloads() {
-        let area = Area {
-            x: 284,
-            y: 1418,
-            width: 12239,
-            height: 653,
-        };
-        assert_eq!(
-            parse_invalidation("284, 1418, 12239, 653, 0, 0"),
-            Some(area)
-        );
-        assert_eq!(parse_invalidation("EMPTY, 0, 0"), None);
-        assert_eq!(parse_invalidation("EMPTY"), None);
-    }
+fn notification(
+    document: &lok::Document,
+    doc: u32,
+    event: lok::Event,
+) -> Result<Option<Reply>, lok::Error> {
+    use lok::callback;
+    let text = event.payload.as_str();
+    Ok(match event.kind {
+        callback::INVALIDATE_TILES => Some(Reply::Invalidated {
+            doc,
+            area: payload::area(text),
+        }),
+        callback::DOCUMENT_SIZE_CHANGED => {
+            let (width, height) = document.size()?;
+            let pages = pages(document);
+            Some(Reply::Resized {
+                doc,
+                width,
+                height,
+                pages,
+            })
+        }
+        callback::INVALIDATE_VISIBLE_CURSOR => {
+            payload::cursor(text).map(|area| Reply::Cursor { doc, area })
+        }
+        callback::CURSOR_VISIBLE => Some(Reply::CursorVisible {
+            doc,
+            visible: text == "true",
+        }),
+        callback::TEXT_SELECTION => Some(Reply::Selection {
+            doc,
+            areas: payload::areas(text),
+        }),
+        callback::STATE_CHANGED => {
+            text.strip_prefix(".uno:ModifiedStatus=")
+                .map(|value| Reply::Modified {
+                    doc,
+                    modified: value == "true",
+                })
+        }
+        _ => None,
+    })
 }

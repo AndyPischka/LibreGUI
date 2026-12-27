@@ -15,11 +15,14 @@ fn main() -> eframe::Result {
         "LibreGui",
         eframe::NativeOptions::default(),
         Box::new(move |cc| {
-            let mut viewer = app::Viewer::new(&cc.egui_ctx, program, app::Texts::from_system());
-            if let Some(path) = argument {
-                viewer.open(PathBuf::from(path));
+            let texts = app::Texts::from_system();
+            let mut editor = app::Editor::new(&cc.egui_ctx, program, texts, app::backup_dir());
+            match argument {
+                Some(path) => editor.open(PathBuf::from(path)),
+                // Like Word, but recovery is asked about first.
+                None => editor.new_document(),
             }
-            Ok(Box::new(viewer))
+            Ok(Box::new(editor))
         }),
     )
 }
