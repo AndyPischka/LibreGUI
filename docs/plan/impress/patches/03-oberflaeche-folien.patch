@@ -1,0 +1,844 @@
+diff --git a/crates/app/src/backup.rs b/crates/app/src/backup.rs
+index 5ea59fb..9b5ac64 100644
+--- a/crates/app/src/backup.rs
++++ b/crates/app/src/backup.rs
+@@ -12,6 +12,8 @@ use std::io;
+ use std::path::{Path, PathBuf};
+ use std::time::{SystemTime, UNIX_EPOCH};
+ 
++use protocol::DocKind;
++
+ pub struct Session {
+     directory: PathBuf,
+     id: String,
+@@ -33,6 +35,14 @@ impl Orphan {
+     }
+ }
+ 
++/// The format of backups, which keeps everything.
++fn extension(kind: DocKind) -> &'static str {
++    match kind {
++        DocKind::Text => "odt",
++        DocKind::Slides => "odp",
++    }
++}
++
+ impl Session {
+     pub fn start(directory: &Path) -> io::Result<Self> {
+         let directory = std::path::absolute(directory)?;
+@@ -52,19 +62,21 @@ impl Session {
+     }
+ 
+     /// Where the backup of document `doc` goes.
+-    pub fn file(&self, doc: u32) -> PathBuf {
+-        self.directory.join(format!("{}-{doc}.odt", self.id))
++    pub fn file(&self, doc: u32, kind: DocKind) -> PathBuf {
++        let extension = extension(kind);
++        self.directory
++            .join(format!("{}-{doc}.{extension}", self.id))
+     }
+ 
+     /// Records where the backed up document belongs.
+-    pub fn remember(&self, doc: u32, original: Option<&Path>) {
++    pub fn remember(&self, doc: u32, kind: DocKind, original: Option<&Path>) {
+         let text = original.and_then(Path::to_str).unwrap_or_default();
+-        let _ = fs::write(self.file(doc).with_extension("path"), text);
++        let _ = fs::write(self.file(doc, kind).with_extension("path"), text);
+     }
+ 
+-    pub fn remove(&self, doc: u32) {
++    pub fn remove(&self, doc: u32, kind: DocKind) {
+         Orphan {
+-            file: self.file(doc),
++            file: self.file(doc, kind),
+             original: None,
+         }
+         .remove();
+@@ -82,7 +94,7 @@ pub fn orphans(directory: &Path) -> Vec<Orphan> {
+     let entries = fs::read_dir(directory).into_iter().flatten().flatten();
+     let mut orphans: Vec<Orphan> = entries
+         .map(|entry| entry.path())
+-        .filter(|file| file.extension().is_some_and(|e| e == "odt"))
++        .filter(|file| file.extension().is_some_and(|e| e == "odt" || e == "odp"))
+         .filter(|file| {
+             let name = file
+                 .file_name()
+@@ -121,11 +133,11 @@ mod tests {
+     fn only_backups_of_ended_programs_are_offered() {
+         let directory = std::env::temp_dir().join(format!("libregui-b{}", std::process::id()));
+         let session = Session::start(&directory).unwrap();
+-        fs::write(session.file(1), "x").unwrap();
+-        session.remember(1, Some(Path::new("letter.odt")));
++        fs::write(session.file(1, DocKind::Text), "x").unwrap();
++        session.remember(1, DocKind::Text, Some(Path::new("letter.odt")));
+         assert_eq!(orphans(&directory), []);
+ 
+-        let file = session.file(1);
++        let file = session.file(1, DocKind::Text);
+         drop(session);
+         let found = orphans(&directory);
+         let original = Some(PathBuf::from("letter.odt"));
+diff --git a/crates/app/src/i18n.rs b/crates/app/src/i18n.rs
+index ccb1a21..3c3c5ac 100644
+--- a/crates/app/src/i18n.rs
++++ b/crates/app/src/i18n.rs
+@@ -191,6 +191,7 @@ mod tests {
+             include_str!("ruler.rs"),
+             include_str!("find.rs"),
+             include_str!("options.rs"),
++            include_str!("thumbnails.rs"),
+         ]
+         .concat();
+         let mut used = 0;
+diff --git a/crates/app/src/input.rs b/crates/app/src/input.rs
+index 802309f..507bf40 100644
+--- a/crates/app/src/input.rs
++++ b/crates/app/src/input.rs
+@@ -151,6 +151,8 @@ pub fn changes_content(edit: &Edit) -> bool {
+             name != ".uno:ExecuteSearch" && name != "libregui:copyformat"
+         }
+         Edit::Handle { release, .. } => *release,
++        Edit::MoveSlides(_) => true,
++        Edit::ShowSlide(_) | Edit::SelectSlides(_) => false,
+         Edit::Compose(_) | Edit::Mouse { .. } | Edit::ContextMenu { .. } | Edit::Copy => false,
+     }
+ }
+diff --git a/crates/app/src/lib.rs b/crates/app/src/lib.rs
+index 7ae9d34..a9e1b2f 100644
+--- a/crates/app/src/lib.rs
++++ b/crates/app/src/lib.rs
+@@ -23,6 +23,7 @@ mod ruler;
+ mod settings;
+ mod state;
+ mod theme;
++mod thumbnails;
+ mod tiles;
+ mod view;
+ 
+@@ -31,7 +32,7 @@ use std::sync::mpsc::TryRecvError;
+ use std::time::{Duration, SystemTime};
+ 
+ use eframe::egui::{self, Vec2, ViewportCommand};
+-use protocol::{Area, Edit, Loss, Reply, Request};
++use protocol::{Area, DocKind, Edit, Loss, Reply, Request, Slide};
+ 
+ use backup::{Orphan, Session};
+ use commands::{Cmd, Command, Gui, Run, Shortcut};
+@@ -49,6 +50,7 @@ use ribbon::Ribbon;
+ use ruler::Ruler;
+ use settings::Settings;
+ use state::Formatting;
++use thumbnails::Thumbnails;
+ use view::{Beside, View};
+ 
+ pub use review::Comment;
+@@ -62,7 +64,26 @@ const CRASH_LOOP: f64 = 30.0;
+ const INPUT_PENDING: f64 = 0.5;
+ /// The cursor must rest this long before the ruler follows.
+ const RULER_DELAY: f64 = 0.25;
+-const SAVE_EXTENSIONS: [&str; 5] = ["odt", "docx", "doc", "rtf", "txt"];
++const TEXT_EXTENSIONS: &[&str] = &["odt", "docx", "doc", "rtf", "txt"];
++const SLIDE_EXTENSIONS: &[&str] = &["odp", "pptx", "ppt"];
++
++/// What a file holds, by its extension.
++fn kind_of(file: &Path) -> DocKind {
++    let extension = file.extension().map(|e| e.to_ascii_lowercase());
++    match extension.as_deref().and_then(|e| e.to_str()) {
++        Some("odp" | "fodp" | "pptx" | "ppt") => DocKind::Slides,
++        _ => DocKind::Text,
++    }
++}
++
++/// The formats a document can be saved in, the usual one first.
++fn extensions(kind: DocKind) -> &'static [&'static str] {
++    match kind {
++        DocKind::Text => TEXT_EXTENSIONS,
++        DocKind::Slides => SLIDE_EXTENSIONS,
++    }
++}
++
+ const IMAGE_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "gif", "svg", "bmp", "tif", "webp"];
+ 
+ /// Where the program keeps backups.
+@@ -81,7 +102,7 @@ enum State {
+ /// What waits until unsaved changes have been dealt with.
+ #[derive(Debug, Clone)]
+ enum Action {
+-    New,
++    New(DocKind),
+     Open(PathBuf),
+     ChooseFile,
+     CloseDocument,
+@@ -91,7 +112,7 @@ enum Action {
+ /// Where the engine gets the document from.
+ #[derive(Clone)]
+ enum Source {
+-    Empty,
++    Empty(DocKind),
+     File(PathBuf),
+ }
+ 
+@@ -143,6 +164,10 @@ pub struct Editor {
+     state: State,
+     /// Number of the current document in the protocol.
+     doc: u32,
++    kind: DocKind,
++    /// Of a presentation, with a small picture of each.
++    slides: Vec<Slide>,
++    thumbnails: Thumbnails,
+     document: Document,
+     view: View,
+     /// Kept apart from `document`, which an engine restart replaces.
+@@ -254,6 +279,9 @@ impl Editor {
+             engine: None,
+             state: State::Empty,
+             doc: 0,
++            kind: DocKind::Text,
++            slides: Vec::new(),
++            thumbnails: Thumbnails::default(),
+             document: Document::default(),
+             view: View::default(),
+             access: Access::Free,
+@@ -269,7 +297,7 @@ impl Editor {
+             backup_delay: (2.0, 30.0),
+             notice: None,
+             crashed_at: f64::NEG_INFINITY,
+-            source: Source::Empty,
++            source: Source::Empty(DocKind::Text),
+             retried: false,
+             closing: false,
+             title: String::new(),
+@@ -278,7 +306,21 @@ impl Editor {
+ 
+     /// Starts an empty document, asking about unsaved changes first.
+     pub fn new_document(&mut self) {
+-        self.request(Action::New);
++        self.request(Action::New(DocKind::Text));
++    }
++
++    /// Starts an empty presentation, likewise.
++    pub fn new_presentation(&mut self) {
++        self.request(Action::New(DocKind::Slides));
++    }
++
++    pub fn slides(&self) -> &[Slide] {
++        &self.slides
++    }
++
++    /// The slide being edited, counted from 0.
++    pub fn current_slide(&self) -> u32 {
++        self.thumbnails.current
+     }
+ 
+     pub fn open(&mut self, path: PathBuf) {
+@@ -414,7 +456,7 @@ impl Editor {
+ 
+     fn perform(&mut self, action: Action) {
+         match action {
+-            Action::New => self.load(Source::Empty, None),
++            Action::New(kind) => self.load(Source::Empty(kind), None),
+             Action::Open(path) => {
+                 let path = std::path::absolute(&path).unwrap_or(path);
+                 self.load(Source::File(path.clone()), Some(path));
+@@ -441,7 +483,7 @@ impl Editor {
+     /// The current document is saved or given up.
+     fn forget_backups(&mut self) {
+         if let Some(session) = &self.session {
+-            session.remove(self.doc);
++            session.remove(self.doc, self.kind);
+         }
+         if let Some(orphan) = self.recovered.take() {
+             orphan.remove();
+@@ -496,6 +538,13 @@ impl Editor {
+         self.find = None;
+         self.wanted = None;
+         self.printing = None;
++        // Until LibreOffice has opened a file, its extension tells the kind.
++        self.kind = match &source {
++            Source::Empty(kind) => *kind,
++            Source::File(file) => kind_of(file),
++        };
++        self.slides.clear();
++        self.thumbnails = Thumbnails::default();
+         self.review = Review::default();
+         self.spelling.clear();
+         self.ruler.forget();
+@@ -516,9 +565,13 @@ impl Editor {
+         let doc = self.doc;
+         let request = match source {
+             Source::File(path) => Request::Open { doc, path },
+-            Source::Empty => {
++            Source::Empty(kind) => {
+                 let language = self.document_language.clone();
+-                Request::New { doc, language }
++                Request::New {
++                    doc,
++                    kind,
++                    language,
++                }
+             }
+         };
+         self.send(&request);
+@@ -571,12 +624,21 @@ impl Editor {
+         let first = match own.as_deref() {
+             Some("odt") => "odt",
+             Some("docx") => "docx",
+-            _ => &self.settings.default_format,
++            Some("pptx") => "pptx",
++            _ => self.usual_format(),
+         };
+         let first = first.to_owned();
+         self.save_as_type(&first);
+     }
+ 
++    /// The format for a document that has none yet.
++    fn usual_format(&self) -> &str {
++        match self.kind {
++            DocKind::Text => &self.settings.default_format,
++            DocKind::Slides => "odp",
++        }
++    }
++
+     /// Asks for a name, suggesting `first` as the format.
+     fn save_as_type(&mut self, first: &str) {
+         if !matches!(self.state, State::Open(_)) {
+@@ -586,7 +648,7 @@ impl Editor {
+         let stem = Path::new(&name).file_stem().unwrap_or_default();
+         let mut dialog =
+             rfd::FileDialog::new().set_file_name(format!("{}.{first}", stem.to_string_lossy()));
+-        let mut extensions = SAVE_EXTENSIONS;
++        let mut extensions = extensions(self.kind).to_vec();
+         extensions.sort_by_key(|e| *e != first);
+         for extension in extensions {
+             dialog = dialog.add_filter(format!("*.{extension}"), &[extension]);
+@@ -607,12 +669,12 @@ impl Editor {
+         let mut path = std::path::absolute(&path).unwrap_or(path);
+         let known = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+             let e = e.to_lowercase();
+-            SAVE_EXTENSIONS.contains(&e.as_str()) || e == "fodt"
++            extensions(self.kind).contains(&e.as_str()) || e == "fodt" || e == "fodp"
+         });
+         if !known {
+             let mut name = path.file_name().unwrap_or_default().to_owned();
+             name.push(".");
+-            name.push(&self.settings.default_format);
++            name.push(self.usual_format());
+             path.set_file_name(name);
+         }
+         // Gone is fine, changed is not: someone else's work would be lost.
+@@ -658,7 +720,9 @@ impl Editor {
+     }
+ 
+     fn choose_file(&mut self) {
+-        let extensions = ["odt", "fodt", "docx", "doc", "rtf", "txt"];
++        let extensions = [
++            "odt", "fodt", "docx", "doc", "rtf", "txt", "odp", "fodp", "pptx", "ppt",
++        ];
+         let chosen = rfd::FileDialog::new()
+             .add_filter(self.texts.get("filter-text"), &extensions)
+             .add_filter(self.texts.get("filter-all"), &["*"])
+@@ -706,18 +770,22 @@ impl Editor {
+             return;
+         }
+ 
+-        let backup = self.session.as_ref().map(|session| session.file(self.doc));
++        let backup = self
++            .session
++            .as_ref()
++            .map(|session| session.file(self.doc, self.kind));
+         let backup = backup.filter(|file| file.exists());
+         // A recovered document has no backup of its own yet.
+         let recovered = self.recovered.as_ref().map(|orphan| orphan.file.clone());
+         let backup = backup.or_else(|| recovered.filter(|file| file.exists()));
+         let path = self.document.path.clone();
+         let lost = self.is_modified() && !self.is_backed_up();
+-        let previous = self.doc;
++        // Starting again changes both.
++        let (previous, kind) = (self.doc, self.kind);
+         let (source, restored) = match (backup, &path) {
+             (Some(file), _) => (Source::File(file), true),
+             (None, Some(path)) => (Source::File(path.clone()), false),
+-            (None, None) => (Source::Empty, false),
++            (None, None) => (Source::Empty(kind), false),
+         };
+         // Keeps the backup of `previous` until the new document is saved.
+         self.start(source, path.clone());
+@@ -728,9 +796,9 @@ impl Editor {
+         if restored {
+             self.document.unsaved = true;
+             if let Some(session) = &self.session
+-                && session.file(previous).exists()
++                && session.file(previous, kind).exists()
+             {
+-                let file = session.file(previous);
++                let file = session.file(previous, kind);
+                 self.recovered = Some(Orphan {
+                     file,
+                     original: None,
+@@ -755,11 +823,20 @@ impl Editor {
+             }
+             Reply::Opened {
+                 doc,
++                kind,
+                 width,
+                 height,
+                 pages,
++            } if doc == current => {
++                self.kind = kind;
++                self.handle(Reply::Resized {
++                    doc,
++                    width,
++                    height,
++                    pages,
++                });
+             }
+-            | Reply::Resized {
++            Reply::Resized {
+                 doc,
+                 width,
+                 height,
+@@ -776,7 +853,7 @@ impl Editor {
+                 self.state = State::Open((width, height));
+                 self.view.pages = pages;
+                 // Fonts the document asks for and this computer lacks.
+-                if first && matches!(self.source, Source::File(_)) {
++                if first && self.kind == DocKind::Text && matches!(self.source, Source::File(_)) {
+                     self.send(&Request::Inspect { doc: current });
+                 }
+             }
+@@ -787,7 +864,34 @@ impl Editor {
+             Reply::Tile { doc, tile, pixels } if doc == current => {
+                 self.view.tile_arrived(&self.ctx, tile, &pixels);
+             }
+-            Reply::Invalidated { doc, area } if doc == current => self.view.invalidate(area),
++            Reply::Invalidated { doc, part, area } if doc == current => {
++                self.view.invalidate(part, area);
++                self.thumbnails.invalidate(part);
++            }
++            Reply::Slides {
++                doc,
++                current: slide,
++                slides,
++            } if doc == current => {
++                // Slides may have moved, and their numbers with them.
++                if slides.len() != self.slides.len() {
++                    self.view.invalidate(None, None);
++                    self.thumbnails.invalidate(None);
++                }
++                self.slides = slides;
++                self.thumbnails.current = slide;
++                self.view.set_part(slide);
++            }
++            Reply::Thumbnail {
++                doc,
++                part,
++                width,
++                height,
++                pixels,
++            } if doc == current => {
++                let size = [width as usize, height as usize];
++                self.thumbnails.arrived(&self.ctx, part, size, &pixels);
++            }
+             Reply::Cursor { doc, area } if doc == current => {
+                 let time = self.ctx.input(|i| i.time);
+                 self.view.set_cursor(area, time);
+@@ -962,10 +1066,10 @@ impl Editor {
+             document.requested -= 1;
+         }
+         document.first_change = None;
+-        session.remember(self.doc, document.path.as_deref());
++        session.remember(self.doc, self.kind, document.path.as_deref());
+         let request = Request::Backup {
+             doc: self.doc,
+-            path: session.file(self.doc),
++            path: session.file(self.doc, self.kind),
+         };
+         self.send(&request);
+     }
+@@ -1590,7 +1694,28 @@ impl Editor {
+                 self.navigation = None;
+             }
+         }
+-        if open && self.settings.ruler {
++        if let State::Open(size) = self.state
++            && self.kind == DocKind::Slides
++        {
++            let mut chosen = Vec::new();
++            egui::Panel::left("thumbnails")
++                .default_size(190.0)
++                .show(ui, |ui| {
++                    self.thumbnails.show(
++                        ui,
++                        &self.texts,
++                        &self.slides,
++                        size,
++                        self.doc,
++                        self.engine.as_mut(),
++                        &mut chosen,
++                    );
++                });
++            for edit in chosen {
++                self.edit(edit);
++            }
++        }
++        if open && self.kind == DocKind::Text && self.settings.ruler {
+             egui::Panel::top("ruler").show(ui, |ui| {
+                 let (left, scale) = (self.view.left_edge, self.view.scale());
+                 self.ruler.show(ui, &self.texts, left, scale, &mut out);
+diff --git a/crates/app/src/thumbnails.rs b/crates/app/src/thumbnails.rs
+new file mode 100644
+index 0000000..f87a3a3
+--- /dev/null
++++ b/crates/app/src/thumbnails.rs
+@@ -0,0 +1,148 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++//! The small pictures of the slides on the left.
++
++use std::collections::{HashMap, HashSet};
++
++use eframe::egui::{
++    self, Align2, Color32, ColorImage, CornerRadius, FontId, Rect, Role, Sense, Stroke, StrokeKind,
++    TextureHandle, TextureOptions, Ui, WidgetInfo, pos2, vec2,
++};
++use protocol::{Edit, Request, Slide};
++
++use crate::engine::Engine;
++use crate::i18n::Texts;
++use crate::ribbon::accent;
++
++/// Room for the number of the slide, in points.
++const NUMBER: f32 = 26.0;
++/// Pictures under way at once; the slide itself comes first.
++const MAX_IN_FLIGHT: usize = 2;
++
++struct Picture {
++    texture: TextureHandle,
++    stale: bool,
++}
++
++#[derive(Default)]
++pub struct Thumbnails {
++    /// The slide being edited, counted from 0.
++    pub current: u32,
++    pictures: HashMap<u32, Picture>,
++    in_flight: HashSet<u32>,
++}
++
++impl Thumbnails {
++    /// `None` stands for every slide.
++    pub fn invalidate(&mut self, part: Option<u32>) {
++        for (number, picture) in &mut self.pictures {
++            picture.stale |= part.is_none_or(|p| p == *number);
++        }
++    }
++
++    pub fn arrived(&mut self, ctx: &egui::Context, part: u32, size: [usize; 2], pixels: &[u8]) {
++        self.in_flight.remove(&part);
++        if pixels.len() == size[0] * size[1] * 4 {
++            let image = ColorImage::from_rgba_premultiplied(size, pixels);
++            let texture = ctx.load_texture("thumbnail", image, TextureOptions::LINEAR);
++            let stale = false;
++            self.pictures.insert(part, Picture { texture, stale });
++        }
++    }
++
++    /// `size` is that of a slide in twips.
++    #[allow(clippy::too_many_arguments)]
++    pub fn show(
++        &mut self,
++        ui: &mut Ui,
++        texts: &Texts,
++        slides: &[Slide],
++        size: (i32, i32),
++        doc: u32,
++        mut engine: Option<&mut Engine>,
++        out: &mut Vec<Edit>,
++    ) {
++        egui::ScrollArea::vertical()
++            .auto_shrink(false)
++            .show(ui, |ui| {
++                let width = (ui.available_width() - NUMBER - 8.0).max(40.0);
++                let height = width * size.1 as f32 / size.0.max(1) as f32;
++                let row = vec2(ui.available_width(), height + 10.0);
++                for (number, slide) in (0u32..).zip(slides) {
++                    let (rect, response) = ui.allocate_exact_size(row, Sense::click());
++                    let name = texts.with("slide-number", "number", &(number + 1).to_string());
++                    response.widget_info(|| {
++                        let chosen = number == self.current;
++                        WidgetInfo::selected(Role::Button, true, chosen, &name)
++                    });
++                    if response.clicked() {
++                        out.push(Edit::ShowSlide(number));
++                    }
++                    if !ui.is_rect_visible(rect) {
++                        continue;
++                    }
++                    let picture =
++                        Rect::from_min_size(rect.min + vec2(NUMBER, 5.0), vec2(width, height));
++                    self.paint(ui, rect, picture, number, slide);
++                    self.ask(ui, picture, number, doc, engine.as_deref_mut());
++                }
++            });
++    }
++
++    fn paint(&self, ui: &Ui, row: Rect, rect: Rect, number: u32, slide: &Slide) {
++        let painter = ui.painter();
++        let text = ui.visuals().text_color();
++        let place = row.min + vec2(4.0, 6.0);
++        let label = painter.text(
++            place,
++            Align2::LEFT_TOP,
++            number + 1,
++            FontId::proportional(12.0),
++            text,
++        );
++        if !slide.visible {
++            // As PowerPoint: the number of a hidden slide is crossed out.
++            let line = [label.left_top(), label.right_bottom()];
++            painter.line_segment(line, Stroke::new(1.5, text));
++        }
++        painter.rect_filled(rect, CornerRadius::ZERO, Color32::WHITE);
++        if let Some(picture) = self.pictures.get(&number) {
++            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
++            let faded = if slide.visible { 255 } else { 110 };
++            painter.image(
++                picture.texture.id(),
++                rect,
++                uv,
++                Color32::from_white_alpha(faded),
++            );
++        }
++        let stroke = if number == self.current {
++            Stroke::new(2.5, accent(ui))
++        } else {
++            Stroke::new(1.0, Color32::GRAY)
++        };
++        painter.rect_stroke(rect, 2.0, stroke, StrokeKind::Outside);
++    }
++
++    fn ask(&mut self, ui: &Ui, rect: Rect, part: u32, doc: u32, engine: Option<&mut Engine>) {
++        let fresh = self.pictures.get(&part).is_some_and(|p| !p.stale);
++        if fresh || self.in_flight.len() >= MAX_IN_FLIGHT || self.in_flight.contains(&part) {
++            return;
++        }
++        let Some(engine) = engine else { return };
++        let pixels = rect.size() * ui.ctx().pixels_per_point();
++        engine.send(&Request::Thumbnail {
++            doc,
++            part,
++            width: pixels.x.round() as u32,
++            height: pixels.y.round() as u32,
++        });
++        // What changes from now on must be painted again.
++        if let Some(picture) = self.pictures.get_mut(&part) {
++            picture.stale = false;
++        }
++        self.in_flight.insert(part);
++    }
++}
+diff --git a/crates/app/src/tiles.rs b/crates/app/src/tiles.rs
+index 8405537..31ec481 100644
+--- a/crates/app/src/tiles.rs
++++ b/crates/app/src/tiles.rs
+@@ -50,7 +50,7 @@ pub fn overlaps(a: Area, b: Area) -> bool {
+ 
+ /// The tiles covering `visible`, limited to the document, nearest to the
+ /// middle of the visible region first.
+-pub fn covering(scale: u32, visible: Area, (width, height): (i32, i32)) -> Vec<TileId> {
++pub fn covering(scale: u32, part: u32, visible: Area, (width, height): (i32, i32)) -> Vec<TileId> {
+     let edge = tile_twips(scale);
+     let range = |start: i32, length: i32, limit: i32| {
+         let end = start.saturating_add(length).min(limit);
+@@ -64,6 +64,7 @@ pub fn covering(scale: u32, visible: Area, (width, height): (i32, i32)) -> Vec<T
+                 scale,
+                 col: col as u32,
+                 row: row as u32,
++                part,
+             })
+         })
+         .collect();
+@@ -123,20 +124,21 @@ impl Cache {
+     }
+ 
+     /// Tiles of other scales, to show while the current ones are on their way.
+-    pub fn other_scales(&self, current: u32) -> impl Iterator<Item = (TileId, &Entry)> {
++    pub fn other_scales(&self, current: u32, part: u32) -> impl Iterator<Item = (TileId, &Entry)> {
+         let mut others: Vec<_> = self
+             .entries
+             .iter()
+-            .filter(|(id, _)| id.scale != current)
++            .filter(|(id, _)| id.scale != current && id.part == part)
+             .map(|(id, entry)| (*id, entry))
+             .collect();
+         others.sort_by_key(|(_, entry)| entry.used);
+         others.into_iter()
+     }
+ 
+-    pub fn invalidate(&mut self, changed: Option<Area>) {
++    /// `None` stands for every slide and for the whole of it.
++    pub fn invalidate(&mut self, part: Option<u32>, changed: Option<Area>) {
+         for (id, entry) in &mut self.entries {
+-            if changed.is_none_or(|c| overlaps(c, area(*id))) {
++            if part.is_none_or(|p| p == id.part) && changed.is_none_or(|c| overlaps(c, area(*id))) {
+                 entry.stale = true;
+             }
+         }
+@@ -166,7 +168,7 @@ mod tests {
+             width: 30_000,
+             height: 6000,
+         };
+-        let tiles = covering(1000, visible, (12_808, 16_408));
++        let tiles = covering(1000, 0, visible, (12_808, 16_408));
+         let mut grid: Vec<_> = tiles.iter().map(|t| (t.col, t.row)).collect();
+         grid.sort();
+         assert_eq!(
+@@ -192,7 +194,7 @@ mod tests {
+             width: 1000,
+             height: 1000,
+         };
+-        assert!(covering(1000, visible, (12_808, 16_408)).is_empty());
++        assert!(covering(1000, 0, visible, (12_808, 16_408)).is_empty());
+     }
+ 
+     #[test]
+diff --git a/crates/app/src/view.rs b/crates/app/src/view.rs
+index 61302d9..2625735 100644
+--- a/crates/app/src/view.rs
++++ b/crates/app/src/view.rs
+@@ -70,6 +70,8 @@ pub struct View {
+     click: (f64, Pos2, i32),
+     /// The frame of the selected image, in twips.
+     pub graphic: Option<Area>,
++    /// The slide shown; 0 in a text document.
++    part: u32,
+     /// The handle of the frame being dragged.
+     handle: Option<usize>,
+     /// Where the mouse just selected text, for the mini toolbar.
+@@ -102,6 +104,7 @@ impl Default for View {
+             pointer: (0, 0),
+             click: (f64::NEG_INFINITY, Pos2::ZERO, 0),
+             graphic: None,
++            part: 0,
+             handle: None,
+             selected_at: None,
+             moved: false,
+@@ -121,6 +124,17 @@ impl View {
+         };
+     }
+ 
++    /// Shows another slide, from its top.
++    pub fn set_part(&mut self, part: u32) {
++        if part != self.part {
++            self.part = part;
++            self.cursor = None;
++            self.selection.clear();
++            self.scroll_to = Some(Vec2::ZERO);
++            self.complete = false;
++        }
++    }
++
+     pub fn cached_tiles(&self) -> usize {
+         self.cache.len()
+     }
+@@ -205,10 +219,11 @@ impl View {
+         }
+     }
+ 
+-    pub fn invalidate(&mut self, area: Option<Area>) {
+-        self.cache.invalidate(area);
++    pub fn invalidate(&mut self, part: Option<u32>, area: Option<Area>) {
++        self.cache.invalidate(part, area);
+         for (tile, changed) in &mut self.in_flight {
+-            *changed |= area.is_none_or(|a| tiles::overlaps(a, tiles::area(*tile)));
++            *changed |= part.is_none_or(|p| p == tile.part)
++                && area.is_none_or(|a| tiles::overlaps(a, tiles::area(*tile)));
+         }
+     }
+ 
+@@ -562,7 +577,7 @@ impl View {
+             height: twips(view.height()) + 1,
+         };
+         let scale = tiles::scale(self.zoom, ui.ctx().pixels_per_point());
+-        let wanted = tiles::covering(scale, visible, size);
++        let wanted = tiles::covering(scale, self.part, visible, size);
+ 
+         // LibreOffice paints its own background between the pages, so tiles
+         // are only shown inside them.
+@@ -596,7 +611,7 @@ impl View {
+             painter.rect_filled(page, 0.0, Color32::WHITE);
+         }
+         if wanted.iter().any(|tile| self.cache.get(*tile).is_none()) {
+-            for (tile, entry) in self.cache.other_scales(scale) {
++            for (tile, entry) in self.cache.other_scales(scale, self.part) {
+                 paint(
+                     entry.texture.id(),
+                     self.on_screen(origin, tiles::area(tile)),
+@@ -621,7 +636,7 @@ impl View {
+             y: visible.y.saturating_add(visible.height),
+             ..visible
+         };
+-        let ahead = tiles::covering(scale, below, size);
++        let ahead = tiles::covering(scale, self.part, below, size);
+         for tile in wanted.into_iter().chain(ahead) {
+             if self.in_flight.len() >= MAX_IN_FLIGHT {
+                 break;
+diff --git a/crates/app/tests/common/mod.rs b/crates/app/tests/common/mod.rs
+index 2519f0b..dc83071 100644
+--- a/crates/app/tests/common/mod.rs
++++ b/crates/app/tests/common/mod.rs
+@@ -94,6 +94,13 @@ pub fn ready(harness: &mut Gui<'_>) {
+     });
+ }
+ 
++/// A presentation has no text cursor at first.
++pub fn ready_slides(harness: &mut Gui<'_>, count: usize) {
++    run_until(harness, "slides", |editor| {
++        editor.is_complete() && editor.slides().len() == count
++    });
++}
++
+ pub fn event(harness: &mut Gui<'_>, event: Event) {
+     harness.event(event);
+     harness.step();
+diff --git a/crates/app/tests/slides.rs b/crates/app/tests/slides.rs
+new file mode 100644
+index 0000000..64fdce9
+--- /dev/null
++++ b/crates/app/tests/slides.rs
+@@ -0,0 +1,33 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++//! Presentations in the editor.
++
++mod common;
++
++use common::*;
++
++#[test]
++fn a_presentation_is_written_and_saved() {
++    if !installed() {
++        return;
++    }
++    let files = temporary("slides-written");
++    let mut harness = gui(files.join("backups"), "de");
++    editor(&mut harness).new_presentation();
++    ready_slides(&mut harness, 1);
++    settle(&mut harness);
++    screenshot(&mut harness, "slides-new.png");
++
++    let path = files.join("vortrag.odp");
++    editor(&mut harness).save_to(path.clone());
++    run_until(&mut harness, "saving", |e| {
++        e.path() == Some(&path) && !e.is_modified()
++    });
++    assert!(xml(&path, "content.xml").contains("<draw:page "));
++
++    // The same again from the file.
++    editor(&mut harness).open(path);
++    ready_slides(&mut harness, 1);
++}

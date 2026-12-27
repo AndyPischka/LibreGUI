@@ -1,0 +1,2 @@
+# With CRLF, git apply would refuse them.
+*.patch -text
