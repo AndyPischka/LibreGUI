@@ -7,12 +7,16 @@ mod engine;
 mod i18n;
 mod icons;
 mod input;
+mod keytips;
 mod lock;
 mod panels;
 mod recent;
 mod review;
 mod ribbon;
+mod ruler;
+mod settings;
 mod state;
+mod theme;
 mod tiles;
 mod view;
 
@@ -29,11 +33,14 @@ use dialogs::{Dialog, Info, Kind};
 use engine::Engine;
 pub use i18n::Texts;
 use input::Translator;
+use keytips::{Act, Level, Tips};
 use lock::FileLock;
 use panels::{Navigation, Palette};
 use recent::Recent;
 use review::Review;
 use ribbon::Ribbon;
+use ruler::Ruler;
+use settings::Settings;
 use state::Formatting;
 use view::{Beside, View};
 
@@ -46,6 +53,8 @@ const CRASH_LOOP: f64 = 30.0;
 /// LibreOffice handles input after receiving it. A backup sooner than this may
 /// lack the latest keys.
 const INPUT_PENDING: f64 = 0.5;
+/// The cursor must rest this long before the ruler follows.
+const RULER_DELAY: f64 = 0.25;
 const SAVE_EXTENSIONS: [&str; 5] = ["odt", "docx", "doc", "rtf", "txt"];
 const IMAGE_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "gif", "svg", "bmp", "tif", "webp"];
 
@@ -170,9 +179,11 @@ pub struct Editor {
     review: Review,
     /// LibreOffice's suggestions for the last right click.
     spelling: Vec<(String, Cmd)>,
-    /// The name for comments and changes, and where it is kept.
-    author: String,
-    author_file: PathBuf,
+    settings: Settings,
+    tips: Tips,
+    ruler: Ruler,
+    /// When to read the formatting for the ruler again.
+    ruler_due: Option<f64>,
 }
 
 impl Editor {
@@ -181,8 +192,8 @@ impl Editor {
     pub fn new(ctx: &egui::Context, program: PathBuf, texts: Texts, backups: PathBuf) -> Self {
         // Ctrl +/- zoom the document, not the whole user interface.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
-        // As Word: light unless chosen otherwise.
-        ctx.set_theme(egui::Theme::Light);
+        let settings = Settings::load(backups.with_file_name("settings.json"));
+        theme::apply(ctx, settings.dark);
         let session = Session::start(&backups);
         if let Err(error) = &session {
             eprintln!("no backups: {error}");
@@ -190,7 +201,11 @@ impl Editor {
         Self {
             ctx: ctx.clone(),
             shortcuts: commands::shortcuts(&texts),
-            format: Formatting::default(),
+            format: Formatting {
+                dark: settings.dark,
+                ruler: settings.ruler,
+                ..Formatting::default()
+            },
             ribbon: Ribbon::default(),
             palette: Palette::default(),
             navigation: None,
@@ -203,8 +218,10 @@ impl Editor {
             recent: Recent::load(backups.with_file_name("recent.txt")),
             review: Review::default(),
             spelling: Vec::new(),
-            author: author(&backups.with_file_name("author.txt")),
-            author_file: backups.with_file_name("author.txt"),
+            settings,
+            tips: Tips::default(),
+            ruler: Ruler::default(),
+            ruler_due: None,
             texts,
             program,
             engine: None,
@@ -439,12 +456,17 @@ impl Editor {
         self.saving = false;
         self.after_save = None;
         self.source = source.clone();
-        self.format = Formatting::default();
+        self.format = Formatting {
+            dark: self.settings.dark,
+            ruler: self.settings.ruler,
+            ..Formatting::default()
+        };
         self.dialog = None;
         self.wanted = None;
         self.printing = None;
         self.review = Review::default();
         self.spelling.clear();
+        self.ruler.forget();
 
         if self.engine.is_none() {
             match Engine::start(&self.program, self.ctx.clone()) {
@@ -457,7 +479,7 @@ impl Editor {
                 }
             }
         }
-        let name = self.author.clone();
+        let name = self.settings.author.clone();
         self.send(&Request::Author { name });
         let doc = self.doc;
         let request = match source {
@@ -720,6 +742,7 @@ impl Editor {
             Reply::Cursor { doc, area } if doc == current => {
                 let time = self.ctx.input(|i| i.time);
                 self.view.set_cursor(area, time);
+                self.ruler_due = Some(time + RULER_DELAY);
             }
             Reply::CursorVisible { doc, visible } if doc == current => {
                 self.view.cursor_visible = visible;
@@ -761,11 +784,14 @@ impl Editor {
                 }
             }
             Reply::Info { doc, json } if doc == current => {
-                if let Some(kind) = self.wanted.take() {
-                    match serde_json::from_str::<Info>(&json) {
-                        Ok(info) => self.dialog = Some(Dialog::new(kind, &info)),
-                        Err(e) => eprintln!("formatting: {e}"),
+                match serde_json::from_str::<Info>(&json) {
+                    Ok(info) => {
+                        if let Some(kind) = self.wanted.take() {
+                            self.dialog = Some(Dialog::new(kind, &info));
+                        }
+                        self.ruler.update(info);
                     }
+                    Err(e) => eprintln!("formatting: {e}"),
                 }
             }
             Reply::Exported { doc, path, error } if doc == current => self.exported(path, error),
@@ -844,6 +870,27 @@ impl Editor {
             path: session.file(self.doc),
         };
         self.send(&request);
+    }
+
+    /// F6 moves the keyboard between the document and the ribbon, as in Word.
+    fn switch_pane(&mut self, ctx: &egui::Context) {
+        let pressed = ctx.input_mut(|i| {
+            i.consume_key(egui::Modifiers::NONE, egui::Key::F6)
+                || i.consume_key(egui::Modifiers::SHIFT, egui::Key::F6)
+        });
+        if !pressed {
+            return;
+        }
+        let ribbon = self.ribbon.focus_target.filter(|_| self.view_focused);
+        ctx.memory_mut(|memory| match ribbon {
+            Some(tab) => memory.request_focus(tab),
+            // The document takes the keyboard when nothing has it.
+            None => {
+                if let Some(focused) = memory.focused() {
+                    memory.surrender_focus(focused);
+                }
+            }
+        });
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
@@ -938,6 +985,12 @@ impl Editor {
                 self,
                 Cmd::with("libregui:pagenumber", &[("Top", "boolean", top.into())]),
             ),
+            Run::Format { paste: false } => {
+                self.command_with("libregui:copyformat", "{}".into());
+            }
+            Run::Format { paste: true } => {
+                self.command_with("libregui:pasteformat", "{}".into());
+            }
             Run::Gui(gui) => self.run_gui(gui),
         }
     }
@@ -960,6 +1013,18 @@ impl Editor {
                 }
             }
             Gui::ToggleRibbon => self.ribbon.hidden ^= true,
+            Gui::DarkMode => {
+                self.settings.dark ^= true;
+                self.format.dark = self.settings.dark;
+                self.settings.save();
+                theme::apply(&self.ctx, self.settings.dark);
+            }
+            Gui::Ruler => {
+                self.ruler_due = Some(self.ctx.input(|i| i.time));
+                self.settings.ruler ^= true;
+                self.format.ruler = self.settings.ruler;
+                self.settings.save();
+            }
             Gui::Search => self.palette.focus = true,
             // The rest needs a document.
             _ if !open => {}
@@ -988,7 +1053,7 @@ impl Editor {
                     self.review.start_comment(cursor);
                 }
             }
-            Gui::Author => self.dialog = Some(Dialog::Author(self.author.clone())),
+            Gui::Author => self.dialog = Some(Dialog::Author(self.settings.author.clone())),
             Gui::Language => {
                 let status = self.format.value("LanguageStatus");
                 let current = status.split(';').next().unwrap_or_default();
@@ -1031,14 +1096,14 @@ impl Editor {
     }
 
     fn set_author(&mut self, name: String) {
-        if let Some(directory) = self.author_file.parent() {
-            let _ = std::fs::create_dir_all(directory);
-        }
-        if let Err(e) = std::fs::write(&self.author_file, &name) {
-            eprintln!("{}: {e}", self.author_file.display());
-        }
         self.send(&Request::Author { name: name.clone() });
-        self.author = name;
+        self.settings.author = name;
+        self.settings.save();
+    }
+
+    /// The access keys on screen.
+    pub fn key_tips(&self) -> Vec<String> {
+        self.tips.letters()
     }
 
     pub fn comments(&self) -> &[Comment] {
@@ -1228,6 +1293,72 @@ impl Editor {
             || !self.orphans.is_empty()
     }
 
+    fn access_keys(&mut self, ctx: &egui::Context) {
+        let was = self.tips.level();
+        let chosen = self.tips.input(ctx);
+        // The File menu goes with its letters.
+        if was == Level::File && self.tips.level() != Level::File {
+            egui::Popup::close_all(ctx);
+        }
+        match chosen {
+            Some(Act::Tab(tab)) => {
+                self.ribbon.tab = tab;
+                self.ribbon.hidden = false;
+            }
+            Some(Act::File(menu) | Act::Open(menu)) => egui::Popup::open_id(ctx, menu),
+            Some(Act::Run(command)) => self.run_command(command),
+            None => {}
+        }
+    }
+
+    /// Reads the formatting for the ruler once the cursor has settled.
+    fn refresh_ruler(&mut self) {
+        let Some(due) = self.ruler_due else { return };
+        if !self.settings.ruler || !matches!(self.state, State::Open(_)) {
+            return;
+        }
+        let time = self.ctx.input(|i| i.time);
+        if time < due {
+            let wait = Duration::from_secs_f64(due - time);
+            self.ctx.request_repaint_after(wait);
+            return;
+        }
+        self.ruler_due = None;
+        let doc = self.doc;
+        self.send(&Request::Query { doc });
+    }
+
+    /// The bar with the most used formatting, above what the mouse selected.
+    fn mini_toolbar(&mut self, ctx: &egui::Context, out: &mut Vec<Cmd>) {
+        let Some(at) = self.view.selected_at else {
+            return;
+        };
+        let typing = ctx.input(|i| {
+            i.events.iter().any(|e| {
+                matches!(
+                    e,
+                    egui::Event::Text(_) | egui::Event::Key { pressed: true, .. }
+                )
+            })
+        });
+        if typing {
+            self.view.selected_at = None;
+        }
+        if typing || self.view.selection.is_empty() || self.is_busy() {
+            return;
+        }
+        egui::Area::new(egui::Id::unique("mini-toolbar"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(at - egui::vec2(20.0, 90.0))
+            .constrain(true)
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    self.ribbon
+                        .mini(ui, &self.texts, &self.format, &mut self.tips, out);
+                });
+            });
+    }
+
     /// Draws the whole editor into `ui`.
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
@@ -1238,6 +1369,8 @@ impl Editor {
             self.confirm = Some(Action::CloseWindow);
         }
         if !self.is_busy() {
+            self.access_keys(&ctx);
+            self.switch_pane(&ctx);
             let dropped =
                 ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
             if let Some(path) = dropped {
@@ -1269,10 +1402,17 @@ impl Editor {
         });
         egui::Panel::top("ribbon").show(ui, |ui| {
             let recent = &self.recent.files;
-            self.ribbon
-                .tabs(ui, &self.texts, &self.format, recent, &mut out);
+            self.ribbon.tabs(
+                ui,
+                &self.texts,
+                &self.format,
+                recent,
+                &mut self.tips,
+                &mut out,
+            );
             ui.add_enabled_ui(open, |ui| {
-                self.ribbon.show(ui, &self.texts, &self.format, &mut out);
+                self.ribbon
+                    .show(ui, &self.texts, &self.format, &mut self.tips, &mut out);
             });
         });
         if let Some(notice) = self.notice.clone() {
@@ -1300,6 +1440,12 @@ impl Editor {
             if !keep {
                 self.navigation = None;
             }
+        }
+        if open && self.settings.ruler {
+            egui::Panel::top("ruler").show(ui, |ui| {
+                let (left, scale) = (self.view.left_edge, self.view.scale());
+                self.ruler.show(ui, &self.texts, left, scale, &mut out);
+            });
         }
         let mut edits = Vec::new();
         let mut beside_out = Vec::new();
@@ -1348,8 +1494,29 @@ impl Editor {
                     }
                     // A paste asked for by a button counts without the focus.
                     if focused || self.pasting.is_some() {
-                        for event in ui.input(|i| i.events.clone()) {
-                            if let egui::Event::Paste(text) = &event
+                        let (events, held) = ui.input(|i| (i.events.clone(), i.modifiers));
+                        let format_keys = held.command && held.shift;
+                        for event in events {
+                            if let egui::Event::Key {
+                                key,
+                                pressed: false,
+                                modifiers,
+                                ..
+                            } = event
+                                && modifiers.command
+                                && modifiers.shift
+                                && focused
+                            {
+                                match key {
+                                    egui::Key::C => out.push(Cmd::id("copy-format")),
+                                    egui::Key::V => out.push(Cmd::id("paste-format")),
+                                    _ => {}
+                                }
+                            } else if format_keys
+                                && matches!(event, egui::Event::Copy | egui::Event::Paste(_))
+                            {
+                                // Ctrl+Shift+C and V are not copy and paste.
+                            } else if let egui::Event::Paste(text) = &event
                                 && self.pasting.take() == Some(true)
                             {
                                 edits.push(Edit::Paste(text.clone()));
@@ -1361,12 +1528,15 @@ impl Editor {
                 }
             });
         self.view_focused = focused;
+        self.mini_toolbar(&ctx, &mut beside_out);
+        self.refresh_ruler();
         for cmd in out.into_iter().chain(beside_out) {
             self.perform_cmd(cmd);
         }
         for edit in edits {
             self.edit(edit);
         }
+        self.tips.paint(&ctx);
         self.back_up();
         self.dialogs(&ctx);
 
@@ -1381,17 +1551,6 @@ impl Editor {
             self.title = title;
         }
     }
-}
-
-/// The stored name, or the one of the account.
-fn author(file: &Path) -> String {
-    let stored = std::fs::read_to_string(file).ok();
-    stored
-        .map(|name| name.trim().to_owned())
-        .filter(|name| !name.is_empty())
-        .or_else(|| std::env::var("USERNAME").ok())
-        .or_else(|| std::env::var("USER").ok())
-        .unwrap_or_default()
 }
 
 /// Shows a file in the program the system has for it.

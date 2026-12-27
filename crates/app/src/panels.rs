@@ -252,7 +252,7 @@ impl Palette {
                         }
                         let button =
                             egui::Button::selectable(i == self.selected, texts.get(command.id))
-                                .right_text(RichText::new(place).weak().small())
+                                .right_text(RichText::new(place).small())
                                 .min_size(vec2(360.0, 0.0));
                         if ui.add(button).clicked() {
                             run = Some(command);

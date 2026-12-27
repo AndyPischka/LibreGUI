@@ -11,10 +11,12 @@ use eframe::egui::{
 use crate::commands::{self, Cmd, Command, SIZES};
 use crate::i18n::Texts;
 use crate::icons::{self, Icon};
+use crate::keytips::{Act, Level, Tips};
 use crate::state::Formatting;
 
 const GROUP_HEIGHT: f32 = 56.0;
-const ACCENT: Color32 = Color32::from_rgb(0, 95, 184);
+pub const ACCENT: Color32 = Color32::from_rgb(0, 95, 184);
+pub const ACCENT_ON_DARK: Color32 = Color32::from_rgb(105, 180, 255);
 /// Name, colour as LibreOffice counts it.
 pub const COLORS: [i32; 16] = [
     0x000000, 0x595959, 0xa6a6a6, 0xffffff, 0xc00000, 0xff0000, 0xffc000, 0xffff00, 0x92d050,
@@ -200,6 +202,8 @@ pub struct Ribbon {
     pub tab: Tab,
     /// Only the tabs are shown.
     pub hidden: bool,
+    /// The current tab, where F6 puts the keyboard.
+    pub focus_target: Option<egui::Id>,
     /// Measured widths; a shape that was never shown counts as zero wide.
     widths: HashMap<(Group, Shape), f32>,
 }
@@ -207,6 +211,9 @@ pub struct Ribbon {
 /// What the drawing functions need.
 struct Draw<'a> {
     tab: Tab,
+    tips: &'a mut Tips,
+    /// Which letters the drawn commands belong to.
+    level: Level,
     texts: &'a Texts,
     format: &'a Formatting,
     out: &'a mut Vec<Cmd>,
@@ -220,10 +227,13 @@ impl Ribbon {
         texts: &Texts,
         format: &Formatting,
         recent: &[PathBuf],
+        tips: &mut Tips,
         out: &mut Vec<Cmd>,
     ) {
         let mut draw = Draw {
             tab: self.tab,
+            tips,
+            level: Level::File,
             texts,
             format,
             out,
@@ -275,13 +285,29 @@ impl Ribbon {
                 }
             });
             focus_ring(ui, &file.response);
+            let menu = egui::Popup::default_response_id(&file.response);
+            draw.tips.offer(
+                Level::Tabs,
+                texts.attribute("tab-file", "tip"),
+                file.response.rect,
+                Act::File(menu),
+            );
             for tab in tabs {
                 let mut name = RichText::new(texts.get(tab.key()));
                 if matches!(tab, Tab::Table | Tab::Picture) {
-                    name = name.color(ACCENT);
+                    name = name.color(accent(ui));
                 }
                 let response = ui.selectable_label(self.tab == tab && !self.hidden, name);
                 focus_ring(ui, &response);
+                if self.tab == tab {
+                    self.focus_target = Some(response.id);
+                }
+                draw.tips.offer(
+                    Level::Tabs,
+                    texts.attribute(tab.key(), "tip"),
+                    response.rect,
+                    Act::Tab(tab),
+                );
                 if response.double_clicked() {
                     self.hidden = !self.hidden;
                 } else if response.clicked() {
@@ -292,7 +318,14 @@ impl Ribbon {
     }
 
     /// The groups of the current tab.
-    pub fn show(&mut self, ui: &mut Ui, texts: &Texts, format: &Formatting, out: &mut Vec<Cmd>) {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        texts: &Texts,
+        format: &Formatting,
+        tips: &mut Tips,
+        out: &mut Vec<Cmd>,
+    ) {
         if self.hidden {
             return;
         }
@@ -300,6 +333,8 @@ impl Ribbon {
         let steps = self.fit(ui.available_width(), ui.spacing().item_spacing.x);
         let mut draw = Draw {
             tab: self.tab,
+            tips,
+            level: Level::Commands,
             texts,
             format,
             out,
@@ -335,6 +370,52 @@ impl Ribbon {
     }
 }
 
+impl Ribbon {
+    /// The few things shown right at a selection made with the mouse.
+    pub fn mini(
+        &mut self,
+        ui: &mut Ui,
+        texts: &Texts,
+        format: &Formatting,
+        tips: &mut Tips,
+        out: &mut Vec<Cmd>,
+    ) {
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+        let mut draw = Draw {
+            tab: self.tab,
+            tips,
+            level: Level::Off,
+            texts,
+            format,
+            out,
+        };
+        ui.horizontal(|ui| {
+            draw.font_name(ui);
+            draw.font_size(ui);
+            draw.icon(ui, "grow");
+            draw.icon(ui, "shrink");
+        });
+        ui.horizontal(|ui| {
+            for id in ["bold", "italic", "underline"] {
+                draw.icon(ui, id);
+            }
+            draw.colors(ui, true);
+            draw.colors(ui, false);
+            drop_button(ui, &texts.get("group-styles"), |ui| {
+                for id in [
+                    "style-normal",
+                    "style-heading1",
+                    "style-heading2",
+                    "style-heading3",
+                    "style-title",
+                ] {
+                    draw.entry(ui, id);
+                }
+            });
+        });
+    }
+}
+
 impl Draw<'_> {
     fn group(&mut self, ui: &mut Ui, group: Group, shape: Shape) -> Response {
         let name = self.texts.get(group.key());
@@ -342,7 +423,8 @@ impl Draw<'_> {
             ui.vertical(|ui| match shape {
                 Shape::Collapsed => {
                     ui.add_space((GROUP_HEIGHT - 18.0) / 2.0);
-                    drop_button(ui, &name, |ui| self.contents(ui, group, 4));
+                    let button = drop_button(ui, &name, |ui| self.contents(ui, group, 4));
+                    self.offer_menu(&button, group.key());
                 }
                 Shape::Open(tiles) => {
                     let contents = ui.vertical(|ui| {
@@ -450,6 +532,7 @@ impl Draw<'_> {
                     let arrow = button.rect.right_center() - vec2(7.0, 0.0);
                     icons::triangle(ui.painter(), arrow, 3.0, false, color);
                     name_widget(ui, &button, &self.texts.get("line-spacing"));
+                    self.offer_menu(&button, "line-spacing");
                 });
             }
             Group::Styles => self.gallery(ui, tiles),
@@ -467,16 +550,17 @@ impl Draw<'_> {
                     self.big(ui, "header");
                     self.big(ui, "footer");
                     let name = self.texts.get("page-number");
-                    drop_button(ui, &name, |ui| {
+                    let button = drop_button(ui, &name, |ui| {
                         self.entry(ui, "page-number-top");
                         self.entry(ui, "page-number-bottom");
                     });
+                    self.offer_menu(&button, "page-number");
                 });
             }
             Group::PageSetup => {
                 ui.horizontal(|ui| {
                     let name = self.texts.get("margins");
-                    drop_button(ui, &name, |ui| {
+                    let button = drop_button(ui, &name, |ui| {
                         for id in [
                             "margins-normal",
                             "margins-narrow",
@@ -487,17 +571,20 @@ impl Draw<'_> {
                             self.entry(ui, id);
                         }
                     });
+                    self.offer_menu(&button, "margins");
                     let name = self.texts.get("orientation");
-                    drop_button(ui, &name, |ui| {
+                    let button = drop_button(ui, &name, |ui| {
                         self.entry(ui, "portrait");
                         self.entry(ui, "landscape");
                     });
+                    self.offer_menu(&button, "orientation");
                     let name = self.texts.get("paper");
-                    drop_button(ui, &name, |ui| {
+                    let button = drop_button(ui, &name, |ui| {
                         for id in ["paper-a4", "paper-a5", "paper-letter", "paper-legal"] {
                             self.entry(ui, id);
                         }
                     });
+                    self.offer_menu(&button, "paper");
                     self.small(ui, "page-break");
                 });
             }
@@ -509,9 +596,17 @@ impl Draw<'_> {
                 });
             }
             Group::Show => {
-                self.small(ui, "navigation");
-                self.small(ui, "formatting-marks");
-                self.small(ui, "toggle-ribbon");
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        self.small(ui, "ruler");
+                        self.small(ui, "navigation");
+                        self.small(ui, "formatting-marks");
+                    });
+                    ui.vertical(|ui| {
+                        self.small(ui, "dark-mode");
+                        self.small(ui, "toggle-ribbon");
+                    });
+                });
             }
             Group::Contents => {
                 ui.horizontal_top(|ui| {
@@ -588,6 +683,8 @@ impl Draw<'_> {
     fn is_on(&self, command: &Command) -> bool {
         match command.id {
             "portrait" => !self.format.is_landscape(),
+            "ruler" => self.format.ruler,
+            "dark-mode" => self.format.dark,
             "landscape" => self.format.is_landscape(),
             id if id.starts_with("style-") => self.format.style() == Some(id),
             // Headings are numbered by the outline, which Word does not show.
@@ -632,7 +729,20 @@ impl Draw<'_> {
             self.out.push(Cmd::Run(command));
         }
         focus_ring(ui, &response);
+        if response.enabled() {
+            let tip = self.texts.attribute(id, "tip");
+            self.tips
+                .offer(self.level, tip, response.rect, Act::Run(command));
+        }
         response
+    }
+
+    /// Letters that open the menu of a button.
+    fn offer_menu(&mut self, button: &Response, name: &str) {
+        let menu = egui::Popup::default_response_id(button);
+        let tip = self.texts.attribute(name, "tip");
+        self.tips
+            .offer(self.level, tip, button.rect, Act::Open(menu));
     }
 
     fn big(&mut self, ui: &mut Ui, id: &str) {
@@ -694,6 +804,7 @@ impl Draw<'_> {
             );
         });
         name_widget(ui, &button, &self.texts.get("font-name"));
+        self.offer_menu(&button, "font-name");
     }
 
     fn font_size(&mut self, ui: &mut Ui) {
@@ -715,6 +826,7 @@ impl Draw<'_> {
                 });
         });
         name_widget(ui, &button, &self.texts.get("font-size"));
+        self.offer_menu(&button, "font-size");
     }
 
     fn colors(&mut self, ui: &mut Ui, highlight: bool) {
@@ -782,6 +894,7 @@ impl Draw<'_> {
         let arrow = rect.right_center() - vec2(8.0, 0.0);
         icons::triangle(ui.painter(), arrow, 3.5, false, ui.visuals().text_color());
         name_widget(ui, &button, &self.texts.get(key));
+        self.offer_menu(&button, key);
     }
 
     fn gallery(&mut self, ui: &mut Ui, tiles: usize) {
@@ -824,6 +937,7 @@ impl Draw<'_> {
                 drop_button(ui, &name, |ui| self.table_grid(ui))
             })
             .inner;
+        self.offer_menu(&button, "table-size");
         button.on_hover_text(name);
     }
 
@@ -868,6 +982,15 @@ impl Draw<'_> {
             self.out.push(Cmd::with(".uno:InsertTable", &values));
             ui.close();
         }
+    }
+}
+
+/// The accent colour as text, readable on the panel.
+pub fn accent(ui: &Ui) -> Color32 {
+    if ui.visuals().dark_mode {
+        ACCENT_ON_DARK
+    } else {
+        ACCENT
     }
 }
 

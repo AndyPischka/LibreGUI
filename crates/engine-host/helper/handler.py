@@ -22,6 +22,10 @@ CHARACTER = ("CharFontName", "CharHeight", "CharWeight", "CharPosture",
              "CharEscapement")
 
 
+# The formatting remembered by "copy format".
+copied = {}
+
+
 def enum(name, value):
     return uno.Enum(name, value)
 
@@ -58,6 +62,12 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
             if url.Path == "query":
                 self.query(document, cursor, values["File"])
                 return
+            if url.Path == "copyformat":
+                copied.clear()
+                source = self.sample(cursor)
+                for name in PARAGRAPH + CHARACTER + ("ParaLineSpacing",):
+                    copied[name] = source.getPropertyValue(name)
+                return
             undo = document.getUndoManager()
             undo.enterUndoContext("LibreGui")
             try:
@@ -91,6 +101,12 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
             cursor.gotoRange(text.getStart(), False)
         elif what == "pagenumber":
             self.page_number(document, cursor, values.get("Top", False))
+        elif what == "pasteformat":
+            # As Word: the paragraph's part only onto whole paragraphs.
+            whole = self.whole_paragraphs(cursor)
+            for name, value in copied.items():
+                if whole or name in CHARACTER:
+                    cursor.setPropertyValue(name, value)
         elif what == "contents":
             self.contents(document, cursor, values.get("Title", ""))
 
@@ -107,6 +123,20 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
         # The first pass moves the pages, the second numbers them.
         index.update()
         index.update()
+
+    def sample(self, cursor):
+        """Where to read formatting: the first selected character, as Word."""
+        if not cursor.getString():
+            return cursor
+        first = cursor.getText().createTextCursorByRange(cursor.getStart())
+        first.goRight(1, True)
+        return first
+
+    def whole_paragraphs(self, cursor):
+        text = cursor.getText()
+        first = text.createTextCursorByRange(cursor.getStart())
+        last = text.createTextCursorByRange(cursor.getEnd())
+        return first.isStartOfParagraph() and last.isEndOfParagraph()
 
     def page_style(self, document, cursor):
         families = document.getStyleFamilies()
@@ -132,11 +162,12 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
     def query(self, document, cursor, file):
         """Writes the formatting at the cursor to `file` as JSON."""
         result = {}
+        source = self.sample(cursor)
         for name in PARAGRAPH + CHARACTER:
-            value = cursor.getPropertyValue(name)
+            value = source.getPropertyValue(name)
             # Enums such as the posture become their names.
             result[name] = getattr(value, "value", value)
-        spacing = cursor.ParaLineSpacing
+        spacing = source.ParaLineSpacing
         result["LineSpacing"] = spacing.Height if spacing.Mode == 0 else 100
         result["ParaStyleName"] = cursor.ParaStyleName
         page = self.page_style(document, cursor)

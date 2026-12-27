@@ -33,6 +33,10 @@ pub enum Run {
     PageNumber {
         top: bool,
     },
+    /// Remembers the formatting at the cursor, or applies it.
+    Format {
+        paste: bool,
+    },
     Gui(Gui),
 }
 
@@ -65,6 +69,8 @@ pub enum Gui {
     Navigation,
     ToggleRibbon,
     Search,
+    DarkMode,
+    Ruler,
     Comment,
     Author,
     Language,
@@ -176,6 +182,8 @@ pub static COMMANDS: &[Command] = commands! {
         "subscript", I::Sub, Uno(".uno:SubScript");
         "superscript", I::Super, Uno(".uno:SuperScript");
         "font-dialog", I::Launcher, Own(G::FontDialog);
+        "copy-format", I::None, Run::Format { paste: false };
+        "paste-format", I::None, Run::Format { paste: true };
     }
     "tab-home" "group-paragraph" {
         "bullets", I::Bullets, Uno(".uno:DefaultBullet");
@@ -245,6 +253,8 @@ pub static COMMANDS: &[Command] = commands! {
     "tab-view" "group-show" {
         "navigation", I::None, Own(G::Navigation);
         "toggle-ribbon", I::None, Own(G::ToggleRibbon);
+        "ruler", I::None, Own(G::Ruler);
+        "dark-mode", I::None, Own(G::DarkMode);
         "command-search", I::None, Own(G::Search);
     }
     "tab-references" "group-contents" {
@@ -311,7 +321,17 @@ impl Command {
 }
 
 /// Keys the document itself handles; here they are only shown.
-const TYPED: [&str; 6] = ["paste", "cut", "copy", "undo", "redo", "select-all"];
+const TYPED: [&str; 8] = [
+    "paste",
+    "cut",
+    "copy",
+    "undo",
+    "redo",
+    "select-all",
+    // The system takes these for copy and paste; see the release of the keys.
+    "copy-format",
+    "paste-format",
+];
 
 /// A key combination of the current language.
 #[derive(Debug, Clone, Copy)]

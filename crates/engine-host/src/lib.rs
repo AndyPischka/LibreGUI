@@ -352,8 +352,10 @@ fn start<'office>(
     sender: &Sender<Input>,
 ) -> Result<(lok::Document<'office>, i32, i32), lok::Error> {
     let document = office.load(path)?;
-    document.initialize_for_rendering(options)?;
+    // Subscribe first: initialising makes LibreOffice report the states of the
+    // commands, from its own thread, and what nobody hears is not repeated.
     let events = document.subscribe()?;
+    document.initialize_for_rendering(options)?;
     let sender = sender.clone();
     thread::spawn(move || {
         for event in events {

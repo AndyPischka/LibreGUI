@@ -206,7 +206,8 @@ Regeln:
   englischer Liste und wird am englischen Word abgeglichen, sobald eines vorliegt.
 - **AltGr ist nicht Strg+Alt.** AltGr+Q, E und M müssen auf deutschen Tastaturen
   @, € und µ schreiben und dürfen keinen Befehl auslösen.
-- Alt oder F10 blendet Zugriffstasten über dem Menüband ein (P2).
+- Alt oder F10 blendet Zugriffstasten über dem Menüband ein (P2). Unter macOS nur
+  F10, weil die Wahltaste dort Zeichen wie @ schreibt.
 - macOS verwendet Cmd statt Strg.
 
 ## 6. Verhalten im Dokument

@@ -143,7 +143,9 @@ pub fn changes_content(edit: &Edit) -> bool {
                 | ".uno:PreviousTrackedChange"
         ),
         // Searching changes nothing; replacing is counted where it is asked for.
-        Edit::CommandWith { name, .. } => name != ".uno:ExecuteSearch",
+        Edit::CommandWith { name, .. } => {
+            name != ".uno:ExecuteSearch" && name != "libregui:copyformat"
+        }
         Edit::Handle { release, .. } => *release,
         Edit::Compose(_) | Edit::Mouse { .. } | Edit::ContextMenu { .. } | Edit::Copy => false,
     }

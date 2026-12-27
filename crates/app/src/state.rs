@@ -6,6 +6,9 @@ use protocol::Area;
 
 #[derive(Default)]
 pub struct Formatting {
+    /// Chosen by the user rather than reported, shown as pressed buttons.
+    pub dark: bool,
+    pub ruler: bool,
     /// By command name without ".uno:".
     pub states: HashMap<String, String>,
     /// Such as "Text", "Table" or "Graphic".

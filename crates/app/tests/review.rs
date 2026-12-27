@@ -52,7 +52,8 @@ fn appears(harness: &mut Gui<'_>, label: &str) {
 /// The review document, opened in German; comments are made by "Max Prüfer".
 fn reviewed<'a>(name: &str) -> (PathBuf, Gui<'a>) {
     let files = temporary(name);
-    fs::write(files.join("author.txt"), "Max Prüfer").unwrap();
+    let settings = r#"{"author": "Max Prüfer"}"#;
+    fs::write(files.join("settings.json"), settings).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/review.fodt");
     let document = files.join("review.fodt");
     fs::copy(source, &document).unwrap();

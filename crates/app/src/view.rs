@@ -68,6 +68,12 @@ pub struct View {
     pub graphic: Option<Area>,
     /// The handle of the frame being dragged.
     handle: Option<usize>,
+    /// Where the mouse just selected text, for the mini toolbar.
+    pub selected_at: Option<Pos2>,
+    /// The pointer moved while its button was down.
+    moved: bool,
+    /// The left edge of the pages on screen, for the ruler.
+    pub left_edge: f32,
 }
 
 impl Default for View {
@@ -93,6 +99,9 @@ impl Default for View {
             click: (f64::NEG_INFINITY, Pos2::ZERO, 0),
             graphic: None,
             handle: None,
+            selected_at: None,
+            moved: false,
+            left_edge: 0.0,
         }
     }
 }
@@ -123,6 +132,11 @@ impl View {
         let new = (current + anchor - margin) * (zoom / self.zoom) + margin - anchor;
         self.scroll_to = Some(new.max(Vec2::ZERO));
         self.zoom = zoom;
+    }
+
+    /// Screen points per twip.
+    pub fn scale(&self) -> f32 {
+        self.zoom / TWIPS_PER_POINT
     }
 
     pub fn center(&self) -> Vec2 {
@@ -236,6 +250,8 @@ impl View {
             // Centre the pages while they are narrower than the view.
             let spare = ((response.rect.width() - content.x) / 2.0).max(0.0);
             let origin = response.rect.min + vec2(spare + MARGIN, MARGIN);
+            let first = self.pages.first().map_or(0, |page| page.x);
+            self.left_edge = origin.x + first as f32 * points_per_twip;
             let dark = ui.visuals().dark_mode;
             painter.rect_filled(view, 0.0, Color32::from_gray(if dark { 45 } else { 225 }));
             self.paint_tiles(ui, &painter, origin, view, doc, size, engine);
@@ -339,13 +355,19 @@ impl View {
             self.click = (time, position, count);
             self.dragging = true;
             self.pointer = at;
+            self.selected_at = None;
+            self.moved = false;
             edits.push(event(MouseKind::Down, count));
         } else if self.dragging && down && self.pointer != at {
             self.pointer = at;
+            self.moved = true;
             edits.push(event(MouseKind::Move, 1));
         }
         if self.dragging && !down {
             self.dragging = false;
+            if self.moved || self.click.2 >= 2 {
+                self.selected_at = Some(position);
+            }
             edits.push(event(MouseKind::Up, self.click.2));
         }
         if response.hovered() {

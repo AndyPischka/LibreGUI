@@ -6,8 +6,10 @@ eigene Oberfläche und wird über LibreOfficeKit (LOK) angesteuert, siehe
 
 Stand: schreiben, formatieren, Tabellen, Bilder, Seite einrichten, Kommentare,
 Änderungsverfolgung, Rechtschreibung, Inhaltsverzeichnis und Fußnoten; speichern
-als `.odt`, `.docx` oder PDF, drucken, Sicherungen und Wiederherstellung (M1 bis
-M4 im [Plan](docs/plan/writer-gui.md)).
+als `.odt`, `.docx` oder PDF, drucken, Sicherungen und Wiederherstellung, dazu
+Zugriffstasten, Minisymbolleiste, Format übertragen, Lineal und dunkler Stil (M1
+bis M5 im [Plan](docs/plan/writer-gui.md)). Der
+[Nutzertest](docs/test/nutzertest.md) mit Word-Nutzern steht noch aus.
 
 Ziel sind Windows, Linux und macOS. **Gebaut und getestet ist bisher nur
 Windows.**
@@ -45,9 +47,23 @@ Die Tasten folgen dem Word der jeweiligen Sprache:
 | Kommentar | Strg+Alt+K | Ctrl+Alt+M |
 | Fußnote, Endnote | Strg+Alt+F, Strg+Alt+D | Ctrl+Alt+F, Ctrl+Alt+D |
 | Änderungen nachverfolgen | Strg+Umschalt+E | Ctrl+Shift+E |
+| Format kopieren, anwenden | Strg+Umschalt+C, V | Ctrl+Shift+C, V |
+| Zugriffstasten zeigen | Alt oder F10 | Alt or F10 |
+| zwischen Dokument und Menüband wechseln | F6, Umschalt+F6 | F6, Shift+F6 |
 | suchen, ersetzen | Strg+F, Strg+H | Ctrl+F, Ctrl+H |
 | Befehlssuche, Menüband ein/aus | Alt+Q, Strg+F1 | Alt+Q, Ctrl+F1 |
 | Zoom | Strg + Mausrad, Strg +/−, Strg+0 | Ctrl + wheel, Ctrl +/−, Ctrl+0 |
+
+Die Zugriffstasten blenden wie in Word Buchstaben über dem Menüband ein (Alt+R
+öffnet Start, Alt+D das Menü Datei). Die Buchstaben der Registerkarten sind am
+deutschen Word abgelesen, die der Befehle stammen aus dem englischen Word und
+gelten in beiden Sprachen. Unter macOS gibt es nur F10, weil die Wahltaste dort
+Zeichen wie @ schreibt.
+
+Wer Text mit der Maus markiert, bekommt darüber eine kleine Symbolleiste. Das
+Lineal (Ansicht → Lineal) verschiebt Seitenränder und Einzüge mit der Maus. Format
+übertragen nimmt die Absatzformatierung nur mit, wenn ganze Absätze markiert
+sind.
 
 Kommentare stehen als Sprechblasen neben der Seite; dort wird geantwortet,
 erledigt und gelöscht (Enter sendet, Umschalt+Enter beginnt eine neue Zeile).
@@ -66,8 +82,10 @@ Bekannte Grenzen:
   Rechtsklick hilft.
 - Das Inhaltsverzeichnis erfasst die Überschriften 1 bis 3.
 - Drucken erstellt ein PDF und öffnet es mit dem Programm des Systems.
-- Lineal, Format übertragen, Minisymbolleiste, Zugriffstasten und der dunkle
-  Stil fehlen noch (M5).
+- Für Screenreader sind Menüband und Dialoge benannt, der Dokumentinhalt ist nicht
+  vorlesbar. Mit einem echten Screenreader ist beides noch nicht geprüft.
+- `.docx` als Standardformat, die Wahl der Oberflächensprache in den Optionen,
+  „Gehe zu“ (Strg+G) und der Hinweis auf fehlende Schriften gibt es noch nicht.
 
 Ein geöffnetes Dokument ist gesperrt: Andere Programme können es lesen, aber
 nicht ändern, umbenennen oder löschen. Ist es schon anderswo geöffnet, öffnet

@@ -11,6 +11,10 @@ use serde_json::Value;
 
 use crate::commands::Cmd;
 use crate::i18n::Texts;
+use crate::theme;
+
+/// Of an open and of a resolved comment.
+pub const BALLOON_FILLS: [Color32; 2] = [Color32::from_rgb(255, 248, 220), Color32::from_gray(238)];
 
 /// Width of the balloons and the space before them, in points.
 pub const WIDTH: f32 = 250.0;
@@ -231,20 +235,18 @@ impl Review {
     fn balloon(&mut self, ui: &mut Ui, texts: &Texts, index: Option<usize>, out: &mut Vec<Cmd>) {
         let first = index.map(|i| self.comments[i].clone());
         let resolved = first.as_ref().is_some_and(Comment::is_resolved);
-        let fill = if resolved {
-            Color32::from_gray(238)
-        } else {
-            Color32::from_rgb(255, 248, 220)
-        };
+        let fill = BALLOON_FILLS[usize::from(resolved)];
         egui::Frame::new()
             .fill(fill)
             .stroke(Stroke::new(1.0, Color32::from_rgb(200, 150, 0)))
             .corner_radius(6.0)
             .inner_margin(8.0)
             .show(ui, |ui| {
+                // The balloon stays light in the dark style, like the page.
+                *ui.visuals_mut() = theme::visuals(false);
+                ui.visuals_mut().override_text_color = Some(Color32::from_gray(30));
                 ui.set_width(ui.available_width());
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-                ui.visuals_mut().override_text_color = Some(Color32::from_gray(30));
                 let Some(first) = first else {
                     ui.strong(texts.get("comment"));
                     self.field(ui, texts, out);

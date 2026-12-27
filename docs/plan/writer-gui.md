@@ -220,6 +220,25 @@ gespeichert. Word zeigt die Antwort im Thread, beide als erledigt und die neue
 
 **Fertig, wenn** die Zielwerte der Spezifikation erreicht sind.
 
+### Stand M5 (2026-12-27, Windows)
+
+**Nicht abgeschlossen:** Der Nutzertest (Punkte 1 und 2) braucht Testpersonen und
+steht aus, damit auch der Nachweis der Zielwerte. Anleitung und Material liegen
+unter [docs/test](../test/nutzertest.md).
+
+Punkt 3 ist vollständig umgesetzt und gegen echtes LibreOffice getestet
+(`crates/app/tests/comfort.rs`). Die Funktionen sind alle gebaut, weil es noch
+keine Häufigkeiten aus einem Test gibt.
+
+Punkt 4, geprüft per Test: Menüband über die Tastatur erreichbar, jedes
+Bedienelement mit Namen für AccessKit, Kontrast der Textfarben nach WCAG AA (egui
+lag bei blassem Text und Warnfarben darunter), Bedienung bei 200 %. Nicht geprüft:
+mit einem echten Screenreader. Der Dokumentinhalt ist nicht vorlesbar (P3).
+
+Offen gegenüber der Spezifikation, in keinem Meilenstein eingeplant: `.docx` als
+wählbares Standardformat, Wahl der Oberflächensprache, „Gehe zu“, Hinweis auf
+Ersatzschriften, Treffer der Befehlssuche für Befehle, die es nicht gibt.
+
 ## M6: Drei Plattformen und Auslieferung
 
 1. Tests unter Linux und macOS grün, Tastenbelegung für macOS.
@@ -248,4 +267,4 @@ gespeichert. Word zeigt die Antwort im Thread, beide als erledigt und die neue
 
 ## Nächster Schritt
 
-M5: Umstieg perfektionieren.
+Nutzertest durchführen (M5), danach M6.

@@ -30,6 +30,8 @@ pub struct Info {
     pub char_escapement: i32,
     pub left_margin: i32,
     pub right_margin: i32,
+    /// Of the page.
+    pub width: i32,
     pub top_margin: i32,
     pub bottom_margin: i32,
     pub selection: String,
@@ -193,47 +195,52 @@ impl Dialog {
             // The menu entry's name, without its "…".
             ui.heading(texts.get(self.title()).trim_end_matches(" …"));
             ui.add_space(4.0);
-            match self {
-                Dialog::Font { now, .. } => font(ui, texts, fonts, now),
-                Dialog::Paragraph { now, .. } => paragraph(ui, texts, now),
-                Dialog::Margins(margins) => {
-                    egui::Grid::new("margins").num_columns(2).show(ui, |ui| {
-                        let names = ["margin-top", "margin-bottom", "margin-left", "margin-right"];
-                        for (margin, name) in margins.iter_mut().zip(names) {
-                            length(ui, texts, name, margin, 0..=10_000);
-                        }
-                    });
-                }
-                Dialog::Language {
-                    chosen,
-                    whole_document,
-                    ..
-                } => {
-                    for (name, key) in LANGUAGES {
-                        ui.radio_value(chosen, name, texts.get(key));
+            // Scrolls in a low window or at a large scale.
+            let room = (ui.ctx().content_rect().height() - 140.0).max(80.0);
+            egui::ScrollArea::vertical()
+                .max_height(room)
+                .show(ui, |ui| match self {
+                    Dialog::Font { now, .. } => font(ui, texts, fonts, now),
+                    Dialog::Paragraph { now, .. } => paragraph(ui, texts, now),
+                    Dialog::Margins(margins) => {
+                        egui::Grid::new("margins").num_columns(2).show(ui, |ui| {
+                            let names =
+                                ["margin-top", "margin-bottom", "margin-left", "margin-right"];
+                            for (margin, name) in margins.iter_mut().zip(names) {
+                                length(ui, texts, name, margin, 0..=10_000);
+                            }
+                        });
                     }
-                    ui.add_space(4.0);
-                    ui.checkbox(whole_document, texts.get("whole-document"));
-                }
-                Dialog::Author(name) => {
-                    let label = ui.label(texts.get("author-name"));
-                    let field =
-                        ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
-                    field.labelled_by(label.id);
-                }
-                Dialog::Link { text, address } => {
-                    egui::Grid::new("link").num_columns(2).show(ui, |ui| {
-                        for (value, name) in [(text, "link-text"), (address, "link-address")] {
-                            let label = ui.label(texts.get(name));
-                            let field = ui.add(
-                                egui::TextEdit::singleline(value).desired_width(f32::INFINITY),
-                            );
-                            field.labelled_by(label.id);
-                            ui.end_row();
+                    Dialog::Language {
+                        chosen,
+                        whole_document,
+                        ..
+                    } => {
+                        for (name, key) in LANGUAGES {
+                            ui.radio_value(chosen, name, texts.get(key));
                         }
-                    });
-                }
-            }
+                        ui.add_space(4.0);
+                        ui.checkbox(whole_document, texts.get("whole-document"));
+                    }
+                    Dialog::Author(name) => {
+                        let label = ui.label(texts.get("author-name"));
+                        let field =
+                            ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
+                        field.labelled_by(label.id);
+                    }
+                    Dialog::Link { text, address } => {
+                        egui::Grid::new("link").num_columns(2).show(ui, |ui| {
+                            for (value, name) in [(text, "link-text"), (address, "link-address")] {
+                                let label = ui.label(texts.get(name));
+                                let field = ui.add(
+                                    egui::TextEdit::singleline(value).desired_width(f32::INFINITY),
+                                );
+                                field.labelled_by(label.id);
+                                ui.end_row();
+                            }
+                        });
+                    }
+                });
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui.button(texts.get("ok")).clicked() {
