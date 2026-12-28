@@ -8,12 +8,53 @@
 mod common;
 
 use std::fs;
+use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use common::*;
 use eframe::egui::{self, Event, ImeEvent, Key, Modifiers};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT as _, Queryable};
+
+/// Kills the engine before a one-shot Save can run, then checks the fully
+/// opened recovery before any explicit new Save could hide an erroneous replay.
+fn interrupt_save(harness: &mut Gui<'_>, target: &Path, expected_notice: &str) {
+    let generation = editor(harness).document_generation();
+    editor(harness).kill_engine();
+    editor(harness).save_to(target.to_owned());
+    run_until(harness, "interrupted save restart", |e| {
+        e.document_generation() > generation
+            && e.notice()
+                .is_some_and(|notice| notice.contains(expected_notice))
+    });
+    ready(harness);
+    let editor = editor(harness);
+    assert!(editor.is_modified());
+    assert_eq!(editor.path(), None);
+    assert!(
+        !target.exists(),
+        "the interrupted one-shot Save created {}",
+        target.display()
+    );
+    assert!(
+        editor
+            .notice()
+            .is_some_and(|notice| notice.contains(expected_notice)),
+        "wrong recovery notice: {:?}",
+        editor.notice()
+    );
+}
+
+fn backup_file_count(directory: &Path) -> usize {
+    fs::read_dir(directory)
+        .unwrap()
+        .filter(|entry| {
+            let path = entry.as_ref().unwrap().path();
+            path.extension()
+                .is_some_and(|extension| extension == "odt" || extension == "odp")
+        })
+        .count()
+}
 
 #[test]
 fn write_format_and_save() {
@@ -166,9 +207,10 @@ fn a_crashed_engine_costs_nothing_that_was_backed_up() {
     run_until(&mut harness, "backup", |e| e.is_backed_up());
     settle(&mut harness);
 
+    let generation = editor(&mut harness).document_generation();
     editor(&mut harness).kill_engine();
     run_until(&mut harness, "restart", |e| {
-        e.notice().is_some() && e.is_complete()
+        e.document_generation() > generation && e.notice().is_some() && e.is_complete()
     });
     assert!(editor(&mut harness).is_modified());
     screenshot(&mut harness, "editor-recovered.png");
@@ -179,6 +221,218 @@ fn a_crashed_engine_costs_nothing_that_was_backed_up() {
     // A crash while loading is answered by loading again.
     editor(&mut harness).open(saved.clone());
     editor(&mut harness).kill_engine();
+    ready(&mut harness);
+    assert!(!editor(&mut harness).is_modified());
+}
+
+#[test]
+fn an_interrupted_save_is_reported_and_remains_modified() {
+    if !installed() {
+        return;
+    }
+    let files = temporary("interrupted-save");
+    let mut harness = gui(files.join("backups"), "de");
+    editor(&mut harness).set_backup_delay(PAUSE, 1e6);
+    editor(&mut harness).new_document();
+    ready(&mut harness);
+    text(&mut harness, "Nicht verlieren");
+    run_until(&mut harness, "backup", |e| e.is_backed_up());
+    settle(&mut harness);
+
+    let target = files.join("abgebrochen.odt");
+    interrupt_save(&mut harness, &target, "aus der Sicherung wiederhergestellt");
+    // Recovery did not replay the old request; an explicit new save works.
+    save(&mut harness, &target);
+    assert!(content(&target).contains("Nicht verlieren"));
+}
+
+#[test]
+fn an_interrupted_save_without_backup_reports_lost_changes() {
+    if !installed() {
+        return;
+    }
+    let files = temporary("interrupted-save-no-backup");
+    let mut harness = gui(files.join("backups"), "de");
+    editor(&mut harness).set_backup_delay(1e9, 1e9);
+    editor(&mut harness).new_document();
+    ready(&mut harness);
+    text(&mut harness, "Nur flüchtig");
+    assert!(!editor(&mut harness).is_backed_up());
+
+    let target = files.join("verloren.odt");
+    interrupt_save(&mut harness, &target, "Änderungen sind verloren");
+    save(&mut harness, &target);
+    assert!(!content(&target).contains("Nur flüchtig"));
+}
+
+#[test]
+fn an_interrupted_save_after_backup_reports_partial_recovery() {
+    if !installed() {
+        return;
+    }
+    let files = temporary("interrupted-save-partial");
+    let mut harness = gui(files.join("backups"), "de");
+    editor(&mut harness).set_backup_delay(PAUSE, 1e6);
+    editor(&mut harness).new_document();
+    ready(&mut harness);
+    text(&mut harness, "Alter Stand");
+    run_until(&mut harness, "backup", |e| e.is_backed_up());
+    settle(&mut harness);
+    text(&mut harness, "Neuer Verlust");
+    assert!(!editor(&mut harness).is_backed_up());
+
+    let target = files.join("teilweise.odt");
+    interrupt_save(&mut harness, &target, "neuesten Änderungen fehlen");
+    save(&mut harness, &target);
+    let recovered = content(&target);
+    assert!(recovered.contains("Alter Stand"), "{recovered:?}");
+    assert!(!recovered.contains("Neuer Verlust"), "{recovered:?}");
+}
+
+#[test]
+fn an_interrupted_save_recovery_load_crash_keeps_partial_notice() {
+    if !installed() {
+        return;
+    }
+    let files = temporary("interrupted-save-recovery-retry");
+    let backups = files.join("backups");
+    let mut harness = gui(backups.clone(), "de");
+    editor(&mut harness).set_backup_delay(PAUSE, 1e6);
+    editor(&mut harness).new_document();
+    ready(&mut harness);
+    text(&mut harness, "Alter Stand");
+    run_until(&mut harness, "backup", |e| e.is_backed_up());
+    settle(&mut harness);
+    text(&mut harness, "Neuer Verlust");
+    assert!(!editor(&mut harness).is_backed_up());
+
+    let expected = "neuesten Änderungen fehlen";
+    let target = files.join("retry.odt");
+    let generation = editor(&mut harness).document_generation();
+    editor(&mut harness).kill_engine();
+    editor(&mut harness).save_to(target.clone());
+    run_until(&mut harness, "backup recovery loading", |e| {
+        e.document_generation() > generation
+            && !e.is_complete()
+            && e.notice().is_some_and(|notice| notice.contains(expected))
+    });
+
+    // Auch während Loading darf New die einzige Sicherung nicht still löschen.
+    let loading = editor(&mut harness).document_generation();
+    editor(&mut harness).new_document();
+    harness.step();
+    harness.step();
+    assert_eq!(editor(&mut harness).document_generation(), loading);
+    assert_eq!(backup_file_count(&backups), 1);
+    assert!(
+        harness
+            .get_all_by_label("Speichern")
+            .last()
+            .unwrap()
+            .accesskit_node()
+            .is_disabled()
+    );
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(editor(&mut harness).document_generation(), loading);
+    assert_eq!(backup_file_count(&backups), 1);
+    assert!(harness.query_by_label("Abbrechen").is_some());
+    harness.get_by_label("Abbrechen").click();
+    harness.step();
+    harness.step();
+    assert_eq!(editor(&mut harness).document_generation(), loading);
+    assert_eq!(backup_file_count(&backups), 1);
+
+    // Die bereits gewählte Sicherung darf beim Retry nicht als Original
+    // mit totalem Verlust neu bewertet werden.
+    let recovery = editor(&mut harness).document_generation();
+    editor(&mut harness).kill_engine();
+    run_until(&mut harness, "retried backup recovery", |e| {
+        e.document_generation() > recovery
+            && e.notice().is_some_and(|notice| notice.contains(expected))
+    });
+    ready(&mut harness);
+    assert!(editor(&mut harness).is_modified());
+    assert_eq!(editor(&mut harness).path(), None);
+    assert!(!target.exists());
+    assert!(
+        editor(&mut harness)
+            .notice()
+            .is_some_and(|notice| notice.contains(expected))
+    );
+
+    save(&mut harness, &target);
+    let recovered = content(&target);
+    assert!(recovered.contains("Alter Stand"), "{recovered:?}");
+    assert!(!recovered.contains("Neuer Verlust"), "{recovered:?}");
+}
+
+#[test]
+fn an_interrupted_save_failed_recovery_guards_the_backup() {
+    if !installed() {
+        return;
+    }
+    let files = temporary("interrupted-save-failed-recovery");
+    let backups = files.join("backups");
+    let mut harness = gui(backups.clone(), "en");
+    editor(&mut harness).set_backup_delay(PAUSE, 1e6);
+    editor(&mut harness).new_document();
+    ready(&mut harness);
+    text(&mut harness, "Gesicherter Stand");
+    run_until(&mut harness, "backup", |e| e.is_backed_up());
+    settle(&mut harness);
+    assert_eq!(backup_file_count(&backups), 1);
+
+    let target = files.join("failed.odt");
+    let generation = editor(&mut harness).document_generation();
+    editor(&mut harness).kill_engine();
+    editor(&mut harness).save_to(target);
+    run_until(&mut harness, "first recovery loading", |e| {
+        e.document_generation() > generation && !e.is_complete()
+    });
+    let recovery = editor(&mut harness).document_generation();
+    editor(&mut harness).kill_engine();
+    run_until(&mut harness, "retry recovery loading", |e| {
+        e.document_generation() > recovery && !e.is_complete()
+    });
+    let failed = editor(&mut harness).document_generation();
+    editor(&mut harness).kill_engine();
+    run_until(&mut harness, "failed recovery", |e| {
+        e.document_generation() == failed && e.error().is_some() && e.is_modified()
+    });
+
+    // New is only a question here; it cannot delete the recovered backup.
+    editor(&mut harness).new_document();
+    harness.step();
+    harness.step();
+    assert_eq!(editor(&mut harness).document_generation(), failed);
+    assert_eq!(backup_file_count(&backups), 1);
+    assert!(
+        harness
+            .get_all_by_label("Save")
+            .last()
+            .unwrap()
+            .accesskit_node()
+            .is_disabled()
+    );
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(editor(&mut harness).document_generation(), failed);
+    assert_eq!(backup_file_count(&backups), 1);
+    assert!(harness.query_by_label("Cancel").is_some());
+    harness.get_by_label("Cancel").click();
+    harness.step();
+    harness.step();
+    assert_eq!(editor(&mut harness).document_generation(), failed);
+    assert_eq!(backup_file_count(&backups), 1);
+
+    // Only an explicit discard may replace the document and remove the backup.
+    editor(&mut harness).new_document();
+    harness.step();
+    harness.step();
+    harness.get_by_label("Don't Save").click();
+    harness.step();
+    harness.step();
+    assert!(editor(&mut harness).document_generation() > failed);
+    assert_eq!(backup_file_count(&backups), 0);
     ready(&mut harness);
     assert!(!editor(&mut harness).is_modified());
 }
@@ -208,20 +462,21 @@ fn backups_of_an_earlier_run_are_offered() {
     ready(&mut harness);
     assert!(editor(&mut harness).is_modified());
     // A crash before the next backup must not fall back to less.
+    let generation = editor(&mut harness).document_generation();
     editor(&mut harness).kill_engine();
     run_until(&mut harness, "restart", |e| {
-        e.notice().is_some() && e.is_complete()
+        e.document_generation() > generation && e.notice().is_some() && e.is_complete()
     });
     assert!(editor(&mut harness).is_modified());
     let saved = files.join("wieder.odt");
     save(&mut harness, &saved);
     let found = content(&saved);
     assert!(found.contains("Von gestern"), "found: {found:?}");
-    let left = fs::read_dir(&backups)
-        .unwrap()
-        .filter(|e| e.as_ref().unwrap().path().extension().unwrap() != "lock")
-        .count();
-    assert_eq!(left, 0, "backups are removed once saved");
+    assert_eq!(
+        backup_file_count(&backups),
+        0,
+        "backups are removed once saved"
+    );
 }
 
 /// There is one window: restoring a second backup over the first would drop

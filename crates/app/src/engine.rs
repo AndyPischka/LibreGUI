@@ -26,7 +26,8 @@ pub struct Engine {
 impl Engine {
     /// Starts `program --engine`; `ctx` is woken for every reply.
     pub fn start(program: &Path, ctx: egui::Context) -> io::Result<Self> {
-        let errors = if cfg!(debug_assertions) {
+        let spawned = Instant::now();
+        let errors = if cfg!(debug_assertions) || std::env::var_os("LIBREGUI_TRACE").is_some() {
             Stdio::inherit()
         } else {
             Stdio::null()
@@ -37,6 +38,9 @@ impl Engine {
             .stdout(Stdio::piped())
             .stderr(errors)
             .spawn()?;
+        if std::env::var_os("LIBREGUI_TRACE").is_some() {
+            eprintln!("TRACE engine spawn: {:?}", spawned.elapsed());
+        }
         let requests = child.stdin.take();
         let output = child
             .stdout

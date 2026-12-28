@@ -98,6 +98,8 @@ impl Tips {
         }
         let mut toggle = false;
         let mut chosen = None;
+        let mut key_handled = false;
+        let has_text = events.iter().any(|event| matches!(event, Event::Text(_)));
         for event in &events {
             match event {
                 Event::PointerButton { pressed: true, .. } => {
@@ -111,13 +113,24 @@ impl Tips {
                     ..
                 } => {
                     self.tap = false;
+                    let name = key.name();
+                    key_handled = has_text
+                        && name.chars().count() == 1
+                        && name.chars().all(|c| c.is_alphanumeric());
                     if *key == Key::F10 && modifiers.is_none() {
                         toggle = true;
                     } else if alt_alone(*modifiers) {
                         // Alt and a tab's letter in one go.
                         chosen = chosen.or_else(|| self.direct(ctx, *key));
-                    } else if self.is_on() {
+                    } else if self.is_on() && !key_handled {
                         chosen = chosen.or_else(|| self.press(*key));
+                    }
+                }
+                Event::Text(text) if !key_handled => {
+                    if alt_alone(modifiers) {
+                        chosen = chosen.or_else(|| self.direct_text(text));
+                    } else if self.is_on() {
+                        chosen = chosen.or_else(|| self.press_text(text));
                     }
                 }
                 _ => {}
@@ -156,6 +169,17 @@ impl Tips {
         Some(act)
     }
 
+    fn direct_text(&mut self, text: &str) -> Option<Act> {
+        let name = text.to_uppercase();
+        let act = self
+            .shown
+            .iter()
+            .find(|(level, (tip, ..))| *level == Level::Tabs && tip.as_str() == name.as_str())
+            .map(|(_, (.., act))| *act)?;
+        self.choose(act);
+        Some(act)
+    }
+
     fn press(&mut self, key: Key) -> Option<Act> {
         if key == Key::Escape {
             match self.level {
@@ -165,12 +189,16 @@ impl Tips {
             self.typed.clear();
             return None;
         }
-        let name = key.name();
-        if name.len() != 1 || !name.chars().all(|c| c.is_ascii_alphanumeric()) {
+        self.press_text(key.name())
+    }
+
+    fn press_text(&mut self, text: &str) -> Option<Act> {
+        let name = text.to_uppercase();
+        if name.chars().count() != 1 || !name.chars().all(|c| c.is_alphanumeric()) {
             self.close();
             return None;
         }
-        self.typed.push_str(name);
+        self.typed.push_str(&name);
         let mut matching = self
             .shown
             .iter()
@@ -219,5 +247,21 @@ impl Tips {
         }
         // Letters appear with the next frame after their widgets.
         ctx.request_repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn umlauts_come_from_text_events() {
+        let mut tips = Tips {
+            level: Level::Tabs,
+            shown: vec![(Level::Tabs, ("Ä".into(), Rect::ZERO, Act::Tab(Tab::Design)))],
+            ..Tips::default()
+        };
+        assert!(matches!(tips.press_text("ä"), Some(Act::Tab(Tab::Design))));
+        assert_eq!(tips.level, Level::Commands);
     }
 }

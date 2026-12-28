@@ -6,6 +6,7 @@
 # about, and looking over the document. Only the engine sends "libregui:"
 # commands.
 # A Python exception would end the whole process, so none may escape.
+import datetime
 import functools
 import json
 import os
@@ -16,6 +17,8 @@ import unohelper
 from com.sun.star.beans import PropertyValue
 from com.sun.star.frame import XDispatch, XDispatchProvider
 from com.sun.star.lang import XInitialization, XServiceInfo
+
+from libregui_slides import SLIDES
 
 NAME = "org.libregui.Handler"
 SERVICES = ("com.sun.star.frame.ProtocolHandler",)
@@ -32,6 +35,25 @@ CHARACTER = ("CharFontName", "CharHeight", "CharWeight", "CharPosture",
              "CharUnderline", "CharStrikeout", "CharColor", "CharBackColor",
              "CharEscapement", "CharUnderlineColor", "CharUnderlineHasColor",
              "CharCaseMap", "CharHidden", "CharWordMode")
+
+
+ANCHOR = "com.sun.star.text.TextContentAnchorType"
+SIDES = ("Top", "Bottom", "Left", "Right")
+
+
+def size(width, height):
+    result = uno.createUnoStruct("com.sun.star.awt.Size")
+    result.Width, result.Height = width, height
+    return result
+
+
+def line(wanted):
+    """A thin black line, or none."""
+    result = uno.createUnoStruct("com.sun.star.table.BorderLine2")
+    if wanted:
+        result.LineWidth = 18
+        result.OuterLineWidth = 18
+    return result
 
 
 # The formatting remembered by "copy format".
@@ -63,6 +85,7 @@ def set_character(cursor, name, value):
 class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
               XServiceInfo):
     def __init__(self, context):
+        self.context = context
         self.frame = None
 
     def initialize(self, arguments):
@@ -79,8 +102,27 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
     def dispatch(self, url, arguments):
         try:
             values = {a.Name: a.Value for a in arguments}
+            if url.Path == "flush":
+                # Keys and clicks are queued, commands and saving are not:
+                # work the queue off, so that nothing overtakes the typing.
+                context = uno.getComponentContext()
+                context.ServiceManager.createInstanceWithContext(
+                    "com.sun.star.awt.Toolkit", context).processEventsToIdle()
+                self.answer(values["File"], {})
+                return
             controller = self.frame.getController()
             document = controller.getModel()
+            if url.Path == "modified":
+                # Read or restore XModifiable without an undo context. Copy uses
+                # this to remove its spurious status transitions, not content.
+                if "Modified" in values:
+                    document.setModified(bool(values["Modified"]))
+                self.answer(values["File"], {"Modified": document.isModified()})
+                return
+            if document.supportsService(
+                    "com.sun.star.presentation.PresentationDocument"):
+                self.slides(url.Path, controller, document, values)
+                return
             cursor = controller.getViewCursor()
             if url.Path == "query":
                 self.query(document, cursor, values["File"])
@@ -105,6 +147,26 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
                 undo.leaveUndoContext()
         except BaseException:
             traceback.print_exc()
+
+    def slides(self, what, controller, document, values):
+        """The commands of a presentation; it has no text cursor."""
+        command = SLIDES.get(what)
+        if command is None:
+            return
+        # Copying and selection are read-only and create no undo step.
+        if what in ("copyformat", "copyanimation", "select-last-shape", "select-object"):
+            command(self.context, controller, document, values)
+            return
+        # Questions carry a file for the answer and change nothing.
+        if "File" in values:
+            command(self.context, controller, document, values)
+            return
+        undo = document.getUndoManager()
+        undo.enterUndoContext("LibreGui")
+        try:
+            command(self.context, controller, document, values)
+        finally:
+            undo.leaveUndoContext()
 
     def change(self, what, document, cursor, values):
         if what == "page":
@@ -147,6 +209,135 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
         elif what == "style":
             # The programmatic name, independent of LibreOffice's language.
             cursor.ParaStyleName = values["Name"]
+        elif what == "liststyle":
+            cursor.NumberingStyleName = values["Name"]
+        elif what == "text":
+            cursor.getText().insertString(cursor, values["Text"], True)
+            cursor.collapseToEnd()
+        elif what == "today":
+            text = datetime.date.today().strftime(values["Format"])
+            cursor.getText().insertString(cursor, text, True)
+            cursor.collapseToEnd()
+        elif what == "sort":
+            self.sort(cursor, values["Descending"])
+        elif what == "border":
+            for side, name in zip("TBLR", SIDES):
+                wanted = side in values["Sides"]
+                cursor.setPropertyValue(name + "Border", line(wanted))
+        elif what == "pageborder":
+            style = self.page_style(document, cursor)
+            for side, name in zip("TBLR", SIDES):
+                wanted = side in values["Sides"]
+                style.setPropertyValue(name + "Border", line(wanted))
+                style.setPropertyValue(name + "BorderDistance",
+                                       500 if wanted else 0)
+        elif what == "shading":
+            cursor.ParaBackColor = values["Color"]
+        elif what == "pagecolor":
+            self.page_style(document, cursor).BackColor = values["Color"]
+        elif what == "togglespace":
+            name = values["Name"]
+            space = 423 if name == "ParaTopMargin" else 282
+            now = cursor.getPropertyValue(name)
+            cursor.setPropertyValue(name, 0 if now else space)
+        elif what == "docspacing":
+            style = self.body_style(document)
+            style.ParaBottomMargin = values["After"]
+            set_line_spacing(style, values["Line"])
+        elif what == "blankpage":
+            self.run(".uno:InsertPagebreak")
+            self.run(".uno:InsertPagebreak")
+        elif what == "shape":
+            shape = document.createInstance(
+                "com.sun.star.drawing." + values["Kind"])
+            shape.setSize(size(5000, 0 if values["Kind"] == "LineShape"
+                               else 3000))
+            shape.AnchorType = enum(ANCHOR, "AS_CHARACTER")
+            cursor.getText().insertTextContent(cursor, shape, False)
+        elif what == "textbox":
+            frame = document.createInstance("com.sun.star.text.TextFrame")
+            frame.setSize(size(6000, 2000))
+            frame.AnchorType = enum(ANCHOR, "AS_CHARACTER")
+            cursor.getText().insertTextContent(cursor, frame, False)
+        elif what == "dropcap":
+            drop = uno.createUnoStruct("com.sun.star.style.DropCapFormat")
+            if cursor.DropCapFormat.Lines < 2:
+                drop.Lines, drop.Count, drop.Distance = 3, 1, 100
+            cursor.DropCapFormat = drop
+        elif what == "datefield":
+            field = document.createInstance(
+                "com.sun.star.text.textfield.DateTime")
+            field.IsDate = values["IsDate"]
+            field.IsFixed = False
+            cursor.getText().insertTextContent(cursor, field, False)
+        elif what == "bookmark":
+            mark = document.createInstance("com.sun.star.text.Bookmark")
+            mark.setName(values["Name"])
+            cursor.getText().insertTextContent(cursor, mark, True)
+        elif what == "columns":
+            style = self.page_style(document, cursor)
+            columns = document.createInstance("com.sun.star.text.TextColumns")
+            columns.setColumnCount(values["Count"])
+            if values["Count"] > 1:
+                columns.setPropertyValue("AutomaticDistance", 500)
+            style.TextColumns = columns
+        elif what == "linenumbers":
+            document.getLineNumberingProperties().IsOn = values["On"]
+        elif what == "hyphenation":
+            self.body_style(document).ParaIsHyphenation = values["On"]
+        elif what == "alignobject":
+            selection = document.getCurrentSelection()
+            if hasattr(selection, "getByIndex"):
+                selection = selection.getByIndex(0)
+            selection.HoriOrient = values["Orient"]
+        elif what == "figureindex":
+            index = document.createInstance(
+                "com.sun.star.text.IllustrationsIndex")
+            index.CreateFromLabels = True
+            index.LabelCategory = "Illustration"
+            self.insert_index(cursor, index)
+        elif what == "index":
+            index = document.createInstance("com.sun.star.text.DocumentIndex")
+            self.insert_index(cursor, index)
+        elif what == "indexmark":
+            if cursor.getString():
+                mark = document.createInstance(
+                    "com.sun.star.text.DocumentIndexMark")
+                mark.AlternativeText = cursor.getString()
+                place = cursor.getText().createTextCursorByRange(
+                    cursor.getStart())
+                cursor.getText().insertTextContent(place, mark, False)
+        elif what == "caption":
+            self.caption(document, cursor, values)
+        elif what == "splitcell":
+            table = cursor.TextTable
+            if table is not None:
+                name = cursor.Cell.CellName
+                table.createCursorByCellName(name).splitRange(1, False)
+        elif what == "splittable":
+            self.run(".uno:SplitTable", Mode=0)
+        elif what == "repeatheader":
+            table = cursor.TextTable
+            if table is not None:
+                # Setting the count switches repeating on, so read first.
+                repeat = not table.RepeatHeadline
+                table.HeaderRowCount = 1
+                table.RepeatHeadline = repeat
+        elif what == "totext":
+            self.run(".uno:ConvertTableToText", Delimiter="\t")
+        elif what == "sumabove":
+            self.sum_above(cursor)
+        elif what == "tablestyle":
+            table = cursor.TextTable
+            if table is not None:
+                # A style must not undo the repeated header row.
+                repeat = table.RepeatHeadline
+                table.TableTemplateName = values["Name"]
+                table.RepeatHeadline = repeat
+        elif what == "tableborder":
+            self.table_border(cursor, values["Outer"], values["Inner"])
+        elif what == "cellshading":
+            self.cell_shading(document, cursor, values["Color"])
         elif what in ("header", "footer"):
             # Switches it on and moves the cursor there, ready for typing.
             style = self.page_style(document, cursor)
@@ -164,6 +355,115 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
                     cursor.setPropertyValue(name, value)
         elif what == "contents":
             self.contents(document, cursor, values.get("Title", ""))
+
+    def run(self, command, **arguments):
+        """A UNO command of LibreOffice's, waited for."""
+        context = uno.getComponentContext()
+        helper = context.ServiceManager.createInstanceWithContext(
+            "com.sun.star.frame.DispatchHelper", context)
+        arguments["SynchronMode"] = True
+        helper.executeDispatch(
+            self.frame, command, "", 0,
+            tuple(PropertyValue(Name=n, Value=v)
+                  for n, v in arguments.items()))
+
+    def body_style(self, document):
+        families = document.getStyleFamilies()
+        return families.getByName("ParagraphStyles").getByName("Standard")
+
+    def sort(self, cursor, descending):
+        """The selected paragraphs, or the rows of the table, by their text."""
+        table = cursor.TextTable
+        if table is not None:
+            names = table.getCellNames()
+            target = table.getCellRangeByName(names[0] + ":" + names[-1])
+        else:
+            text = cursor.getText()
+            target = text.createTextCursorByRange(cursor)
+            if not target.getString():
+                return
+        field = uno.createUnoStruct("com.sun.star.table.TableSortField")
+        field.Field = 1
+        field.IsAscending = not descending
+        field.FieldType = enum("com.sun.star.table.TableSortFieldType",
+                               "AUTOMATIC")
+        descriptor = list(target.createSortDescriptor())
+        for entry in descriptor:
+            if entry.Name == "SortFields":
+                entry.Value = uno.Any(
+                    "[]com.sun.star.table.TableSortField", (field,))
+            elif entry.Name == "IsSortColumns":
+                entry.Value = False
+        uno.invoke(target, "sort", (uno.Any(
+            "[]com.sun.star.beans.PropertyValue", tuple(descriptor)),))
+
+    def insert_index(self, cursor, index):
+        cursor.collapseToEnd()
+        cursor.getText().insertTextContent(cursor, index, False)
+        index.update()
+        index.update()
+
+    def caption(self, document, cursor, values):
+        """A numbered caption in a new paragraph below this one."""
+        kind = "Table" if values["Table"] else "Illustration"
+        service = "com.sun.star.text.fieldmaster.SetExpression."
+        master = document.getTextFieldMasters().getByName(service + kind)
+        field = document.createInstance(
+            "com.sun.star.text.textfield.SetExpression")
+        field.SubType = 8  # a sequence
+        field.NumberingType = 4  # arabic
+        field.Content = kind + "+1"
+        field.attachTextFieldMaster(master)
+        text = cursor.getText()
+        place = text.createTextCursorByRange(cursor.getEnd())
+        place.gotoEndOfParagraph(False)
+        text.insertControlCharacter(place, 0, False)  # paragraph break
+        styles = document.getStyleFamilies().getByName("ParagraphStyles")
+        if styles.hasByName("Caption"):
+            place.ParaStyleName = "Caption"
+        text.insertString(place, values["Label"] + " ", False)
+        text.insertTextContent(place, field, False)
+        if values["Text"]:
+            text.insertString(place, ": " + values["Text"], False)
+        cursor.gotoRange(place, False)
+
+    def sum_above(self, cursor):
+        table = cursor.TextTable
+        if table is None:
+            return
+        name = cursor.Cell.CellName
+        column = name.rstrip("0123456789")
+        row = int(name[len(column):])
+        if row > 1:
+            cursor.Cell.setFormula(
+                "sum <%s1:%s%d>" % (column, column, row - 1))
+
+    def table_border(self, cursor, outer, inner):
+        table = cursor.TextTable
+        if table is None:
+            return
+        border = uno.createUnoStruct("com.sun.star.table.TableBorder2")
+        for name in ("Top", "Bottom", "Left", "Right"):
+            setattr(border, name + "Line", line(outer))
+            setattr(border, "Is" + name + "LineValid", True)
+        for name in ("Horizontal", "Vertical"):
+            setattr(border, name + "Line", line(inner))
+            setattr(border, "Is" + name + "LineValid", True)
+        border.Distance = 97
+        border.IsDistanceValid = True
+        table.TableBorder2 = border
+
+    def cell_shading(self, document, cursor, color):
+        table = cursor.TextTable
+        if table is None:
+            return
+        selection = document.getCurrentSelection()
+        name = getattr(selection, "getRangeName", None)
+        name = name() if name else cursor.Cell.CellName
+        if ":" in name:
+            table.getCellRangeByName(name).BackColor = color
+        else:
+            table.getCellByName(name).BackColor = color
 
     def contents(self, document, cursor, title):
         """A table of contents of the headings, at the cursor."""
@@ -382,6 +682,9 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
             result[name] = page.getPropertyValue(name)
         result["Selection"] = cursor.getString()[:200]
         result["HyperLinkURL"] = source.HyperLinkURL
+        result["PageCount"] = document.getCurrentController().PageCount
+        for name in ("WordCount", "CharacterCount", "ParagraphCount"):
+            result[name] = document.getPropertyValue(name)
         link = None if cursor.getString() else self.link_range(cursor)
         if link is not None:
             result["Selection"] = link.getString()[:200]

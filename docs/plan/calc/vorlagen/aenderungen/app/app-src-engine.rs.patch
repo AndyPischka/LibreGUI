@@ -1,0 +1,14 @@
+diff --git a/crates/app/src/engine.rs b/crates/app/src/engine.rs
+index b6ab4b5..27e834d 100644
+--- a/crates/app/src/engine.rs
++++ b/crates/app/src/engine.rs
+@@ -33,6 +33,9 @@ impl Engine {
+         };
+         let mut child = Command::new(program)
+             .arg(ENGINE_FLAG)
++            // Asking the printers for their fonts takes many seconds.
++            .env("SAL_DISABLE_PRINTERLIST", "1")
++            .env("SAL_DISABLE_DEFAULTPRINTER", "1")
+             .stdin(Stdio::piped())
+             .stdout(Stdio::piped())
+             .stderr(errors)

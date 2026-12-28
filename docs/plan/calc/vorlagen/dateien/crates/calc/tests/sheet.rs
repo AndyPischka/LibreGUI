@@ -1,0 +1,302 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The window against a real LibreOffice.
+
+mod common;
+
+use common::*;
+use eframe::egui::{Key, Modifiers, pos2, vec2};
+
+#[test]
+fn typing_selecting_and_saving() {
+    if !installed() {
+        return;
+    }
+    let (files, mut harness) = new_document("typing", "de");
+    let harness = &mut harness;
+    assert_eq!(editor(harness).address(), "A1");
+    assert_eq!(editor(harness).sheet_names(), ["Tabelle1"]);
+
+    // By mouse and keyboard, into the cell that was clicked.
+    let at = editor(harness).cell_rect(1, 1).center();
+    click(harness, at);
+    run_until(harness, "click", |e| e.address() == "B2");
+    text(harness, "12,5");
+    press(harness, Modifiers::NONE, Key::Enter);
+    run_until(harness, "next cell", |e| e.address() == "B3");
+    expect(harness, "B2", "12,5");
+    put(harness, "B3", "=B2*2");
+    expect(harness, "B3", "=B2*2");
+    assert!(editor(harness).is_modified());
+
+    let (from, to) = {
+        let editor = editor(harness);
+        (
+            editor.cell_rect(1, 1).center(),
+            editor.cell_rect(3, 5).center(),
+        )
+    };
+    drag(harness, from, to);
+    run_until(harness, "dragging", |e| e.address() == "B2:D6");
+    settle(harness);
+    screenshot(harness, "calc-typing.png");
+
+    let path = files.join("a.ods");
+    save(harness, &path);
+    assert!(xml(&path, "content.xml").contains("office:value=\"25\""));
+    let path = files.join("a.xlsx");
+    save(harness, &path);
+    assert!(xml(&path, "xl/worksheets/sheet1.xml").contains("B2*2"));
+
+    editor(harness).open(files.join("a.ods"));
+    run_until(harness, "opening", |e| {
+        e.is_complete() && e.path().is_some_and(|p| p.ends_with("a.ods"))
+    });
+    expect(harness, "B3", "=B2*2");
+}
+
+#[test]
+fn sheets() {
+    if !installed() {
+        return;
+    }
+    let (_files, mut harness) = new_document("sheets", "de");
+    let harness = &mut harness;
+    put(harness, "A1", "eins");
+    run(harness, "insert-sheet");
+    run_until(harness, "new sheet", |e| {
+        e.sheet_names() == ["Tabelle1", "Tabelle2"] && e.active_sheet() == 1
+    });
+    put(harness, "A1", "zwei");
+    press(harness, Modifiers::COMMAND, Key::PageUp);
+    run_until(harness, "first sheet", |e| e.active_sheet() == 0);
+    expect(harness, "A1", "eins");
+    press(harness, Modifiers::COMMAND, Key::PageDown);
+    run_until(harness, "second sheet", |e| e.active_sheet() == 1);
+    expect(harness, "A1", "zwei");
+}
+
+#[test]
+fn formatting() {
+    if !installed() {
+        return;
+    }
+    let (_files, mut harness) = new_document("formatting", "de");
+    let harness = &mut harness;
+    put(harness, "A1", "1234,5");
+    go(harness, "A1");
+    // Ctrl+Shift+F is bold in German.
+    press(harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::F);
+    state_is(harness, "Bold", "true");
+    run(harness, "align-center");
+    state_is(harness, "AlignHorizontalCenter", "true");
+    run(harness, "wrap-text");
+    state_is(harness, "WrapText", "true");
+    for id in [
+        "border-thick",
+        "number-thousands",
+        "number-currency",
+        "decimals-more",
+    ] {
+        run(harness, id);
+        assert_eq!(editor(harness).notice(), None, "{id}");
+    }
+    run(harness, "format-cells");
+    run_until(harness, "dialog", |e| e.has_dialog());
+    settle(harness);
+    screenshot(harness, "calc-format-cells.png");
+    press(harness, Modifiers::NONE, Key::Escape);
+    run_until(harness, "closed", |e| !e.has_dialog());
+}
+
+/// Runs every command whose place in the table leaves this rest divided by
+/// three, in parts so that they run side by side. None may be refused by
+/// LibreOffice or fail in the helper.
+fn commands_run(rest: usize) {
+    if !installed() {
+        return;
+    }
+    let (_files, mut harness) = new_document(&format!("commands{rest}"), "en");
+    let harness = &mut harness;
+    editor(harness).paste_text("Name\tCount\nb;c\t2\na\t1\n");
+    settle(harness);
+    expect(harness, "B3", "1");
+    // These open a dialog of the system or need something in the clipboard.
+    const FILES: [&str; 7] = [
+        "new",
+        "open",
+        "save",
+        "save-as",
+        "export-pdf",
+        "close-document",
+        "paste",
+    ];
+    let mut wrong = Vec::new();
+    for (place, id) in calc::command_ids().enumerate() {
+        if FILES.contains(&id) || place % 3 != rest {
+            continue;
+        }
+        let mut cell = "A2";
+        if id.starts_with("auto-") {
+            // These need numbers above the cell.
+            go(harness, "F1");
+            editor(harness).paste_text("1\n2\n");
+            settle(harness);
+            cell = "F3";
+        }
+        go(harness, cell);
+        run(harness, id);
+        if let Some(notice) = editor(harness).take_notice() {
+            wrong.push(format!("{id}: {notice}"));
+        }
+        if editor(harness).has_dialog() {
+            press(harness, Modifiers::NONE, Key::Escape);
+            run_until(harness, "closed", |e| !e.has_dialog());
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn commands_run_first_part() {
+    commands_run(0);
+}
+
+#[test]
+fn commands_run_second_part() {
+    commands_run(1);
+}
+
+#[test]
+fn commands_run_third_part() {
+    commands_run(2);
+}
+
+#[test]
+fn filtering() {
+    if !installed() {
+        return;
+    }
+    let (files, mut harness) = new_document("filter", "de");
+    let harness = &mut harness;
+    editor(harness).paste_text("Name\nb\na\nb\n");
+    settle(harness);
+    go(harness, "A1");
+    run(harness, "filter");
+    // The button at the lower right corner of the header.
+    let at = editor(harness).cell_rect(0, 0).right_bottom() - vec2(6.0, 6.0);
+    click(harness, at);
+    settle(harness);
+    screenshot(harness, "calc-filter-list.png");
+    click_label(harness, "b");
+    click_label(harness, "OK");
+    settle(harness);
+    assert_eq!(editor(harness).notice(), None);
+    screenshot(harness, "calc-filter.png");
+    let path = files.join("filter.ods");
+    save(harness, &path);
+    let xml = xml(&path, "content.xml");
+    assert!(xml.contains("table:visibility=\"filter\""), "{xml}");
+}
+
+#[test]
+fn filling_and_resizing() {
+    if !installed() {
+        return;
+    }
+    let (_files, mut harness) = new_document("fill", "de");
+    let harness = &mut harness;
+    editor(harness).paste_text("1\n2\n");
+    settle(harness);
+    go(harness, "A1:A2");
+    settle(harness);
+    let (from, to) = {
+        let editor = editor(harness);
+        (
+            editor.cell_rect(0, 1).right_bottom(),
+            editor.cell_rect(0, 4).center(),
+        )
+    };
+    drag(harness, from, to);
+    settle(harness);
+    assert_eq!(editor(harness).notice(), None);
+    expect(harness, "A5", "5");
+
+    let before = editor(harness).cell_rect(1, 0);
+    let edge = pos2(before.right(), before.top() - 10.0);
+    drag(harness, edge, edge + vec2(40.0, 0.0));
+    settle(harness);
+    let after = editor(harness).cell_rect(1, 0);
+    assert!(
+        (after.width() - before.width() - 40.0).abs() < 1.5,
+        "{after:?}"
+    );
+}
+
+#[test]
+fn dialogs() {
+    if !installed() {
+        return;
+    }
+    let (files, mut harness) = new_document("dialogs", "de");
+    let harness = &mut harness;
+    put(harness, "B2", "Text");
+    go(harness, "B2");
+    run(harness, "note");
+    run_until(harness, "dialog", |e| e.has_dialog());
+    settle(harness);
+    text(harness, "Hinweis");
+    click_label(harness, "OK");
+    settle(harness);
+    assert_eq!(editor(harness).notice(), None);
+
+    run(harness, "define-name");
+    run_until(harness, "dialog", |e| e.has_dialog());
+    settle(harness);
+    text(harness, "Kosten");
+    screenshot(harness, "calc-name.png");
+    click_label(harness, "OK");
+    settle(harness);
+    assert_eq!(editor(harness).notice(), None);
+
+    run(harness, "validation");
+    run_until(harness, "dialog", |e| e.has_dialog());
+    settle(harness);
+    screenshot(harness, "calc-validation.png");
+    press(harness, Modifiers::NONE, Key::Escape);
+
+    go(harness, "C3");
+    run(harness, "freeze-panes");
+    settle(harness);
+    screenshot(harness, "calc-frozen.png");
+    state_is(harness, "FreezePanesRow", "2 / 0");
+
+    let path = files.join("dialogs.ods");
+    save(harness, &path);
+    let xml = xml(&path, "content.xml");
+    assert!(xml.contains("Hinweis"));
+    assert!(xml.contains("table:name=\"Kosten\""));
+}
+
+/// The engine is killed; the window starts it again with the backup.
+#[test]
+fn the_engine_may_crash() {
+    if !installed() {
+        return;
+    }
+    let (_files, mut harness) = new_document("crash", "de");
+    let harness = &mut harness;
+    put(harness, "A1", "wichtig");
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(3) {
+        settle(harness);
+    }
+    editor(harness).kill_engine();
+    run_until(harness, "restart", |e| {
+        e.notice().is_some() && e.is_complete()
+    });
+    expect(harness, "A1", "wichtig");
+    assert!(editor(harness).is_modified());
+}

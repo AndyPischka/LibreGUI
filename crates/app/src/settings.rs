@@ -31,6 +31,8 @@ pub struct Settings {
     pub author: String,
     pub dark: bool,
     pub ruler: bool,
+    /// The speaker-notes panel below a presentation.
+    pub notes: bool,
     /// Offered above what the mouse selects.
     pub mini_toolbar: bool,
     /// "odt" or "docx", for new documents.
@@ -47,6 +49,7 @@ impl Default for Settings {
             author: String::new(),
             dark: false,
             ruler: false,
+            notes: false,
             mini_toolbar: true,
             default_format: "odt".into(),
             language: String::new(),

@@ -1,0 +1,24 @@
+diff --git a/crates/engine-host/src/helper.rs b/crates/engine-host/src/helper.rs
+index e71936b..9856c48 100644
+--- a/crates/engine-host/src/helper.rs
++++ b/crates/engine-host/src/helper.rs
+@@ -11,7 +11,7 @@ use std::io::{self, Write};
+ use std::path::Path;
+ use std::process::{Command, Stdio};
+ 
+-const FILES: [(&str, &str); 5] = [
++const FILES: [(&str, &str); 6] = [
+     (
+         "META-INF/manifest.xml",
+         include_str!("../helper/META-INF/manifest.xml"),
+@@ -26,6 +26,10 @@ const FILES: [(&str, &str); 5] = [
+         "pythonpath/libregui_slides.py",
+         include_str!("../helper/pythonpath/libregui_slides.py"),
+     ),
++    (
++        "pythonpath/libregui_calc.py",
++        include_str!("../helper/pythonpath/libregui_calc.py"),
++    ),
+ ];
+ 
+ /// Changes whenever a file of the extension does.

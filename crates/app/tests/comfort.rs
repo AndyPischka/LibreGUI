@@ -308,6 +308,7 @@ fn every_control_has_a_name() {
     for tab in [
         "Start",
         "Einfügen",
+        "Entwurf",
         "Layout",
         "Referenzen",
         "Überprüfen",

@@ -1,0 +1,47 @@
+diff --git a/crates/app/src/lib.rs b/crates/app/src/lib.rs
+index 17a878d..85e5b3d 100644
+--- a/crates/app/src/lib.rs
++++ b/crates/app/src/lib.rs
+@@ -6,24 +6,24 @@
+ 
+ mod animation;
+ mod backup;
+-mod commands;
++pub mod commands;
+ mod designs;
+-mod dialogs;
+-mod engine;
++pub mod dialogs;
++pub mod engine;
+ mod find;
+ mod glyphs;
+-mod i18n;
+-mod icons;
+-mod input;
++pub mod i18n;
++pub mod icons;
++pub mod input;
+ mod keytips;
+-mod lock;
++pub mod lock;
+ mod notes;
+ mod objects;
+ mod options;
+ mod panels;
+-mod recent;
++pub mod recent;
+ mod review;
+-mod ribbon;
++pub mod ribbon;
+ mod ruler;
+ mod settings;
+ mod show;
+@@ -31,7 +31,7 @@ mod show_view;
+ mod slide_commands;
+ mod sorter;
+ mod state;
+-mod theme;
++pub mod theme;
+ mod thumbnails;
+ mod tiles;
+ mod view;

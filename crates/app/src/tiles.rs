@@ -50,7 +50,7 @@ pub fn overlaps(a: Area, b: Area) -> bool {
 
 /// The tiles covering `visible`, limited to the document, nearest to the
 /// middle of the visible region first.
-pub fn covering(scale: u32, visible: Area, (width, height): (i32, i32)) -> Vec<TileId> {
+pub fn covering(scale: u32, part: u32, visible: Area, (width, height): (i32, i32)) -> Vec<TileId> {
     let edge = tile_twips(scale);
     let range = |start: i32, length: i32, limit: i32| {
         let end = start.saturating_add(length).min(limit);
@@ -64,6 +64,7 @@ pub fn covering(scale: u32, visible: Area, (width, height): (i32, i32)) -> Vec<T
                 scale,
                 col: col as u32,
                 row: row as u32,
+                part,
             })
         })
         .collect();
@@ -123,20 +124,21 @@ impl Cache {
     }
 
     /// Tiles of other scales, to show while the current ones are on their way.
-    pub fn other_scales(&self, current: u32) -> impl Iterator<Item = (TileId, &Entry)> {
+    pub fn other_scales(&self, current: u32, part: u32) -> impl Iterator<Item = (TileId, &Entry)> {
         let mut others: Vec<_> = self
             .entries
             .iter()
-            .filter(|(id, _)| id.scale != current)
+            .filter(|(id, _)| id.scale != current && id.part == part)
             .map(|(id, entry)| (*id, entry))
             .collect();
         others.sort_by_key(|(_, entry)| entry.used);
         others.into_iter()
     }
 
-    pub fn invalidate(&mut self, changed: Option<Area>) {
+    /// `None` stands for every slide and for the whole of it.
+    pub fn invalidate(&mut self, part: Option<u32>, changed: Option<Area>) {
         for (id, entry) in &mut self.entries {
-            if changed.is_none_or(|c| overlaps(c, area(*id))) {
+            if part.is_none_or(|p| p == id.part) && changed.is_none_or(|c| overlaps(c, area(*id))) {
                 entry.stale = true;
             }
         }
@@ -166,7 +168,7 @@ mod tests {
             width: 30_000,
             height: 6000,
         };
-        let tiles = covering(1000, visible, (12_808, 16_408));
+        let tiles = covering(1000, 0, visible, (12_808, 16_408));
         let mut grid: Vec<_> = tiles.iter().map(|t| (t.col, t.row)).collect();
         grid.sort();
         assert_eq!(
@@ -192,7 +194,7 @@ mod tests {
             width: 1000,
             height: 1000,
         };
-        assert!(covering(1000, visible, (12_808, 16_408)).is_empty());
+        assert!(covering(1000, 0, visible, (12_808, 16_408)).is_empty());
     }
 
     #[test]

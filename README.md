@@ -4,7 +4,7 @@ Eine neue Oberfläche für LibreOffice in Rust. LibreOffice läuft als Engine oh
 eigene Oberfläche und wird über LibreOfficeKit (LOK) angesteuert, siehe
 [ADR 0001](docs/adr/0001-lok-frontend.md).
 
-Stand: schreiben, formatieren, Tabellen, Bilder, Seite einrichten, Kommentare,
+Stand Writer: schreiben, formatieren, Tabellen, Bilder, Seite einrichten, Kommentare,
 Änderungsverfolgung, Rechtschreibung, Inhaltsverzeichnis und Fußnoten; speichern
 als `.odt`, `.docx` oder PDF, drucken, Sicherungen und Wiederherstellung, dazu
 Zugriffstasten, Minisymbolleiste, Format übertragen, Lineal und dunkler Stil (M1
@@ -25,7 +25,24 @@ Die Oberfläche folgt der Systemsprache (Deutsch oder Englisch); unter Datei →
 Optionen lässt sie sich festlegen; `LIBREGUI_LANG=en` ersetzt für den Start die
 Systemsprache. Texte: `crates/app/locales/`.
 
-Die Oberfläche ist wie in Word aufgebaut: Menüband mit den Registern Start,
+## Präsentationen
+
+Datei → „Neue Präsentation“ erzeugt ein `.odp`; ein geöffnetes `.pptx` behält sein
+Format. Die Impress-Oberfläche enthält Miniaturen und Foliensortierung, Layouts,
+Formen und Objekte, Übergänge, Notizen, Kommentare, Master- und Notizseiten sowie
+Bildschirmpräsentation und Referentenansicht. Animationen werden in der Show als
+Folien-Endzustand mit einem einmaligen Hinweis dargestellt. Designs stehen für neue
+Präsentationen aus installierten `.otp`-Vorlagen zur Verfügung.
+
+Die Grenzen sind im [Abschlussplan](docs/plan/impress/m7-abschluss.md) festgehalten:
+Unter anderem kann LibreOffice beim PPTX-Austausch einen Übergangseffekt verlieren,
+der Kaltstart großer Präsentationen das 3-Sekunden-Ziel verfehlen, und native
+Vollbild-/Zweitmonitor-Darstellung ist nicht geprüft. Linux, macOS, Wayland und
+eine physische deutsche Tastatur sind ebenfalls nicht als verifiziert ausgewiesen.
+
+## Writer
+
+Die Writer-Oberfläche ist wie in Word aufgebaut: Menüband mit den Registern Start,
 Einfügen, Layout, Referenzen, Überprüfen und Ansicht, dazu Tabellenlayout und Bildformat, sobald der
 Cursor in einer Tabelle steht oder ein Bild markiert ist. „Datei“ zeigt auch die
 zuletzt verwendeten Dokumente. Die Befehlssuche (Alt+Q) kennt die Begriffe aus

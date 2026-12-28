@@ -1,0 +1,205 @@
+diff --git a/crates/engine-host/src/lib.rs b/crates/engine-host/src/lib.rs
+index c0859fe..e62b2e2 100644
+--- a/crates/engine-host/src/lib.rs
++++ b/crates/engine-host/src/lib.rs
+@@ -12,8 +12,9 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+ use std::thread;
+ use std::time::{Duration, Instant};
+ 
+-use protocol::{DocKind, Edit, MouseKind, Reply, Request};
++use protocol::{CalcRequest, DocKind, Edit, MouseKind, Reply, Request};
+ 
++mod calc;
+ mod files;
+ mod helper;
+ mod inspect;
+@@ -156,8 +157,11 @@ fn run() -> Result<(), Box<dyn Error>> {
+     let mut slides = Slides::default();
+     // Keys or clicks are in LibreOffice's queue.
+     let mut typed = false;
++    let mut sheets = calc::State::default();
+     // View settings for every document loaded.
+     let mut options = String::from("{}");
++    // Only Calc says how numbers are written; Writer leaves it to the system.
++    let mut locale = String::new();
+     loop {
+         let input = match review.deadline() {
+             Some(due) => {
+@@ -208,7 +212,15 @@ fn run() -> Result<(), Box<dyn Error>> {
+             _ => {}
+         }
+         match &input {
+-            Input::Request(Request::Open { .. } | Request::New { .. }) => {
++            Input::Request(
++                Request::Open { .. }
++                | Request::New { .. }
++                | Request::Calc {
++                    request: CalcRequest::New { .. },
++                    ..
++                },
++            ) => {
++                sheets = calc::State::default();
+                 review = Review::default();
+                 slides = Slides::default();
+                 review.touch();
+@@ -241,7 +253,9 @@ fn run() -> Result<(), Box<dyn Error>> {
+                 // Close the previous document before loading the next one.
+                 drop(open.take());
+                 let copy = work.copy_of(doc, &path);
+-                Some(load(&office, copy, doc, &options, &sender, &mut open))
++                Some(load(
++                    &office, copy, doc, &options, &locale, &sender, &mut open,
++                ))
+             }
+             Input::Request(Request::New {
+                 doc,
+@@ -262,7 +276,15 @@ fn run() -> Result<(), Box<dyn Error>> {
+                 match empty {
+                     Ok(file) => {
+                         drop(open.take());
+-                        Some(load(&office, Ok(file), doc, &options, &sender, &mut open))
++                        Some(load(
++                            &office,
++                            Ok(file),
++                            doc,
++                            &options,
++                            &locale,
++                            &sender,
++                            &mut open,
++                        ))
+                     }
+                     Err(error) => Some(Reply::Failed {
+                         doc,
+@@ -270,6 +292,40 @@ fn run() -> Result<(), Box<dyn Error>> {
+                     }),
+                 }
+             }
++            Input::Request(Request::Calc {
++                request: CalcRequest::Language(tag),
++                ..
++            }) => {
++                locale = tag;
++                None
++            }
++            Input::Request(Request::Calc {
++                doc,
++                request:
++                    CalcRequest::New {
++                        language: own,
++                        sheet,
++                    },
++            }) => {
++                drop(open.take());
++                let empty = work.empty_sheet(doc, &own, &sheet);
++                Some(load(
++                    &office, empty, doc, &options, &locale, &sender, &mut open,
++                ))
++            }
++            Input::Request(Request::Calc { doc, request }) => {
++                if let Some(document) = current(&open, doc) {
++                    match sheets.request(document, &work, request) {
++                        Ok(replies) => {
++                            for reply in replies {
++                                protocol::write(&mut out, &Reply::Calc { doc, reply })?;
++                            }
++                        }
++                        Err(e) => eprintln!("engine: {e}"),
++                    }
++                }
++                None
++            }
+             Input::Request(Request::Tile { doc, tile, area }) => match current(&open, doc) {
+                 Some(document) => {
+                     let area = lok::Area {
+@@ -344,6 +400,17 @@ fn run() -> Result<(), Box<dyn Error>> {
+                 Reply::Exported { doc, path, error }
+             }),
+             Input::Event(doc, event) => match current(&open, doc) {
++                Some(document) if document.is_spreadsheet() => {
++                    match sheets.notification(document, &event)? {
++                        Some(replies) => {
++                            for reply in replies {
++                                protocol::write(&mut out, &Reply::Calc { doc, reply })?;
++                            }
++                            None
++                        }
++                        None => notification(document, doc, event)?,
++                    }
++                }
+                 Some(document) => {
+                     if matches!(
+                         event.kind,
+@@ -363,6 +430,13 @@ fn run() -> Result<(), Box<dyn Error>> {
+                 _ => None,
+             };
+             protocol::write(&mut out, &reply)?;
++            if let Some((doc, document)) = opened
++                && document.is_spreadsheet()
++            {
++                for reply in sheets.changes(document)? {
++                    protocol::write(&mut out, &Reply::Calc { doc, reply })?;
++                }
++            }
+             if let Some((doc, document)) = opened
+                 && let Ok(json) = document.command_values(c".uno:CharFontName")
+             {
+@@ -396,12 +470,13 @@ fn load<'office>(
+     file: io::Result<PathBuf>,
+     doc: u32,
+     options: &str,
++    language: &str,
+     sender: &Sender<Input>,
+     open: &mut Option<(u32, lok::Document<'office>)>,
+ ) -> Reply {
+-    let result = file
+-        .map_err(|e| e.to_string())
+-        .and_then(|file| start(office, &file, doc, options, sender).map_err(|e| e.to_string()));
++    let result = file.map_err(|e| e.to_string()).and_then(|file| {
++        start(office, &file, doc, options, language, sender).map_err(|e| e.to_string())
++    });
+     match result {
+         Ok((document, width, height)) => {
+             let pages = pages(&document);
+@@ -489,9 +564,10 @@ fn start<'office>(
+     path: &Path,
+     doc: u32,
+     options: &str,
++    language: &str,
+     sender: &Sender<Input>,
+ ) -> Result<(lok::Document<'office>, i32, i32), lok::Error> {
+-    let document = office.load(path)?;
++    let document = office.load_in(path, language)?;
+     // Subscribe first: initialising makes LibreOffice report the states of the
+     // commands, from its own thread, and what nobody hears is not repeated.
+     let events = document.subscribe()?;
+@@ -508,6 +584,9 @@ fn start<'office>(
+     Ok((document, width, height))
+ }
+ 
++/// `com.sun.star.awt.Key.DOWN` with the modifier Alt.
++const ALT_DOWN: i32 = 1024 | 0x4000;
++
+ fn apply(document: &lok::Document, doc: u32, edit: Edit) -> Result<Option<Reply>, lok::Error> {
+     use lok::{key_event, mouse_event, text_input};
+     let command = |name: &str| match std::ffi::CString::new(name) {
+@@ -515,6 +594,8 @@ fn apply(document: &lok::Document, doc: u32, edit: Edit) -> Result<Option<Reply>
+         Err(_) => Err(lok::Error::InvalidText),
+     };
+     match edit {
++        // Alt+Down opens a list, which would never return. The GUI has its own.
++        Edit::Key { code, .. } if document.is_spreadsheet() && code == ALT_DOWN => {}
+         Edit::Key { character, code } => {
+             document.post_key(key_event::KEYINPUT, character, code)?;
+             document.post_key(key_event::KEYUP, character, code)?;
+@@ -524,6 +605,11 @@ fn apply(document: &lok::Document, doc: u32, edit: Edit) -> Result<Option<Reply>
+             document.post_text(text_input::TEXTINPUT, &text)?;
+             document.post_text(text_input::TEXTINPUT_END, &text)?;
+         }
++        // LibreOffice would ask how to import it, and its dialog never returns.
++        // The GUI sends such text to the helper instead.
++        Edit::Paste(text) if document.is_spreadsheet() && text.contains('\n') => {
++            eprintln!("engine: several lines cannot be pasted into a spreadsheet");
++        }
+         Edit::Paste(text) => document.paste_text(&text)?,
+         Edit::Mouse {
+             kind,

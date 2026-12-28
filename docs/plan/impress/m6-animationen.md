@@ -108,6 +108,12 @@ nicht überschreiben: `Slides::check` in der Engine bei `edit_mode()? != 0` `Non
 **Test:** Titel im Master fett, zurück → `<style:style … style:name="Standard-title"` bzw. die
 Titelvorlage enthält `fo:font-weight="bold"`.
 
+**Zusatznachweis:** `special_view_round_trips_and_direct_save_stay_clean` setzt nach dem
+Master-Wechsel die echten Thumbnail-Zähler zurück, wartet länger als die 150-ms-Beruhigungszeit
+und lässt fünf Frames zeichnen; `requests == 0` beweist die app-seitige Sperre, nicht nur die
+ablehnende Engine. Derselbe Lauf prüft saubere Master-/Notiz-Roundtrips und direktes Speichern.
+`target/impress-views-thumbnail-metric.log`: **5/5 Tests bestanden**.
+
 ## 6.6 Designs (Versuch)
 
 LibreOffice bringt Vorlagen mit: `share/template/common/presnt/*.otp`.
@@ -134,3 +140,19 @@ geprüft. Der Name bleibt „Untitled Section“; `.uno:RenameSlideSection` hat 
 die GUI ist nicht bekannt. **Nur bauen, wenn** sich über den Helfer Namen und Grenzen lesen
 lassen (`document` nach Eigenschaften mit „Section“ durchsuchen). Sonst Aufgabe als „nicht
 möglich“ schließen und in 7.3 aufnehmen.
+
+**Ergebnis:** In der Installation und im vorhandenen Helfer konnte keine API für Namen und
+Grenzen ermittelt werden. Es werden keine Eigenschaften geraten und keine leere Abschnittsliste
+angezeigt. Die Befehlssuche verweist unter „Abschnitte“ stattdessen auf LibreOffice Impress.
+
+**Aktuelle Nachweise:** `target/impress-catalog-stale-final.log` bestand mit **5/5 Tests** für
+Effekte, Reihenfolge, Entfernen, vollständige Kopiervorgänge und alle Formenkataloge;
+`target/impress-animation-after-rollback.log` bestätigte den Kopiervorgang nach der letzten
+Helferänderung erneut. `target/impress-views-thumbnail-metric.log` bestand mit **5/5 Tests**
+für Sortierung, Master, Notizseiten, saubere View-Wechsel und Show aus Spezialansichten.
+`target/impress-ribbon-current.log` bestand mit **6/6 Tests**, einschließlich installierter
+OTP-Designvorschaubilder. `target/impress-show-final-7.log` belegt den dokumentierten
+Endzustands-Fallback für Animationen in der Vorführung sowie die übrigen Show-Funktionen
+(**7/7**). Die lokalisierte Abschnittsalternative ist in
+`target/impress-comfort-current.log` (**5/5**) enthalten. Der erfolgreiche serielle Gesamtlauf
+`target/workspace-final-retry.log` enthält alle genannten Suiten erneut.

@@ -1,0 +1,1693 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The window of a spreadsheet: files, commands, the conversation with the
+//! engine, and what surrounds the sheet.
+
+mod backup;
+mod commands;
+mod filter;
+mod format;
+mod forms;
+mod grid;
+mod lines;
+mod ribbon;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::TryRecvError;
+use std::time::{Duration, Instant, SystemTime};
+
+use app::Texts;
+use app::dialogs::{self, Answer, Shape};
+use app::engine::Engine;
+use app::input::Translator;
+use app::lock::FileLock;
+use app::recent::Recent;
+use eframe::egui::{self, Event, Key, Modifiers, Ui, ViewportCommand};
+use protocol::{CalcReply, CalcRequest, Edit, Reply, Request, Sheet};
+use serde_json::{Map, Value, json};
+
+use backup::{Orphan, Session};
+use commands::{Command, Own, Run, command};
+use filter::Popup;
+use format::FormatCells;
+use grid::{Action, Filter, Grid, ZOOM_MAX, ZOOM_MIN};
+use ribbon::{Draw, Ribbon};
+
+const LANGUAGES: [(&str, &str); 2] = [
+    ("en", include_str!("../locales/en.ftl")),
+    ("de", include_str!("../locales/de.ftl")),
+];
+/// The first one is the default.
+const SAVE_EXTENSIONS: [&str; 4] = ["ods", "xlsx", "xls", "csv"];
+const OPEN_EXTENSIONS: [&str; 8] = ["ods", "fods", "ots", "xlsx", "xlsm", "xls", "csv", "tsv"];
+/// Back up after this long without input, or after this long at all.
+const BACKUP: (f64, f64) = (2.0, 30.0);
+/// An engine that has not answered for this long is stuck in a dialog of
+/// LibreOffice and is started again.
+const STUCK: Duration = Duration::from_secs(90);
+/// A second crash within this time is not answered with another restart.
+const CRASH_LOOP: f64 = 30.0;
+
+/// The shared messages and our own.
+pub fn texts(locale: &str) -> Texts {
+    let mut texts = Texts::new(locale);
+    texts.extend(&LANGUAGES);
+    texts
+}
+
+/// The ids of all commands, for the tests.
+pub fn command_ids() -> impl Iterator<Item = &'static str> {
+    commands::COMMANDS.iter().map(|command| command.id)
+}
+
+/// The name of a command as the title of its dialog, without the dots.
+fn title(texts: &Texts, id: &str) -> String {
+    let name = texts.get(id);
+    name.trim_end_matches('…').trim_end().to_owned()
+}
+
+/// What LibreOffice reports about commands, by name without ".uno:".
+#[derive(Default)]
+pub struct States(HashMap<String, String>);
+
+impl States {
+    pub fn value(&self, name: &str) -> &str {
+        self.0.get(name).map_or("", String::as_str)
+    }
+}
+
+/// What ribbon, bars and dialogs ask the window to do.
+pub enum Act {
+    Run(&'static Command),
+    Uno {
+        name: &'static str,
+        arguments: String,
+    },
+    Ask {
+        name: &'static str,
+        arguments: Value,
+    },
+    Edit(Edit),
+    Sheet(i32),
+    Rename(String),
+}
+
+impl Act {
+    /// `values` are name, UNO type and value.
+    pub fn uno(name: &'static str, values: &[(&str, &str, Value)]) -> Self {
+        let arguments: Map<_, _> = values
+            .iter()
+            .map(|(key, kind, value)| ((*key).to_owned(), json!({"type": kind, "value": value})))
+            .collect();
+        let arguments = Value::Object(arguments).to_string();
+        Self::Uno { name, arguments }
+    }
+
+    pub fn font_size(size: &str) -> Self {
+        Self::uno(
+            ".uno:FontHeight",
+            &[("FontHeight.Height", "float", size.into())],
+        )
+    }
+
+    pub fn ask(name: &'static str, arguments: Value) -> Self {
+        Self::Ask { name, arguments }
+    }
+}
+
+/// What to do with an answer of the helper.
+enum Want {
+    /// Only a failure is of interest.
+    Nothing,
+    /// A dialog of `forms.rs` is to open with these values.
+    Form(&'static forms::Form),
+    /// This message is to show the values of the answer.
+    Tell(&'static str),
+    FormatCells(usize),
+    Filters,
+    FilterValues,
+}
+
+enum State {
+    Empty,
+    Loading,
+    Open,
+    Failed(String),
+}
+
+/// What waits until unsaved changes have been dealt with.
+#[derive(Clone)]
+enum After {
+    New,
+    Open(PathBuf),
+    ChooseFile,
+    CloseDocument,
+    CloseWindow,
+}
+
+enum Dialog {
+    Form(forms::Open),
+    FormatCells(Box<FormatCells>),
+    /// New name for the sheet named first.
+    Rename(String, String, bool),
+}
+
+#[derive(Default)]
+struct File {
+    /// `None` until it has been saved once.
+    path: Option<PathBuf>,
+    /// Held while open; `None` if somebody else has it or while saving.
+    lock: Option<FileLock>,
+    read_only: bool,
+    /// As we loaded or wrote it.
+    seen: Option<(SystemTime, u64)>,
+    modified: bool,
+    /// Comes from a backup, so LibreOffice takes it for unchanged.
+    unsaved: bool,
+    /// Counts changes, and those in the backup that was asked for last.
+    changes: u64,
+    requested: u64,
+    first_change: Option<f64>,
+    last_change: f64,
+}
+
+fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
+    let metadata = std::fs::metadata(path).ok()?;
+    Some((metadata.modified().ok()?, metadata.len()))
+}
+
+pub struct SheetEditor {
+    ctx: egui::Context,
+    texts: Texts,
+    program: PathBuf,
+    engine: Option<Engine>,
+    state: State,
+    doc: u32,
+    file: File,
+    saving: bool,
+    confirm: Option<After>,
+    after_save: Option<After>,
+    /// The file was written by somebody else; whether to overwrite it.
+    overwrite: Option<PathBuf>,
+    question: Option<&'static str>,
+    session: Option<Session>,
+    orphans: Vec<Orphan>,
+    recovered: Option<Orphan>,
+    crashed_at: f64,
+    recent: Recent,
+    notice: Option<String>,
+    closing: bool,
+    title: String,
+
+    grid: Grid,
+    sheets: Vec<Sheet>,
+    states: States,
+    fonts: Vec<String>,
+    address: String,
+    /// The name box while it is typed into.
+    address_typed: Option<String>,
+    formula: String,
+    /// The formula bar while it is typed into.
+    formula_typed: Option<String>,
+    show_formula: bool,
+    ribbon: Ribbon,
+    dialog: Option<Dialog>,
+    popup: Option<Popup>,
+    asked: HashMap<u32, Want>,
+    next_ask: u32,
+    /// When the oldest unanswered question was asked or the engine last spoke.
+    heard: Instant,
+    /// When to ask for the filter buttons again.
+    filters_due: Option<f64>,
+    translator: Translator,
+    shortcuts: Vec<(Modifiers, Key, &'static Command)>,
+    focused: bool,
+    /// Where the cells were in the last frame.
+    cells: egui::Rect,
+}
+
+impl SheetEditor {
+    /// `program` is the executable to start as the engine process, `backups`
+    /// the directory for backups.
+    pub fn new(ctx: &egui::Context, program: PathBuf, mut texts: Texts, backups: PathBuf) -> Self {
+        ctx.options_mut(|options| options.zoom_with_keyboard = false);
+        app::theme::apply(ctx, false);
+        app::icons::install(ctx);
+        texts.extend(&LANGUAGES);
+        Self {
+            ctx: ctx.clone(),
+            shortcuts: commands::shortcuts(&texts),
+            texts,
+            program,
+            engine: None,
+            state: State::Empty,
+            doc: 0,
+            file: File::default(),
+            saving: false,
+            confirm: None,
+            after_save: None,
+            overwrite: None,
+            question: None,
+            orphans: backup::orphans(&backups),
+            session: Session::start(&backups).ok(),
+            recovered: None,
+            crashed_at: f64::NEG_INFINITY,
+            recent: Recent::load(backups.with_file_name("recent-sheets.txt")),
+            notice: None,
+            closing: false,
+            title: String::new(),
+            grid: Grid::default(),
+            sheets: Vec::new(),
+            states: States::default(),
+            fonts: Vec::new(),
+            address: String::new(),
+            address_typed: None,
+            formula: String::new(),
+            formula_typed: None,
+            show_formula: true,
+            ribbon: Ribbon {
+                tab: 0,
+                hidden: false,
+            },
+            dialog: None,
+            popup: None,
+            asked: HashMap::new(),
+            next_ask: 0,
+            heard: Instant::now(),
+            filters_due: None,
+            translator: Translator::default(),
+            focused: false,
+            cells: egui::Rect::ZERO,
+        }
+    }
+
+    // --- For the tests ---------------------------------------------------
+
+    /// A document is shown and nothing visible is missing.
+    pub fn is_complete(&self) -> bool {
+        matches!(self.state, State::Open)
+            && self.grid.complete
+            && !self.saving
+            && self.asked.is_empty()
+            && self.filters_due.is_none()
+    }
+
+    pub fn error(&self) -> Option<&str> {
+        match &self.state {
+            State::Failed(message) => Some(message),
+            _ => None,
+        }
+    }
+
+    pub fn notice(&self) -> Option<&str> {
+        self.notice.as_deref()
+    }
+
+    /// The notice, which is gone then.
+    pub fn take_notice(&mut self) -> Option<String> {
+        self.notice.take()
+    }
+
+    pub fn is_modified(&self) -> bool {
+        self.file.modified || self.file.unsaved
+    }
+
+    pub fn path(&self) -> Option<&Path> {
+        self.file.path.as_deref()
+    }
+
+    /// Such as "B2" or "A1:C4".
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+
+    pub fn formula(&self) -> &str {
+        &self.formula
+    }
+
+    pub fn command_state(&self, name: &str) -> &str {
+        self.states.value(name)
+    }
+
+    pub fn sheet_names(&self) -> Vec<&str> {
+        self.sheets.iter().map(|s| s.name.as_str()).collect()
+    }
+
+    pub fn active_sheet(&self) -> usize {
+        self.grid.sheet as usize
+    }
+
+    pub fn has_dialog(&self) -> bool {
+        self.dialog.is_some()
+    }
+
+    /// Where a visible cell is in the window.
+    pub fn cell_rect(&self, column: i32, row: i32) -> egui::Rect {
+        self.grid.cell_rect(self.cells, column, row)
+    }
+
+    pub fn kill_engine(&mut self) {
+        if let Some(engine) = &mut self.engine {
+            engine.kill();
+        }
+    }
+
+    /// Runs a command by its id, such as "bold".
+    pub fn run(&mut self, id: &str) {
+        self.run_command(command(id));
+    }
+
+    /// Moves to a cell or selects cells.
+    pub fn go_to(&mut self, address: &str) {
+        let value = [("ToPoint", "string", address.into())];
+        self.perform(Act::uno(".uno:GoToCell", &value));
+    }
+
+    /// Puts text into the active cell as if it had been typed.
+    pub fn enter(&mut self, text: &str) {
+        let value = [("StringName", "string", text.into())];
+        self.perform(Act::uno(".uno:EnterString", &value));
+    }
+
+    /// Runs a UNO command by its name, such as ".uno:Bold".
+    pub fn uno(&mut self, name: &str) {
+        self.edit(Edit::Command(name.to_owned()));
+    }
+
+    /// Pastes text from the active cell on.
+    pub fn paste_text(&mut self, text: &str) {
+        self.perform(Act::ask("paste_text", json!({"Text": text})));
+    }
+
+    // --- Files -----------------------------------------------------------
+
+    pub fn new_document(&mut self) {
+        self.request(After::New);
+    }
+
+    pub fn open(&mut self, path: PathBuf) {
+        self.request(After::Open(path));
+    }
+
+    /// Asks about unsaved changes first.
+    fn request(&mut self, after: After) {
+        if self.is_modified() && matches!(self.state, State::Open) {
+            self.confirm = Some(after);
+        } else {
+            self.go_on(after);
+        }
+    }
+
+    fn go_on(&mut self, after: After) {
+        match after {
+            After::New => self.load(None, None),
+            After::Open(path) => {
+                let path = std::path::absolute(&path).unwrap_or(path);
+                self.load(Some(path.clone()), Some(path));
+            }
+            After::ChooseFile => {
+                let chosen = rfd::FileDialog::new()
+                    .add_filter(self.texts.get("filter-sheets"), &OPEN_EXTENSIONS)
+                    .add_filter(self.texts.get("filter-all"), &["*"])
+                    .pick_file();
+                if let Some(path) = chosen {
+                    self.go_on(After::Open(path));
+                }
+            }
+            After::CloseDocument => {
+                self.forget_backups();
+                self.doc += 1;
+                self.file = File::default();
+                self.state = State::Empty;
+                self.engine = None;
+            }
+            After::CloseWindow => {
+                self.forget_backups();
+                self.file.lock = None;
+                self.closing = true;
+                self.ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+        }
+    }
+
+    /// The document is saved or given up.
+    fn forget_backups(&mut self) {
+        if let Some(session) = &self.session {
+            session.remove(self.doc);
+        }
+        if let Some(orphan) = self.recovered.take() {
+            orphan.remove();
+        }
+    }
+
+    /// Loads `source`, or an empty document, that belongs to `path`.
+    fn load(&mut self, source: Option<PathBuf>, path: Option<PathBuf>) {
+        self.forget_backups();
+        self.notice = None;
+        // Released first, so that the same file can be opened again.
+        self.file = File::default();
+        self.start(source, path);
+    }
+
+    fn start(&mut self, source: Option<PathBuf>, path: Option<PathBuf>) {
+        self.doc += 1;
+        self.file = File {
+            seen: path.as_deref().and_then(stamp),
+            ..File::default()
+        };
+        if let Some(path) = &path {
+            self.lock(path);
+            self.recent.add(path);
+        }
+        self.file.path = path;
+        self.saving = false;
+        self.after_save = None;
+        let zoom = self.grid.zoom;
+        self.grid = Grid::default();
+        self.grid.set_zoom(zoom);
+        self.sheets.clear();
+        self.states = States::default();
+        self.formula_typed = None;
+        self.address_typed = None;
+        self.dialog = None;
+        self.popup = None;
+        self.asked.clear();
+        self.filters_due = None;
+        if self.engine.is_none() {
+            match Engine::start(&self.program, self.ctx.clone()) {
+                Ok(engine) => {
+                    self.engine = Some(engine);
+                    let language = self.texts.get("document-language");
+                    self.calc(CalcRequest::Language(language));
+                }
+                Err(e) => {
+                    let detail = e.to_string();
+                    let message = self.texts.with("error-engine-start", "detail", &detail);
+                    self.state = State::Failed(message);
+                    return;
+                }
+            }
+        }
+        let doc = self.doc;
+        self.send(&match source {
+            Some(path) => Request::Open { doc, path },
+            None => Request::Calc {
+                doc,
+                request: CalcRequest::New {
+                    language: self.texts.get("document-language"),
+                    sheet: self.texts.with("sheet-name", "number", "1"),
+                },
+            },
+        });
+        self.state = State::Loading;
+    }
+
+    /// Holds the file, or notes that somebody else does.
+    fn lock(&mut self, path: &Path) {
+        match FileLock::acquire(path) {
+            Ok(lock) => self.file.lock = Some(lock),
+            // Reported when loading it.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => {
+                self.file.read_only = true;
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                self.notice = Some(self.texts.with("opened-read-only", "name", &name));
+            }
+        }
+    }
+
+    fn save(&mut self) {
+        match self.file.path.clone() {
+            Some(path) if !self.file.read_only => self.save_to(path),
+            _ => self.save_as(),
+        }
+    }
+
+    fn name(&self) -> String {
+        match self.file.path.as_deref().and_then(Path::file_name) {
+            Some(name) => name.to_string_lossy().into_owned(),
+            None => self.texts.get("untitled-sheet"),
+        }
+    }
+
+    fn save_as(&mut self) {
+        let own = self.file.path.as_deref().and_then(Path::extension);
+        let own = own
+            .and_then(|e| e.to_str())
+            .unwrap_or_default()
+            .to_lowercase();
+        let mut extensions = SAVE_EXTENSIONS;
+        // As the document is, so that an Excel file stays one.
+        extensions.sort_by_key(|e| *e != own);
+        let name = self.name();
+        let stem = Path::new(&name).file_stem().unwrap_or_default();
+        let mut dialog = rfd::FileDialog::new().set_file_name(format!(
+            "{}.{}",
+            stem.to_string_lossy(),
+            extensions[0]
+        ));
+        for extension in extensions {
+            dialog = dialog.add_filter(format!("*.{extension}"), &[extension]);
+        }
+        match dialog.save_file() {
+            Some(path) => self.save_to(path),
+            None => self.after_save = None,
+        }
+    }
+
+    /// Saves in the format of the extension, without a known one as ODS.
+    pub fn save_to(&mut self, path: PathBuf) {
+        if !matches!(self.state, State::Open) || self.saving {
+            return;
+        }
+        let mut path = std::path::absolute(&path).unwrap_or(path);
+        let extension = path.extension().and_then(|e| e.to_str());
+        let extension = extension.unwrap_or_default().to_lowercase();
+        if !SAVE_EXTENSIONS.contains(&extension.as_str()) && extension != "fods" {
+            let mut name = path.file_name().unwrap_or_default().to_owned();
+            name.push(".ods");
+            path.set_file_name(name);
+        }
+        let own = self.path() == Some(&path);
+        let changed = stamp(&path).is_some_and(|now| Some(now) != self.file.seen);
+        if own && !self.file.read_only && changed {
+            self.overwrite = Some(path);
+            return;
+        }
+        let refused = if own && self.file.read_only {
+            Some("save-read-only")
+        } else if own {
+            self.file.lock = None;
+            None
+        } else if path.exists() && FileLock::acquire(&path).is_err() {
+            Some("save-in-use")
+        } else {
+            None
+        };
+        if let Some(key) = refused {
+            self.notice = Some(self.texts.get(key));
+            self.after_save = None;
+            return;
+        }
+        self.finish_editing();
+        self.saving = true;
+        self.notice = None;
+        let doc = self.doc;
+        self.send(&Request::Save { doc, path });
+    }
+
+    fn saved(&mut self, path: PathBuf, error: Option<String>) {
+        self.saving = false;
+        if let Some(error) = error {
+            self.after_save = None;
+            self.file.modified = true;
+            if let Some(own) = self.file.path.clone() {
+                self.lock(&own);
+            }
+            self.notice = Some(self.texts.with("save-failed", "detail", &error));
+            return;
+        }
+        self.file.lock = None;
+        self.file.read_only = false;
+        self.lock(&path);
+        self.file.seen = stamp(&path);
+        self.recent.add(&path);
+        self.file.path = Some(path);
+        self.file.modified = false;
+        self.file.unsaved = false;
+        self.file.requested = self.file.changes;
+        self.forget_backups();
+        if let Some(after) = self.after_save.take() {
+            self.go_on(after);
+        }
+    }
+
+    fn export_pdf(&mut self) {
+        let name = self.name();
+        let stem = Path::new(&name).file_stem().unwrap_or_default();
+        let chosen = rfd::FileDialog::new()
+            .set_file_name(format!("{}.pdf", stem.to_string_lossy()))
+            .add_filter("*.pdf", &["pdf"])
+            .save_file();
+        if let Some(path) = chosen {
+            let doc = self.doc;
+            self.send(&Request::Export { doc, path });
+        }
+    }
+
+    fn mark_changed(&mut self) {
+        let time = self.ctx.input(|i| i.time);
+        self.file.modified = true;
+        self.file.changes += 1;
+        self.file.first_change.get_or_insert(time);
+        self.file.last_change = time;
+    }
+
+    fn back_up(&mut self) {
+        let file = &mut self.file;
+        let Some(session) = &self.session else { return };
+        // A backup would end the editing of a cell.
+        let due = file.modified && file.changes > file.requested && !self.saving;
+        if !due || self.grid.editing || !matches!(self.state, State::Open) {
+            return;
+        }
+        let time = self.ctx.input(|i| i.time);
+        let first = file.first_change.unwrap_or(time);
+        let wait = (file.last_change + BACKUP.0).min(first + BACKUP.1) - time;
+        if wait > 0.0 {
+            self.ctx
+                .request_repaint_after(Duration::from_secs_f64(wait));
+            return;
+        }
+        file.requested = file.changes;
+        file.first_change = None;
+        session.remember(self.doc, file.path.as_deref());
+        let request = Request::Backup {
+            doc: self.doc,
+            path: session.file(self.doc),
+        };
+        self.send(&request);
+    }
+
+    /// Starts the engine again with the backup, or else with the saved file.
+    fn engine_lost(&mut self) {
+        self.engine = None;
+        let time = self.ctx.input(|i| i.time);
+        let again = time - self.crashed_at < CRASH_LOOP;
+        self.crashed_at = time;
+        if again || !matches!(self.state, State::Open) {
+            if !matches!(self.state, State::Failed(_)) {
+                self.state = State::Failed(self.texts.get("error-engine-stopped"));
+            }
+            return;
+        }
+        let path = self.file.path.clone();
+        let backup = self.session.as_ref().map(|session| session.file(self.doc));
+        let backup = backup.filter(|file| file.exists());
+        let backup = backup.or_else(|| self.recovered.as_ref().map(|o| o.file.clone()));
+        let restored = backup.is_some();
+        let lost = self.file.modified && self.file.changes > self.file.requested;
+        self.file.lock = None;
+        self.start(backup.clone().or_else(|| path.clone()), path);
+        if let Some(file) = backup {
+            self.file.unsaved = true;
+            self.recovered = Some(Orphan {
+                file,
+                original: None,
+            });
+        }
+        self.notice = Some(self.texts.get(match (restored, lost) {
+            (true, false) => "restarted-restored",
+            (true, true) => "restarted-partly",
+            (false, true) => "restarted-lost",
+            (false, false) => "restarted",
+        }));
+    }
+
+    // --- The engine ------------------------------------------------------
+
+    fn send(&mut self, request: &Request) {
+        if let Some(engine) = &mut self.engine {
+            engine.send(request);
+        }
+    }
+
+    fn calc(&mut self, request: CalcRequest) {
+        let doc = self.doc;
+        self.send(&Request::Calc { doc, request });
+    }
+
+    fn edit(&mut self, edit: Edit) {
+        if !matches!(self.state, State::Open) {
+            return;
+        }
+        let moves = matches!(&edit, Edit::CommandWith { name, .. } if name == ".uno:GoToCell");
+        if app::input::changes_content(&edit) && !moves {
+            self.mark_changed();
+        }
+        let doc = self.doc;
+        self.send(&Request::Edit { doc, edit });
+    }
+
+    fn ask(&mut self, name: &str, arguments: &Value, want: Want) {
+        if !matches!(self.state, State::Open) {
+            return;
+        }
+        if self.asked.is_empty() {
+            self.heard = Instant::now();
+        }
+        self.next_ask += 1;
+        let id = self.next_ask;
+        self.asked.insert(id, want);
+        self.calc(CalcRequest::Ask {
+            id,
+            name: name.to_owned(),
+            arguments: arguments.to_string(),
+        });
+    }
+
+    /// The buttons of filters move with what is above them.
+    fn filters_changed(&mut self) {
+        self.filters_due = Some(self.ctx.input(|i| i.time) + 0.05);
+    }
+
+    fn receive(&mut self) {
+        loop {
+            let Some(engine) = &self.engine else { return };
+            match engine.replies.try_recv() {
+                Ok(reply) => {
+                    self.heard = Instant::now();
+                    self.handle(reply);
+                }
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => return self.engine_lost(),
+            }
+        }
+    }
+
+    fn handle(&mut self, reply: Reply) {
+        let current = self.doc;
+        match reply {
+            Reply::Fatal { message } => {
+                let message = self.texts.with("error-engine-start", "detail", &message);
+                self.state = State::Failed(message);
+            }
+            Reply::Failed { doc, message } if doc == current => {
+                let message = self.texts.with("error-open", "detail", &message);
+                self.state = State::Failed(message);
+            }
+            Reply::Opened {
+                doc, width, height, ..
+            } if doc == current => {
+                self.state = State::Open;
+                self.grid.used = (width, height);
+                self.filters_changed();
+            }
+            Reply::Resized {
+                doc, width, height, ..
+            } if doc == current => self.grid.used = (width, height),
+            Reply::Calc { doc, reply } if doc == current => self.handle_calc(reply),
+            Reply::Invalidated { doc, area, .. } if doc == current => self.grid.invalidate(area),
+            Reply::Cursor { doc, area } if doc == current => self.grid.caret = Some(area),
+            Reply::Selection { doc, areas } if doc == current => self.grid.blocks = areas,
+            Reply::Modified { doc, modified } if doc == current => self.file.modified = modified,
+            Reply::Fonts { doc, json } if doc == current => {
+                let json: Value = serde_json::from_str(&json).unwrap_or_default();
+                let fonts = json["commandValues"].as_object();
+                self.fonts = fonts.into_iter().flat_map(|f| f.keys().cloned()).collect();
+                self.fonts.sort_by_key(|name| name.to_lowercase());
+            }
+            Reply::State {
+                doc,
+                command,
+                value,
+            } if doc == current => {
+                if command.starts_with("FreezePanes") {
+                    self.states.0.insert(command, value);
+                    // "1 / 0": the count, then the number of the sheet.
+                    let count = |name| {
+                        let value = self.states.value(name);
+                        let count = value.split('/').next().unwrap_or_default();
+                        count.trim().parse().unwrap_or_default()
+                    };
+                    let (columns, rows) = (count("FreezePanesColumn"), count("FreezePanesRow"));
+                    self.grid.freeze(columns, rows);
+                } else {
+                    self.states.0.insert(command, value);
+                }
+            }
+            Reply::Copied { doc, text } if doc == current => {
+                self.translator.copied(&text);
+                self.ctx.copy_text(text);
+            }
+            Reply::Saved {
+                doc, path, error, ..
+            } if doc == current => self.saved(path, error),
+            Reply::Exported { doc, path, error } if doc == current => {
+                self.notice = Some(match error {
+                    Some(error) => self.texts.with("save-failed", "detail", &error),
+                    None => {
+                        let name = path.file_name().unwrap_or_default().to_string_lossy();
+                        self.texts.with("exported", "name", &name)
+                    }
+                });
+            }
+            Reply::BackedUp { doc, error } if doc == current && error.is_some() => {
+                // Tried again after the next pause.
+                self.file.requested = 0;
+                self.file.last_change = self.ctx.input(|i| i.time);
+            }
+            // Replies for a document that has been replaced, and Writer's.
+            _ => {}
+        }
+    }
+
+    fn handle_calc(&mut self, reply: CalcReply) {
+        match reply {
+            CalcReply::Sheets { active, sheets } => {
+                self.sheets = sheets;
+                self.grid.show_sheet(active);
+                self.filters_changed();
+            }
+            CalcReply::Geometry {
+                sheet,
+                columns,
+                rows,
+                density,
+            } => {
+                self.grid.set_geometry(sheet, columns, rows, density);
+                self.filters_changed();
+            }
+            CalcReply::Tile {
+                sheet,
+                tile,
+                pixels,
+            } => self.grid.tile_arrived(&self.ctx, sheet, tile, &pixels),
+            CalcReply::Cell(cell) => self.grid.set_cell(cell),
+            CalcReply::Address(address) => {
+                self.grid.range = lines::parse_range(&address);
+                self.address = address;
+            }
+            CalcReply::Formula(formula) => self.formula = formula,
+            CalcReply::Choice(button) => self.grid.choice = button,
+            // We draw and drag the square ourselves.
+            CalcReply::FillHandle(_) => {}
+            CalcReply::Refused { title } => {
+                self.notice = Some(self.texts.with("refused", "title", &title));
+            }
+            CalcReply::Answer { id, json } => {
+                let json: Value = serde_json::from_str(&json).unwrap_or_default();
+                let Some(want) = self.asked.remove(&id) else {
+                    return;
+                };
+                if let Some(error) = json["Error"].as_str() {
+                    self.notice = Some(self.texts.with("helper-failed", "detail", error));
+                    return;
+                }
+                self.answered(want, &json["Result"]);
+            }
+        }
+    }
+
+    fn answered(&mut self, want: Want, result: &Value) {
+        match want {
+            Want::Nothing => self.filters_changed(),
+            Want::Form(form) => {
+                let open = forms::Open::new(form, result, &self.texts);
+                self.dialog = Some(Dialog::Form(open));
+            }
+            Want::Tell(message) => {
+                let values: Vec<(&str, String)> = result
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .map(|(name, value)| (name.as_str(), value.to_string()))
+                    .collect();
+                let values: Vec<(&str, &str)> =
+                    values.iter().map(|(n, v)| (*n, v.as_str())).collect();
+                self.notice = Some(self.texts.with_all(message, &values));
+                self.filters_changed();
+            }
+            Want::FormatCells(tab) => {
+                let dialog = FormatCells::new(result, tab);
+                self.dialog = Some(Dialog::FormatCells(Box::new(dialog)));
+            }
+            Want::Filters => {
+                let number = |value: &Value| value.as_i64().unwrap_or_default() as i32;
+                let pivots = result["Pivots"].as_array().into_iter().flatten();
+                self.grid.pivots = pivots
+                    .filter_map(|range| lines::parse_range(range.as_str()?))
+                    .collect();
+                let filters = result["Filters"].as_array().into_iter().flatten();
+                self.grid.filters = filters
+                    .map(|filter| Filter {
+                        range: filter["Range"].as_str().unwrap_or_default().to_owned(),
+                        row: number(&filter["Row"]),
+                        first: number(&filter["First"]),
+                        last: number(&filter["Last"]),
+                    })
+                    .collect();
+            }
+            Want::FilterValues => {
+                if let Some(popup) = &mut self.popup {
+                    popup.answered(result);
+                }
+            }
+        }
+    }
+
+    // --- Commands --------------------------------------------------------
+
+    fn perform(&mut self, act: Act) {
+        match act {
+            Act::Run(command) => self.run_command(command),
+            Act::Uno { name, arguments } => self.edit(Edit::CommandWith {
+                name: name.to_owned(),
+                arguments,
+            }),
+            Act::Ask { name, arguments } => {
+                self.mark_changed();
+                self.ask(name, &arguments, Want::Nothing);
+            }
+            Act::Edit(edit) => self.edit(edit),
+            Act::Sheet(number) => self.show_sheet(number),
+            Act::Rename(name) => {
+                self.dialog = Some(Dialog::Rename(name.clone(), name, true));
+            }
+        }
+    }
+
+    fn show_sheet(&mut self, number: i32) {
+        self.finish_editing();
+        self.calc(CalcRequest::Sheet(number));
+    }
+
+    /// What is being typed counts, as when leaving a cell in Excel.
+    fn finish_editing(&mut self) {
+        if self.grid.editing {
+            // Return, with the cell the cursor goes to left out of it.
+            self.edit(Edit::Key {
+                character: 13,
+                code: 1280,
+            });
+        }
+    }
+
+    fn run_command(&mut self, command: &'static Command) {
+        let open = matches!(self.state, State::Open);
+        match command.run {
+            Run::Own(own) => self.run_own(own, open),
+            _ if !open => {}
+            Run::Uno(name) => self.edit(Edit::Command(name.to_owned())),
+            Run::UnoWith(name, arguments) => self.edit(Edit::CommandWith {
+                name: name.to_owned(),
+                arguments: arguments.to_owned(),
+            }),
+            Run::Ask(name, arguments) => {
+                self.mark_changed();
+                let arguments = serde_json::from_str(arguments).unwrap_or_default();
+                self.ask(name, &arguments, Want::Nothing);
+            }
+            Run::Form(form) => match form.read {
+                "" => self.answered(Want::Form(form), &Value::Null),
+                read => self.ask(read, &json!({}), Want::Form(form)),
+            },
+        }
+    }
+
+    fn run_own(&mut self, own: Own, open: bool) {
+        match own {
+            Own::New => self.new_document(),
+            Own::Open => self.request(After::ChooseFile),
+            Own::Close => self.request(After::CloseDocument),
+            Own::ZoomIn => self
+                .grid
+                .set_zoom(((self.grid.zoom * 10.0).floor() + 1.0) / 10.0),
+            Own::ZoomOut => self
+                .grid
+                .set_zoom(((self.grid.zoom * 10.0).ceil() - 1.0) / 10.0),
+            Own::Zoom100 => self.grid.set_zoom(1.0),
+            Own::FormulaBar => self.show_formula ^= true,
+            // The rest needs a document.
+            _ if !open => {}
+            Own::Save => self.save(),
+            Own::SaveAs => self.save_as(),
+            Own::ExportPdf => self.export_pdf(),
+            Own::Cut => self.edit(Edit::Cut),
+            Own::Copy => self.edit(Edit::Copy),
+            Own::Paste => self.ctx.send_viewport_cmd(ViewportCommand::RequestPaste),
+            Own::FormatCells(tab) => self.ask("cell", &json!({}), Want::FormatCells(tab)),
+            Own::FontStep { up } => {
+                let current = self.states.value("FontHeight").parse().unwrap_or(11.0);
+                let size = app::commands::next_size(current, up);
+                self.perform(Act::font_size(&size.to_string()));
+            }
+            Own::InsertSheet => {
+                let index = self.grid.sheet + 1;
+                let mut number = self.sheets.len() + 1;
+                let mut name = String::new();
+                while name.is_empty() || self.sheets.iter().any(|s| s.name == name) {
+                    let count = number.to_string();
+                    name = self.texts.with("sheet-name", "number", &count);
+                    number += 1;
+                }
+                let arguments = json!({"Name": name, "Index": index});
+                self.perform(Act::ask("sheet_insert", arguments));
+            }
+            Own::NextSheet | Own::PreviousSheet => {
+                let step = if own == Own::NextSheet { 1 } else { -1 };
+                let mut number = self.grid.sheet + step;
+                while let Some(sheet) = self.sheets.get(number as usize) {
+                    if sheet.visible {
+                        return self.show_sheet(number);
+                    }
+                    number += step;
+                }
+            }
+            Own::Chart(kind) => {
+                let name = self.texts.get("chart-name");
+                self.perform(Act::ask("chart", json!({"Kind": kind, "Name": name})));
+            }
+        }
+    }
+
+    fn act_on(&mut self, action: Action) {
+        match action {
+            Action::Edit(edit) => {
+                // A click elsewhere ends what is typed into the formula bar.
+                self.edit(edit);
+            }
+            Action::Select(cells) => self.go_to(&cells),
+            Action::SelectAll => self.run("select-all"),
+            Action::Fill { source, target } => {
+                let arguments = json!({"Source": source.name(), "Target": target.name()});
+                self.perform(Act::ask("fill", arguments));
+            }
+            Action::Resize {
+                columns,
+                first,
+                last,
+                size,
+            } => {
+                // From twips to 1/100 mm.
+                let size = size.map_or(0, |s| ((f64::from(s) * 127.0 / 72.0) as i64).max(1));
+                let (range, name) = match columns {
+                    true => (((first, 0), (last, 0)), "Width"),
+                    false => (((0, first), (0, last)), "Height"),
+                };
+                let range = lines::Range {
+                    first: range.0,
+                    last: range.1,
+                };
+                let mut arguments = json!({"Range": range.name()});
+                arguments[name] = size.into();
+                self.perform(Act::ask("size", arguments));
+            }
+            Action::Filter { index, column } => self.open_filter(index, column),
+            Action::Choose => self.choose(),
+        }
+    }
+
+    fn open_filter(&mut self, index: usize, column: i32) {
+        let Some(filter) = self.grid.filters.get(index).cloned() else {
+            return;
+        };
+        let at = self.cell_rect(column, filter.row).left_bottom();
+        let popup = Popup::new(filter, column, at);
+        let question = popup.question();
+        self.popup = Some(popup);
+        self.ask("filter_values", &question, Want::FilterValues);
+    }
+
+    /// The list of the active cell: a filter, or what the validation allows.
+    fn choose(&mut self) {
+        let Some(cell) = self.grid.cell else { return };
+        let on = |f: &Filter| f.row == cell.row && (f.first..=f.last).contains(&cell.column);
+        if let Some(index) = self.grid.filters.iter().position(on) {
+            self.open_filter(index, cell.column);
+        }
+        // The list of a validation is work package K12.
+    }
+
+    // --- Drawing ---------------------------------------------------------
+
+    fn is_busy(&self) -> bool {
+        self.confirm.is_some()
+            || self.overwrite.is_some()
+            || self.dialog.is_some()
+            || self.popup.is_some()
+            || !self.orphans.is_empty()
+    }
+
+    fn keys(&mut self, ctx: &egui::Context) {
+        // A text field gets its own keys; only commands of the window remain.
+        let elsewhere = !self.focused && ctx.memory(|m| m.focused()).is_some();
+        for i in 0..self.shortcuts.len() {
+            let (modifiers, key, command) = self.shortcuts[i];
+            if elsewhere && !matches!(command.run, Run::Own(_)) {
+                continue;
+            }
+            if ctx.input_mut(|input| input.consume_key(modifiers, key)) {
+                self.run_command(command);
+            }
+        }
+    }
+
+    /// Keys, clipboard and input method while the sheet has the keyboard.
+    fn typed(&mut self, ui: &Ui) {
+        for event in ui.input(|i| i.events.clone()) {
+            if let Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } = event
+            {
+                if key == Key::ArrowDown && modifiers.alt {
+                    self.choose();
+                    continue;
+                }
+                if let Some(code) = grid::function_key(key).filter(|_| modifiers.is_none()) {
+                    self.edit(Edit::Key { character: 0, code });
+                    continue;
+                }
+            }
+            match self.translator.translate(&event) {
+                // LibreOffice would ask how to import it, see the engine.
+                Some(Edit::Paste(text)) if !self.grid.editing => {
+                    self.perform(Act::ask("paste_text", json!({"Text": text})));
+                }
+                Some(Edit::Paste(text)) => {
+                    let line = text.lines().next().unwrap_or_default().to_owned();
+                    self.edit(Edit::Paste(line));
+                }
+                Some(edit) => self.edit(edit),
+                None => {}
+            }
+        }
+    }
+
+    fn formula_bar(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            let mut address = self.address_typed.clone().unwrap_or(self.address.clone());
+            let name = ui.add(egui::TextEdit::singleline(&mut address).desired_width(90.0));
+            dialogs::named(&name, self.texts.get("name-box"));
+            if name.has_focus() {
+                self.address_typed = Some(address.clone());
+            }
+            if name.lost_focus() {
+                self.address_typed = None;
+                if ui.input(|i| i.key_pressed(Key::Enter)) {
+                    self.go_to(&address.to_uppercase());
+                }
+            }
+            ui.separator();
+            let mut formula = self.formula_typed.clone().unwrap_or(self.formula.clone());
+            let field = egui::TextEdit::singleline(&mut formula)
+                .desired_width(f32::INFINITY)
+                .font(egui::TextStyle::Monospace);
+            let field = ui.add(field);
+            dialogs::named(&field, self.texts.get("formula-bar"));
+            if field.gained_focus() && self.grid.editing {
+                // The text comes along; LibreOffice stops editing.
+                self.edit(Edit::Key {
+                    character: 0,
+                    code: 1281,
+                });
+            }
+            if field.has_focus() {
+                self.formula_typed = Some(formula.clone());
+            }
+            if field.lost_focus()
+                && let Some(typed) = self.formula_typed.take()
+                && !ui.input(|i| i.key_pressed(Key::Escape))
+                && typed != self.formula
+            {
+                self.enter(&typed);
+                if ui.input(|i| i.key_pressed(Key::Enter)) {
+                    self.edit(Edit::Key {
+                        character: 0,
+                        code: 1024,
+                    });
+                }
+            }
+        });
+    }
+
+    fn sheet_tabs(&mut self, ui: &mut Ui, out: &mut Vec<Act>) {
+        egui::ScrollArea::horizontal().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for (number, sheet) in self.sheets.iter().enumerate() {
+                    if !sheet.visible {
+                        continue;
+                    }
+                    let number = number as i32;
+                    let on = number == self.grid.sheet;
+                    let tab = ui.selectable_label(on, &sheet.name);
+                    if tab.double_clicked() {
+                        out.push(Act::Rename(sheet.name.clone()));
+                    } else if tab.clicked() || tab.secondary_clicked() {
+                        out.push(Act::Sheet(number));
+                    }
+                    tab.context_menu(|ui| self.sheet_menu(ui, number, sheet, out));
+                }
+                let plus = ui.button("+").on_hover_text(self.texts.get("insert-sheet"));
+                if plus.clicked() {
+                    out.push(Act::Run(command("insert-sheet")));
+                }
+            });
+        });
+    }
+
+    fn sheet_menu(&self, ui: &mut Ui, number: i32, sheet: &Sheet, out: &mut Vec<Act>) {
+        let name = &sheet.name;
+        let count = self.sheets.len() as i32;
+        let copy = format!("{name} (2)");
+        let entries = [
+            ("sheet-rename", true, Act::Rename(name.clone())),
+            (
+                "sheet-delete",
+                count > 1,
+                Act::ask("sheet_remove", json!({"Name": name})),
+            ),
+            (
+                "sheet-left",
+                number > 0,
+                Act::ask("sheet_move", json!({"Name": name, "Index": number - 1})),
+            ),
+            (
+                "sheet-right",
+                number + 1 < count,
+                Act::ask("sheet_move", json!({"Name": name, "Index": number + 2})),
+            ),
+            (
+                "sheet-copy",
+                true,
+                Act::ask(
+                    "sheet_move",
+                    json!({"Name": name, "Index": number + 1, "Copy": true, "New": copy}),
+                ),
+            ),
+            (
+                "sheet-hide",
+                count > 1,
+                Act::ask("sheet_show", json!({"Name": name, "Visible": false})),
+            ),
+        ];
+        for (key, possible, act) in entries {
+            let entry = egui::Button::new(self.texts.get(key));
+            if ui.add_enabled(possible, entry).clicked() {
+                out.push(act);
+                ui.close();
+            }
+        }
+        for hidden in self.sheets.iter().filter(|s| !s.visible) {
+            let label = self.texts.with("sheet-show", "name", &hidden.name);
+            if ui.button(label).clicked() {
+                let arguments = json!({"Name": hidden.name, "Visible": true});
+                out.push(Act::ask("sheet_show", arguments));
+                ui.close();
+            }
+        }
+    }
+
+    fn status(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            let key = if self.grid.editing {
+                "status-edit"
+            } else {
+                "status-ready"
+            };
+            ui.label(self.texts.get(key));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let mut zoom = self.grid.zoom;
+                ui.label(format!("{:.0} %", zoom * 100.0));
+                let slider = egui::Slider::new(&mut zoom, ZOOM_MIN..=ZOOM_MAX);
+                if ui.add(slider.logarithmic(true).show_value(false)).changed() {
+                    self.grid.set_zoom(zoom);
+                }
+                ui.separator();
+                ui.label(self.states.value("StateTableCell"));
+            });
+        });
+    }
+
+    fn dialogs(&mut self, ctx: &egui::Context) {
+        if let Some(popup) = &mut self.popup {
+            let mut out = Vec::new();
+            if !popup.show(ctx, &self.texts, &mut out) {
+                self.popup = None;
+            }
+            for act in out {
+                self.perform(act);
+            }
+        }
+        let keep = match &mut self.dialog {
+            None => true,
+            Some(Dialog::Form(open)) => {
+                let form = open.form;
+                let mut values = None;
+                let keep = open.show(ctx, &self.texts, &mut values);
+                if let Some(values) = values {
+                    self.submit(form, values);
+                }
+                keep
+            }
+            Some(Dialog::FormatCells(dialog)) => {
+                let mut out = Vec::new();
+                let keep = dialog.show(ctx, &self.texts, &self.fonts, &mut out);
+                for (name, arguments) in out {
+                    self.perform(Act::ask(name, arguments));
+                }
+                keep
+            }
+            Some(Dialog::Rename(old, new, fresh)) => {
+                let mut shape = Shape::new(self.texts.get("sheet-rename"), 300.0);
+                // What Excel forbids in the name of a sheet.
+                let wrong = |c: char| "\\/?*[]:".contains(c);
+                shape.ok_enabled = !new.trim().is_empty()
+                    && new.chars().count() <= 31
+                    && !new.contains(wrong)
+                    && !self.sheets.iter().any(|s| s.name == *new && s.name != *old);
+                let first = std::mem::take(fresh);
+                let answer = dialogs::modal(ctx, &self.texts, shape, first, |ui| {
+                    dialogs::field(ui, new, 280.0, first);
+                });
+                if answer == Some(Answer::Ok) {
+                    let arguments = json!({"Name": old.clone(), "New": new.trim()});
+                    self.perform(Act::ask("sheet_rename", arguments));
+                }
+                answer.is_none()
+            }
+        };
+        if !keep {
+            self.dialog = None;
+        }
+    }
+
+    fn submit(&mut self, form: &'static forms::Form, values: Map<String, Value>) {
+        if form.run.starts_with(".uno:") {
+            let values: Vec<(&str, &str, Value)> = values
+                .iter()
+                .map(|(name, value)| (name.as_str(), "string", value.clone()))
+                .collect();
+            return self.perform(Act::uno(form.run, &values));
+        }
+        self.mark_changed();
+        let want = match form.done {
+            "" => Want::Nothing,
+            message => Want::Tell(message),
+        };
+        self.ask(form.run, &values.into(), want);
+    }
+
+    /// The questions about unsaved, changed and recovered files.
+    fn questions(&mut self, ctx: &egui::Context) {
+        if let Some(after) = self.confirm.clone() {
+            let text = self.texts.with("unsaved-text", "name", &self.name());
+            let mut shape = Shape::new(self.texts.get("unsaved-title"), 440.0);
+            shape.ok = Some(self.texts.get("unsaved-save"));
+            shape.second = Some(self.texts.get("unsaved-discard"));
+            if let Some(answer) = self.question(ctx, "unsaved", shape, &text) {
+                self.confirm = None;
+                match answer {
+                    Answer::Ok => {
+                        self.after_save = Some(after);
+                        self.save();
+                    }
+                    Answer::Extra => {
+                        self.file.modified = false;
+                        self.file.unsaved = false;
+                        self.go_on(after);
+                    }
+                    Answer::Cancel => {}
+                }
+            }
+        } else if let Some(path) = self.overwrite.clone() {
+            let text = self.texts.with("changed-text", "name", &self.name());
+            let mut shape = Shape::new(self.texts.get("changed-title"), 440.0);
+            shape.ok = Some(self.texts.get("save-as"));
+            shape.second = Some(self.texts.get("changed-overwrite"));
+            if let Some(answer) = self.question(ctx, "overwrite", shape, &text) {
+                self.overwrite = None;
+                match answer {
+                    Answer::Ok => self.save_as(),
+                    Answer::Extra => {
+                        self.file.seen = stamp(&path);
+                        self.save_to(path);
+                    }
+                    Answer::Cancel => self.after_save = None,
+                }
+            }
+        } else if let Some(orphan) = self.orphans.first().cloned() {
+            let name = orphan.original.as_deref().and_then(Path::file_name);
+            let name = name.map(|n| n.to_string_lossy().into_owned());
+            let name = name.unwrap_or_else(|| self.texts.get("untitled-sheet"));
+            let text = self.texts.with("recovery-text", "name", &name);
+            let mut shape = Shape::new(self.texts.get("recovery-title"), 440.0);
+            shape.ok = Some(self.texts.get("recovery-restore"));
+            shape.second = Some(self.texts.get("recovery-discard"));
+            shape.cancel = Some(self.texts.get("recovery-later"));
+            match self.question(ctx, "recovery", shape, &text) {
+                Some(Answer::Ok) => {
+                    // The others are offered at the next start.
+                    self.orphans.clear();
+                    self.load(Some(orphan.file.clone()), orphan.original.clone());
+                    self.file.unsaved = true;
+                    self.recovered = Some(orphan);
+                }
+                Some(Answer::Extra) => {
+                    orphan.remove();
+                    self.orphans.remove(0);
+                }
+                Some(Answer::Cancel) => self.orphans.clear(),
+                None => {}
+            }
+        }
+    }
+
+    fn question(
+        &mut self,
+        ctx: &egui::Context,
+        which: &'static str,
+        mut shape: Shape,
+        text: &str,
+    ) -> Option<Answer> {
+        let fresh = self.question.replace(which) != Some(which);
+        shape.focus_ok = true;
+        let answer = dialogs::modal(ctx, &self.texts, shape, fresh, |ui| {
+            ui.label(text);
+        });
+        if answer.is_some() {
+            self.question = None;
+        }
+        answer
+    }
+
+    /// Draws the whole window into `ui`.
+    pub fn show(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        self.receive();
+        if ctx.input(|i| i.viewport().close_requested()) && !self.closing && self.is_modified() {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.confirm = Some(After::CloseWindow);
+        }
+        if let Some(due) = self.filters_due {
+            let wait = due - ctx.input(|i| i.time);
+            if wait <= 0.0 {
+                self.filters_due = None;
+                self.ask("filters", &json!({}), Want::Filters);
+            } else {
+                ctx.request_repaint_after(Duration::from_secs_f64(wait));
+            }
+        }
+        if !self.asked.is_empty() {
+            if self.heard.elapsed() > STUCK {
+                self.asked.clear();
+                self.kill_engine();
+            }
+            ctx.request_repaint_after(Duration::from_secs(5));
+        }
+        let busy = self.is_busy();
+        if !busy {
+            let dropped =
+                ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
+            if let Some(path) = dropped {
+                self.open(path);
+            }
+            self.keys(&ctx);
+        }
+
+        let mut out = Vec::new();
+        let open = matches!(self.state, State::Open);
+        egui::Panel::top("ribbon").show(ui, |ui| {
+            let mut draw = Draw {
+                texts: &self.texts,
+                states: &self.states,
+                fonts: &self.fonts,
+                out: &mut out,
+            };
+            self.ribbon.show(ui, open, &mut draw);
+        });
+        if let Some(notice) = self.notice.clone() {
+            egui::Panel::top("notice").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.colored_label(ui.visuals().warn_fg_color, notice);
+                    if ui.button(self.texts.get("close-notice")).clicked() {
+                        self.notice = None;
+                    }
+                });
+            });
+        }
+        if open && self.show_formula {
+            egui::Panel::top("formula").show(ui, |ui| self.formula_bar(ui));
+        }
+        if open {
+            egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
+            egui::Panel::bottom("sheets").show(ui, |ui| self.sheet_tabs(ui, &mut out));
+        }
+        let mut actions = Vec::new();
+        let was_focused = self.focused;
+        self.focused = false;
+        let empty = egui::CentralPanel::default().frame(egui::Frame::new());
+        empty.show(ui, |ui| match &self.state {
+            State::Empty => {
+                ui.centered_and_justified(|ui| ui.label(self.texts.get("open-hint")));
+            }
+            State::Loading => {
+                ui.centered_and_justified(|ui| ui.spinner());
+            }
+            State::Failed(message) => {
+                let color = ui.visuals().error_fg_color;
+                ui.centered_and_justified(|ui| ui.colored_label(color, message));
+            }
+            State::Open => {
+                let Some(engine) = &mut self.engine else {
+                    return;
+                };
+                let mut draw = Draw {
+                    texts: &self.texts,
+                    states: &self.states,
+                    fonts: &self.fonts,
+                    out: &mut out,
+                };
+                let menu = |ui: &mut Ui| {
+                    for id in CELL_MENU {
+                        match id {
+                            "" => drop(ui.separator()),
+                            id => draw.entry(ui, id),
+                        }
+                    }
+                };
+                let mut send = |request: &Request| engine.send(request);
+                let (did, focused, cells) =
+                    self.grid
+                        .show(ui, &self.texts, self.doc, !busy, &mut send, menu);
+                actions = did;
+                self.focused = focused;
+                self.cells = cells;
+            }
+        });
+        if !busy {
+            for action in actions {
+                self.act_on(action);
+            }
+            // The key that has just left a text field is not for the sheet.
+            if self.focused && was_focused {
+                self.typed(ui);
+            }
+        }
+        for act in out {
+            self.perform(act);
+        }
+        self.back_up();
+        self.dialogs(&ctx);
+        self.questions(&ctx);
+        let star = if self.is_modified() { "*" } else { "" };
+        let title = format!("{}{star} – LibreGui Calc", self.name());
+        if title != self.title {
+            ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+    }
+}
+
+/// The menu of a right click on cells; "" is a line.
+const CELL_MENU: [&str; 15] = [
+    "cut",
+    "copy",
+    "paste",
+    "paste-values",
+    "",
+    "insert-rows",
+    "insert-columns",
+    "delete-rows",
+    "delete-columns",
+    "clear-contents",
+    "",
+    "sort-ascending",
+    "sort-descending",
+    "",
+    "format-cells",
+];
+
+impl eframe::App for SheetEditor {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use fluent_bundle::FluentResource;
+
+    use super::*;
+
+    /// Messages and their attributes.
+    fn keys(source: &str) -> BTreeSet<String> {
+        assert!(FluentResource::try_new(source.to_owned()).is_ok());
+        let mut message = "";
+        let mut keys = BTreeSet::new();
+        for line in source.lines().filter(|line| !line.starts_with('#')) {
+            let Some((key, _)) = line.split_once(" =") else {
+                continue;
+            };
+            if let Some(attribute) = key.strip_prefix("    .") {
+                keys.insert(format!("{message}.{attribute}"));
+            } else if !key.starts_with(' ') {
+                message = key;
+                keys.insert(key.to_owned());
+            }
+        }
+        keys
+    }
+
+    #[test]
+    fn both_languages_define_the_same_messages() {
+        assert_eq!(keys(LANGUAGES[0].1), keys(LANGUAGES[1].1));
+    }
+
+    #[test]
+    fn every_message_in_the_code_exists() {
+        let texts = texts("de");
+        let code = [
+            include_str!("lib.rs"),
+            include_str!("grid.rs"),
+            include_str!("filter.rs"),
+            include_str!("format.rs"),
+            include_str!("ribbon.rs"),
+        ]
+        .concat();
+        // In parts, so that this test does not find itself.
+        for call in ["get", "with", "with_all"] {
+            for rest in code.split(&format!("texts.{call}(\"")).skip(1) {
+                let key = rest.split('"').next().unwrap();
+                assert_ne!(texts.get(key), key, "unknown message");
+            }
+        }
+        // Tables name their messages after these fields.
+        for command in commands::COMMANDS {
+            let Run::Form(form) = command.run else {
+                continue;
+            };
+            let mut used = vec![form.title];
+            if !form.done.is_empty() {
+                used.push(form.done);
+            }
+            for field in form.fields {
+                used.push(field.label);
+                if let forms::Kind::Choice(options) = field.kind {
+                    used.extend(options.iter().map(|(_, key)| key));
+                }
+            }
+            for key in used {
+                assert_ne!(texts.get(key), key, "unknown message");
+            }
+        }
+    }
+}

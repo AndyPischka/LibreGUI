@@ -12,6 +12,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use protocol::DocKind;
+
 pub struct Session {
     directory: PathBuf,
     id: String,
@@ -30,6 +32,14 @@ impl Orphan {
     pub fn remove(&self) {
         let _ = fs::remove_file(&self.file);
         let _ = fs::remove_file(self.file.with_extension("path"));
+    }
+}
+
+/// The format of backups, which keeps everything.
+fn extension(kind: DocKind) -> &'static str {
+    match kind {
+        DocKind::Text => "odt",
+        DocKind::Slides => "odp",
     }
 }
 
@@ -52,19 +62,21 @@ impl Session {
     }
 
     /// Where the backup of document `doc` goes.
-    pub fn file(&self, doc: u32) -> PathBuf {
-        self.directory.join(format!("{}-{doc}.odt", self.id))
+    pub fn file(&self, doc: u32, kind: DocKind) -> PathBuf {
+        let extension = extension(kind);
+        self.directory
+            .join(format!("{}-{doc}.{extension}", self.id))
     }
 
     /// Records where the backed up document belongs.
-    pub fn remember(&self, doc: u32, original: Option<&Path>) {
+    pub fn remember(&self, doc: u32, kind: DocKind, original: Option<&Path>) {
         let text = original.and_then(Path::to_str).unwrap_or_default();
-        let _ = fs::write(self.file(doc).with_extension("path"), text);
+        let _ = fs::write(self.file(doc, kind).with_extension("path"), text);
     }
 
-    pub fn remove(&self, doc: u32) {
+    pub fn remove(&self, doc: u32, kind: DocKind) {
         Orphan {
-            file: self.file(doc),
+            file: self.file(doc, kind),
             original: None,
         }
         .remove();
@@ -82,7 +94,7 @@ pub fn orphans(directory: &Path) -> Vec<Orphan> {
     let entries = fs::read_dir(directory).into_iter().flatten().flatten();
     let mut orphans: Vec<Orphan> = entries
         .map(|entry| entry.path())
-        .filter(|file| file.extension().is_some_and(|e| e == "odt"))
+        .filter(|file| file.extension().is_some_and(|e| e == "odt" || e == "odp"))
         .filter(|file| {
             let name = file
                 .file_name()
@@ -121,11 +133,11 @@ mod tests {
     fn only_backups_of_ended_programs_are_offered() {
         let directory = std::env::temp_dir().join(format!("libregui-b{}", std::process::id()));
         let session = Session::start(&directory).unwrap();
-        fs::write(session.file(1), "x").unwrap();
-        session.remember(1, Some(Path::new("letter.odt")));
+        fs::write(session.file(1, DocKind::Text), "x").unwrap();
+        session.remember(1, DocKind::Text, Some(Path::new("letter.odt")));
         assert_eq!(orphans(&directory), []);
 
-        let file = session.file(1);
+        let file = session.file(1, DocKind::Text);
         drop(session);
         let found = orphans(&directory);
         let original = Some(PathBuf::from("letter.odt"));

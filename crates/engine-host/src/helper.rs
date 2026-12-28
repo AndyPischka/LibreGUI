@@ -11,7 +11,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-const FILES: [(&str, &str); 4] = [
+const FILES: [(&str, &str); 5] = [
     (
         "META-INF/manifest.xml",
         include_str!("../helper/META-INF/manifest.xml"),
@@ -22,6 +22,10 @@ const FILES: [(&str, &str); 4] = [
         include_str!("../helper/ProtocolHandler.xcu"),
     ),
     ("handler.py", include_str!("../helper/handler.py")),
+    (
+        "pythonpath/libregui_slides.py",
+        include_str!("../helper/pythonpath/libregui_slides.py"),
+    ),
 ];
 
 /// Changes whenever a file of the extension does.
@@ -56,7 +60,16 @@ pub fn install(program: &Path, profile: &Path) -> io::Result<()> {
     };
     let profile_url = url::Url::from_file_path(profile)
         .map_err(|()| io::Error::from(io::ErrorKind::InvalidInput))?;
-    let status = Command::new(unopkg)
+    let mut command = Command::new(unopkg);
+    // The window program has no console, so Windows would open one for
+    // unopkg, which is a console program.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let status = command
         .args(["add", "--force", "--suppress-license"])
         .arg(format!("-env:UserInstallation={profile_url}"))
         .arg(&package)

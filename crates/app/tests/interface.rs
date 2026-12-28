@@ -273,11 +273,12 @@ fn tables_are_inserted_and_changed() {
     let (files, mut harness) = new_document("table", "de", 1400.0);
     tab(&mut harness, "Einfügen");
     screenshot(&mut harness, "tab-insert.png");
-    click(&mut harness, "Tabelle     ");
+    click(&mut harness, "Tabelle");
     harness.step();
     screenshot(&mut harness, "table-grid.png");
     // Its centre: six columns, five rows.
-    click(&mut harness, "Tabelle");
+    harness.get_all_by_label("Tabelle").last().unwrap().click();
+    harness.step();
     run_until(&mut harness, "in table", |e| e.context() == "Table");
     text(&mut harness, "Zelle");
     settle(&mut harness);
@@ -371,7 +372,7 @@ fn page_setup_header_footer_and_export() {
     run_until(&mut harness, "two pages", |e| e.page_count() == 2);
 
     tab(&mut harness, "Insert");
-    click(&mut harness, "Page Number     ");
+    click(&mut harness, "Page Number");
     click(&mut harness, "Page Number at Bottom");
     settle(&mut harness);
     click(&mut harness, "Header");
@@ -382,15 +383,15 @@ fn page_setup_header_footer_and_export() {
     let width = editor(&mut harness).document_size().unwrap().0;
     tab(&mut harness, "Layout");
     screenshot(&mut harness, "tab-layout.png");
-    click(&mut harness, "Size     ");
+    click(&mut harness, "Size");
     click(&mut harness, "Paper Size A5");
     run_until(&mut harness, "narrower", |e| {
         e.document_size().is_some_and(|size| size.0 < width)
     });
-    click(&mut harness, "Margins     ");
+    click(&mut harness, "Margins");
     click(&mut harness, "Margins: Narrow");
     settle(&mut harness);
-    click(&mut harness, "Orientation     ");
+    click(&mut harness, "Orientation");
     click(&mut harness, "Landscape");
     state_is(&mut harness, "Orientation", "IsLandscape");
     settle(&mut harness);
@@ -434,7 +435,7 @@ fn a_right_click_offers_the_menu() {
     let (_files, mut harness) = new_document("menu", "de", 1000.0);
     text(&mut harness, "Wort");
     settle(&mut harness);
-    let at = harness.get_by_label("Dokument").rect().center();
+    let at = harness.get_by_label("Dokument").rect().center_top() + egui::vec2(0.0, 200.0);
     harness.event(Event::PointerMoved(at));
     harness.step();
     for pressed in [true, false] {
@@ -488,8 +489,30 @@ fn every_tab_can_be_shown() {
         return;
     }
     for (language, tabs) in [
-        ("de", ["Start", "Einfügen", "Layout", "Ansicht"]),
-        ("en", ["Home", "Insert", "Layout", "View"]),
+        (
+            "de",
+            [
+                "Start",
+                "Einfügen",
+                "Entwurf",
+                "Layout",
+                "Referenzen",
+                "Überprüfen",
+                "Ansicht",
+            ],
+        ),
+        (
+            "en",
+            [
+                "Home",
+                "Insert",
+                "Design",
+                "Layout",
+                "References",
+                "Review",
+                "View",
+            ],
+        ),
     ] {
         let (_files, mut harness) = new_document(&format!("tabs-{language}"), language, 1400.0);
         for (i, name) in tabs.iter().enumerate() {

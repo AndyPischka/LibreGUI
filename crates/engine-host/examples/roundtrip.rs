@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Loads a document, appends a sentence and saves it, to check what survives.
+//! Loads and saves a document to check what survives. Writer gets a sentence
+//! appended; a presentation is saved unchanged.
 //!
 //! Usage: roundtrip <in> <out> <format such as docx or odt>
 
@@ -27,10 +28,12 @@ fn run() -> Result<(), Box<dyn Error>> {
     let document = office.load(&std::path::absolute(input)?)?;
     document.initialize_for_rendering("{}")?;
     let events = document.subscribe()?;
-    document.post_command(c".uno:GoToEndOfDoc")?;
-    while events.recv_timeout(Duration::from_millis(500)).is_ok() {}
-    document.paste_text(" Ergaenzt in LibreOffice.")?;
-    while events.recv_timeout(Duration::from_millis(500)).is_ok() {}
+    if !document.is_presentation()? {
+        document.post_command(c".uno:GoToEndOfDoc")?;
+        while events.recv_timeout(Duration::from_millis(500)).is_ok() {}
+        document.paste_text(" Ergaenzt in LibreOffice.")?;
+        while events.recv_timeout(Duration::from_millis(500)).is_ok() {}
+    }
     document.save_as(&std::path::absolute(output)?, format)?;
     Ok(())
 }

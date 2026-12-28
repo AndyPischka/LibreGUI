@@ -39,7 +39,7 @@ pub fn gui<'a>(backups: PathBuf, language: &'static str) -> Gui<'a> {
                     .get_or_insert_with(|| {
                         Editor::new(
                             ui.ctx(),
-                            env!("CARGO_BIN_EXE_libregui").into(),
+                            env!("CARGO_BIN_EXE_libregui-engine").into(),
                             Texts::new(language),
                             backups.clone(),
                         )
@@ -66,12 +66,15 @@ pub fn run_until(harness: &mut Gui<'_>, what: &str, mut done: impl FnMut(&mut Ed
         if start.elapsed() > Duration::from_secs(60) {
             let editor = editor(harness);
             panic!(
-                "timed out: {what}, error {:?}, notice {:?}, path {:?}, modified {}, complete {}",
+                "timed out: {what}, error {:?}, notice {:?}, path {:?}, modified {}, complete {}, context {:?}, object {:?}, cursor {:?}",
                 editor.error(),
                 editor.notice(),
                 editor.path(),
                 editor.is_modified(),
                 editor.is_complete(),
+                editor.context(),
+                editor.object(),
+                editor.cursor(),
             );
         }
         thread::sleep(Duration::from_millis(10));
@@ -91,6 +94,13 @@ pub fn settle(harness: &mut Gui<'_>) {
 pub fn ready(harness: &mut Gui<'_>) {
     run_until(harness, "document", |editor| {
         editor.is_complete() && editor.cursor().is_some()
+    });
+}
+
+/// A presentation has no text cursor at first.
+pub fn ready_slides(harness: &mut Gui<'_>, count: usize) {
+    run_until(harness, "slides", |editor| {
+        editor.is_complete() && editor.slides().len() == count
     });
 }
 

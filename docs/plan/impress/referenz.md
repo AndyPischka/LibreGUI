@@ -85,6 +85,7 @@ Für „Abschnittsüberschrift“, „Vergleich“, „Inhalt mit Überschrift�
 | Tabelle | `.uno:InsertTable` mit `Columns`, `Rows` long |
 | Textfeld | `.uno:Text`, danach mit der Maus aufziehen; danach ist die Texteingabe an |
 | Diagramm | `.uno:InsertObjectChart` (Beispieldaten) |
+| Formel | `libregui:insert-formula` und `libregui:set-formula`; echte Math-OLE-Objekte, Details in Abschnitt 11 |
 | Link als Textfeld | `.uno:SetHyperlink` mit `Hyperlink.Text`, `Hyperlink.URL` string, `Hyperlink.Type` long 1 |
 | Lage, Größe | `.uno:TransformDialog` mit `TransformPosX`, `TransformPosY`, `TransformWidth`, `TransformHeight` long in Twips; einzelne Werte genügen |
 | Drehen | `.uno:TransformDialog` mit `TransformRotationAngle` long in 1/100 Grad, **gegen** den Uhrzeigersinn, dazu `TransformRotationX`, `TransformRotationY` (Drehpunkt in Twips) |
@@ -115,7 +116,8 @@ Folie mit Formen geht es.
 | `CellVertTop`, `CellVertCenter`, `CellVertBottom` (Text oben, Mitte, unten) | ja | – |
 | `DefaultNumbering` | ja | ja |
 | `DefaultBullet` | **nein** | ja |
-| `ChangeCaseToUpper`, `ChangeCaseToTitleCase`, `ChangeCaseRotateCase` | **nein** | ja (die ersten zwei geprüft) |
+| `ChangeCaseToUpper`, `ChangeCaseToTitleCase`, `ChangeCaseToToggleCase` | **nein** | ja (mit Textselection und `probe` geprüft) |
+| `ChangeCaseRotateCase` | **nein** | in der Probe trotz nachweisbarer Selection ohne Wirkung; nicht verwenden |
 | `OutlineRight`, `OutlineLeft` (Ebene tiefer, höher) | – | ja, in einer Liste |
 | `SpacePara1`, `SpacePara15`, `SpacePara2`, `ParaspaceIncrease` | – | ja |
 | `TextdirectionTopToBottom`, `TextdirectionLeftToRight` | – | ja |
@@ -163,7 +165,7 @@ das Objekt bleibt markiert; ein zweites Esc hebt die Auswahl auf.
 | 14 | `SET_PART` | Nummer der Folie |
 | 39 | `CONTEXT` | `<Dienst> <Kontext>` |
 
-`type`: 1 Gruppe, 16 Text, 20 Titel, 22 Bild, 33 Form, 35 Tabelle.
+`type`: 1 Gruppe, 16 Text, 20 Titel, 22 Bild, 23 OLE (auch Math), 33 Form, 35 Tabelle.
 Kontexte: `DrawPage` nichts markiert, `Draw` Form, `DrawText` Text in einer Form,
 `TextObject` Textplatzhalter, `Graphic`, `Table`, `MultiObject`, `MasterPage`, `NotesPage`,
 `default`.
@@ -175,16 +177,28 @@ Kontexte: `DrawPage` nichts markiert, `Draw` Form, `DrawText` Text in einer Form
 | Folienmaster | `.uno:SlideMasterPage` | `.uno:CloseMasterView` | 1 |
 | Notizenseite (12241 × 15841 Twips) | `.uno:NotesMode` | `.uno:NormalMultiPaneGUI` | 2 |
 
+Raster und Führungslinien werden mit `.uno:GridVisible` und `.uno:HelplinesVisible` umgeschaltet.
+Beide Namen stehen in der installierten Impress-Konfiguration und wurden mit `probe` aufgerufen.
+Das Raster ist auf den exportierten Bildern eindeutig sichtbar. Bei den Führungslinien enthielt die
+Probe keine Linie; ihre Sichtbarkeitsänderung war deshalb bildlich nicht unterscheidbar.
+
 In beiden zeichnet nur `paint_tile`, nicht `paint_part_tile`; `slides::paint` beachtet das.
 
 ## 11. Hilfsbefehle `libregui:`
 
-Stehen in `crates/engine-host/helper/pythonpath/libregui_slides.py`. `All` boolean wirkt
+Stehen in `crates/engine-host/helper/handler.py` und
+`crates/engine-host/helper/pythonpath/libregui_slides.py`. `All` boolean wirkt
 auf alle Folien, sonst auf die aktuelle. Fragen (mit `File`) schreiben JSON in diese Datei.
 
 | Befehl | Argumente |
 |---|---|
+| `flush` | `File`; arbeitet mit `processEventsToIdle` die ausstehende LibreOffice-Warteschlange ab und antwortet danach |
+| `modified` | `File`, optional `Modified` boolean; liest `XModifiable.isModified` oder stellt den Flag ohne Undo-Schritt wieder her und antwortet mit dem tatsächlichen `Modified` |
 | `ask-slide` | `File`. Antwort: alle Felder von `set-slide`, dazu `Layout`, `Visible`, `Notes`, `Background` (-1 = keiner), `Effects` |
+| `ask-show` | `File`. Antwort: `Slides` mit denselben Folieninformationen, dazu `Masters` und `CurrentMaster` |
+| `ask-masters` | `File`. Antwort: `Masters` und `Current` |
+| `ask-outline` | `File`. Antwort: `Slides` mit `Part` und `Rows`; jede Zeile enthält `Text`, `Level` (0–8), `Class` (`TITLE`, `OUTLINE`, `SUBTITLE`, `TEXT`) und `Shape`. Liest `IsPresentationObject`, `ShapeType` und die `NumberingLevel` der Textabsätze |
+| `ask-objects` | `File`. Antwort: `Objects` mit session-gültiger opaker `Id`, `Name`, `Selected`, `Visible`, `ZOrder` und `Depth`. Die ID beruht auf UNO-Objektgleichheit, nicht auf Name, Geometrie oder Position |
 | `set-slide` | `TransitionType`, `TransitionSubtype`, `TransitionFadeColor` long; `TransitionDirection` boolean; `TransitionDuration` float (s); `Change` long (0 Klick, 1 automatisch); `Duration` long (s); `IsFooterVisible`, `IsPageNumberVisible`, `IsDateTimeVisible`, `IsDateTimeFixed` boolean; `FooterText`, `DateTimeText` string; `All` |
 | `slide-background` | `Color` long oder -1; `All` |
 | `slide-notes` | `Text` string |
@@ -192,9 +206,136 @@ auf alle Folien, sonst auf die aktuelle. Fragen (mit `File`) schreiben JSON in d
 | `animate` | `Effect` string `appear`, `fade`, `wipe`; `Duration` float |
 | `order-effect` | `Index` long, `Earlier` boolean |
 | `remove-effect` | `Index` long |
+| `remove-selected-effects` | keine; entfernt die Effekte aller markierten Objekte, mit `probe` geprüft |
+| `duration-effect` | `Index` long, `Duration` float (s); 1,25 s mit `probe` gesetzt und zurückgelesen |
+| `copyformat` | keine; liest die Formatierung des ersten markierten Objekts als typisierte UNO-Werte, ohne Dokumentänderung oder Undo-Schritt |
+| `pasteformat` | `Result` string (Antwortdatei, von der Engine ergänzt); wendet die gemerkten, für alle Ziele schreibbaren Formateigenschaften im selben Dokument an; Geometrie, Namen, Text und Identität bleiben ausgeschlossen. Alte Werte werden vor dem ersten Schreibzugriff gelesen; ein später Fehler macht alle versuchten Änderungen rückgängig |
+| `select-last-shape` | keine; markiert das letzte Objekt der aktuellen Seite direkt über `controller.select`, auch bei hohlen Formen; read-only. Mit `probe` an einem Ring nach Escape und Ereignis 6 geprüft |
+| `select-object` | `Id` string; löst die session-gültige ID auf der aktuellen Seite auf und markiert genau dieses Objekt über `controller.select`; read-only und ohne Dirty-Markierung |
+| `set-object-visibility` | `Id` string, `Visible` boolean; setzt `Visible` und `Printable` gemeinsam. Präsentationsplatzhalter brauchen zusätzlich eine gespeicherte Hilfsebene `LibreGuiHidden:…`, weil LOK ihren Text sonst weiterzeichnet. Die ursprüngliche Ebene samt Flags steht im Namen; `controller.setCurrentPage` auf derselben Seite aktualisiert den LOK-Layer-Cache |
+| `ungroup` | keine; akzeptiert nur eine einzelne `GroupShape`, merkt deren direkte Member samt Dokument und Seite vor `.uno:FormatUngroup` und prüft das Aufheben nach |
+| `regroup` | keine; stellt genau die gemerkten Member auf derselben Seite mit einer `ShapeCollection` und `.uno:FormatGroup` wieder her; fremde Auswahl, falsche Seite und veraltete Member sind No-ops |
+| `copyanimation` | keine; merkt vollständige Klick-/Gruppen-/Effektzweige der markierten Objekte als tiefe UNO-Klone im selben Dokument, read-only und ohne Undo-Schritt. Gruppen sind dabei flache Ziele: Effekte ihrer Member werden nicht rekursiv mitkopiert |
+| `pasteanimation` | `Result` string (Antwortdatei, von der Engine ergänzt); fügt die Klone ein und liest jede neue `Target`-Zuweisung zurück. Eine Quelle darf auf viele Ziele wirken; bei gleicher Anzahl wird in Auswahlreihenfolge zugeordnet, mehrdeutige Fälle bleiben unverändert. Vor dem Anhängen werden alle Klone und Targets geprüft; ein Fehler beim Anhängen entfernt die bereits angehängten Klone wieder |
+| `insert-formula` | `Formula` string; optional `X`, `Y`, `Width`, `Height` long in hmm und `Result` string (Antwortdatei). Erzeugt ein echtes Math-OLE und genau einen Undo-Schritt |
+| `set-formula` | `Id` string, `Formula` string, `Result` string (Antwortdatei). Ändert Quelle und natürlichen Rahmen des aufgelösten Math-Objekts in genau einem Undo-Schritt |
+| `ask-formula` | `File`, optional `Id` string. Antwort: `Found`, `Id`, `Formula`, `CLSID`, `ShapeType`. Ohne `Id` wird genau ein markiertes Math-Objekt gelesen; andernfalls ist das Ergebnis `Found = false` |
 
-Einzeln ausgeführt wurden alle acht. Bei `slide-background` ist `All`, bei `animate` ist
-der Wert `appear` ungeprüft.
+Die Referenz nennt achtundzwanzig Befehle. `appear` wird durch den eigenen Regressionstest
+`appear_animation_survives_save_and_reopen` in `crates/app/tests/impress_catalog.rs`
+gesondert abgedeckt. Format- und Animationsübertragung sind zusätzlich durch echte
+Speichern-/Neuöffnen-Tests in `impress_objects.rs` und `impress_catalog.rs` abgedeckt.
+
+Beide `paste…`-Helfer antworten in `Result` mit `{"Changed": boolean}`. `false` bedeutet
+einen bestätigten sauberen No-op (etwa leere Auswahl, fremdes Dokument oder abgelehnte
+Zuordnung); `true` bedeutet eine Änderung oder einen nicht vollständig rückgängig gemachten
+Teilerfolg. Die Engine wartet auf diese separate Antwort und meldet `Reply::HelperMutated`.
+Nur `Changed = false` ohne Fehler behandelt die App den Aufruf als sauberes No-op; eine
+fehlende oder ungültige Antwort wird konservativ als mögliche Änderung behandelt. Der
+Rollback des Format-Helfers ist zusätzlich mit simulierten späten UNO-Schreibfehlern in
+`target/impress-format-rollback-unit.log` geprüft; die echten UNO-Abläufe decken die
+App-Tests ab.
+
+`Request::PaneData` und `Reply::PaneData` übertragen Gliederung und Objektdaten mit `doc`,
+`pane`, `part` und `generation`. Die Engine antwortet mit der tatsächlich aktuellen Folie und
+fragt bei einem Wechsel nicht die falsche Seite ab. Die App verwirft überholte Generationen,
+fordert eine neueste Antwort mit falscher Folie erneut an und hält Routineaktualisierungen
+stabil, damit Klicks nicht zwischen Down und Up verschwinden. Beide Anfragearten nehmen an den
+Flush-Barrieren für vorherige Eingaben und initiale Metadaten teil. `impress_panes.rs` prüft
+die echten Kürzel, F6 in beide Richtungen, Outline-Navigation, Auswahl ohne Dirty-Flag,
+stabile IDs bei Z-Order sowie sichtbare und gespeicherte Hide/Show-Zustände nach dem Neuöffnen.
+`objects-probe-9` zeigte zusätzlich im Kachelbild und im sauberen PNG-Export nur noch `Title`:
+`First` und `Second` waren ausgeblendet; nach Show waren beide wieder da.
+
+### Math-Formeln, Geometrie und Undo
+
+`insert-formula` erzeugt `com.sun.star.drawing.OLE2Shape`, fügt ihn **zuerst** in die Seite
+ein und setzt erst danach die registry-bestätigte Math-CLSID
+`078B7ABA-54FC-457F-8551-6147E776A997`. Gelesen und geschrieben wird `shape.Model.Formula`.
+Die Erkennung erfolgt über den Dienst `com.sun.star.formula.FormulaProperties`, nicht allein
+über die aktuelle CLSID; dadurch funktionieren auch ältere Math-Dokumente. `Result` ist eine
+separate Antwortdatei: Anders als `File` macht sie den Aufruf nicht read-only und erhält den
+normalen Undo-Kontext. Die App übernimmt das Objekt erst nach nichtleerer ID und exaktem
+Quelltext-Rücklesen.
+
+Math meldet seine visuelle Fläche mit `getMapUnit(1) = 9` in **Twips**, die Foliengeometrie
+dagegen in hmm. `sync_formula_frame` liest die von Math akzeptierte natürliche Fläche und
+rechnet mit `hmm = twips * 2540 / 1440` um. Ein bloßes nachträgliches `shape.Size` streckt die
+Formel nicht proportional; eine künstlich vergrößerte Visual Area lässt sie winzig in einem
+leeren Rahmen. Die echte `a over b`-Formel hat daher nach Export und erneutem Öffnen den
+gemessenen natürlichen Rahmen 178 × 569 Twips bei 2835/2835, nicht die anfänglich angefragte
+Größe 8000 × 3000 hmm.
+
+Direktes `page.add()` und das Setzen von `Formula` erzeugen keine native Undo-Aktion. Die
+Helper registrieren deshalb eigene `XUndoAction`s: Einfügen gibt das Objekt beim Undo frei und
+erzeugt es beim Redo neu; Bearbeiten stellt alten/neuen Quelltext und Rahmen gemeinsam wieder
+her. Unter LibreOfficeKit prüft `ViewShell::ImpSidUndo/Redo` die native View-Shell-ID und
+würde diese Python-Aktionen ablehnen. Die App ergänzt deshalb **nur für Impress** zentral bei
+Tastatur und Menüband die in der SDI deklarierten Argumente:
+
+```text
+.uno:Undo {"Undo":{"type":"unsigned short","value":1},"Repair":{"type":"boolean","value":true}}
+.uno:Redo {"Redo":{"type":"unsigned short","value":1},"Repair":{"type":"boolean","value":true}}
+```
+
+Der normale Dispatch einschließlich Slide-Sorter-Synchronisation bleibt bestehen; Writer wird
+nicht verändert. `target/formula-undo-probe-4.log` und die beiden echten Tests in
+`impress_formula.rs` belegen Einfügen/Bearbeiten, je einen Undo-/Redo-Schritt, ODP-MathML mit
+exaktem `<annotation encoding="StarMath 5.0">…</annotation>`, erneutes Öffnen und Bearbeiten.
+
+**PPTX-Grenze:** Der Export erzeugt natives OMML (`m:oMath`, hier `m:sSup` mit x/y/z) und einen
+EMF-Fallback. PowerPoint 16.0 erkennt daraus über COM `TextFrame2.TextRange.MathZones(1,1)`
+einen Math-Textbereich (`target/formula-powerpoint-probe.log`). LibreOffice 26.8.4 importiert
+dieses AlternateContent dagegen als `CustomShape` (Typ 33), nicht als editierbares Math-OLE.
+Ein editierbarer LibreOffice-PPTX-Roundtrip wird daher **nicht** behauptet; der zweite Test in
+`impress_formula.rs` sichert Export und diese Grenze getrennt.
+
+### Zwischenablage über LibreOfficeKit
+
+`Document::clipboard(None)` fragt alle Flavors über `getClipboard` ab; eine Liste fragt gezielt
+ein MIME ab. Alle zurückgegebenen Arrays, MIME-Strings und Streams werden mit LibreOffices
+generischem `freeError` in dessen C-Runtime freigegeben, nicht mit dem Rust-`free`. Binärdaten
+bleiben im Engine-Prozess. Vor dem Einfügen wird das gewählte Format erneut gelesen und mit dem
+Query-Snapshot verglichen; eine geänderte Zwischenablage wird abgelehnt. Ein Fehler vor
+`paste_bytes` bleibt ein sauberer No-op; `attempted = true` markiert dagegen einen Fehler
+nach dem eigentlichen Paste-Versuch konservativ als mögliche Änderung.
+
+Bei Impress durchläuft sowohl `Edit::Copy` als auch `.uno:Copy` eine eigene Transaktion:
+unbedingter Flush, autoritativ vorherigen `XModifiable`-Stand lesen, Copy-Generation
+beginnen, `.uno:Copy`, Flush, alten Stand ohne Undo-Schritt restaurieren, erneut Flush und
+Generation beenden. Bereits beim Entry in den LibreOffice-Callback erhält jedes Ereignis
+diese Generation. Die Engine verwirft dadurch **nur** copy-markierte `ModifiedStatus`-Meldungen,
+auch wenn sie erst spät in der Queue ankommen; alle anderen Ereignisse und Status bleiben
+unverändert. `Reply::CopyFinished` enthält den vorherigen Stand, Dispatch- und Fehlerstatus.
+Die App führt offene Copies mit Seriennummern in FIFO-Reihenfolge und überschreibt weder
+neuere Edits noch unabhängige Modified-Meldungen. `Copied` wird nur nach erfolgreichem
+Dispatch ausgegeben. Eigene Text-/Objekt-Clipboard-Matcher werden beim Impress-Copy invalidiert;
+natives Paste ist während offener Copies oder ungeklärter Dispatch-Fehler gesperrt und wird
+explizit als Text ausgeführt. Eine batch-lokale Sperre gilt auch für Copy→Paste im selben Frame.
+Ein späterer FIFO-Erfolg löst frühere Unsicherheit auf; Reset invalidiert offene oder
+unaufgelöste Matcher, bevor deren Generationsdaten gelöscht werden. `Edit::Duplicate(area)`
+führt Copy und nur bei Erfolg Paste, Flush, `.uno:TransformDialog` mit Positionsargumenten
+und einen weiteren Flush **in derselben Engine-Transaktion** aus. DuplicateObject und
+Ctrl-Drag verwenden diesen atomaren Pfad; Save, Folienwechsel und andere Requests können
+Paste oder Position nicht dazwischen schieben oder nach einem Fehler ausführen. `Cut` und
+der Writer-Copy-Pfad bleiben außerhalb dieser Transaktion. Unter Windows belegen
+`target/duplicate-atomic-windows-units.log` (Workspace-Check, App 154/154, Engine 14/14 und
+Clippy), `target/copy-clipboard-invalidation-windows-units.log` (`lok` 6/6) und
+`target/duplicate-atomic-windows-real.log` (DuplicateObject und Ctrl-Drag je 1/1) die
+Statusfilterung, Fehler- und Resetfälle, Same-Frame-Sperre, atomare Duplizierung mit
+anschließendem Save, den zuvor roten Stale-Clipboard-Fall und eine echte Eingabe
+unmittelbar nach Copy.
+
+| Angebot im eigenen Dialog | MIME | Probe und Integration |
+|---|---|---|
+| Native Zeichnung | `application/x-openoffice-drawing;windows_formatname="Drawing Format"` | neue Form Typ 33 mit erhaltenem Rahmen |
+| PNG-Bild | `image/png` | neues Bild Typ 22 |
+| Rich Text (RTF) | `text/rtf` | neues Textobjekt, Fettdruck bleibt nachweisbar |
+| Unformatierter Text | `text/plain;charset=utf-8` | neues Textobjekt ohne zusätzlichen Bold-Style |
+
+`application/x-openoffice-embed-source-xml` blieb im Probe ohne Dokumentänderung und wird daher
+nicht angeboten. Der echte App-Test deckt native Form, PNG, RTF, Plain Text, Undo, Cancel und
+eine zwischen Query und OK geänderte Zwischenablage ab.
 
 ## 12. Übergänge
 

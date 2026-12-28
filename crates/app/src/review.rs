@@ -10,7 +10,7 @@ use eframe::egui::{
     self, Color32, Key, Modifiers, Pos2, Rect, RichText, Stroke, TextEdit, Ui, pos2, vec2,
 };
 use protocol::Area;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use crate::commands::Cmd;
@@ -32,11 +32,16 @@ pub struct Comment {
     /// 0 for the first comment of a thread.
     pub parent_id: u32,
     pub author: String,
+    #[serde(alias = "text")]
     html: String,
     resolved: String,
     date_time: String,
     /// "x, y, width, height" in twips.
+    #[serde(alias = "rectangle")]
     anchor_pos: String,
+    /// The slide this comment belongs to; empty in a text document.
+    #[serde(default, deserialize_with = "part_hash")]
+    pub parthash: String,
 }
 
 impl Comment {
@@ -47,6 +52,18 @@ impl Comment {
     pub fn is_resolved(&self) -> bool {
         self.resolved == "true"
     }
+}
+
+/// LibreOffice writes a part hash as a number; accept text from older versions too.
+fn part_hash<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(match Value::deserialize(deserializer)? {
+        Value::String(text) => text,
+        Value::Number(number) => number.to_string(),
+        _ => String::new(),
+    })
 }
 
 /// One tracked change.
@@ -79,11 +96,6 @@ impl Change {
             date(texts, &self.date_time)
         )
     }
-}
-
-#[derive(Deserialize)]
-struct Comments {
-    comments: Vec<Comment>,
 }
 
 #[derive(Deserialize)]
@@ -128,8 +140,18 @@ pub struct Review {
 impl Review {
     /// Returns the command that completes a reply, if one is due.
     pub fn set_comments(&mut self, json: &str) -> Option<Cmd> {
-        match serde_json::from_str::<Comments>(json) {
-            Ok(list) => self.comments = list.comments,
+        match serde_json::from_str::<Value>(json) {
+            Ok(value) => {
+                let entries: Vec<&Value> = match &value["comments"] {
+                    Value::Array(list) => list.iter().collect(),
+                    Value::Object(map) => map.values().collect(),
+                    _ => Vec::new(),
+                };
+                self.comments = entries
+                    .into_iter()
+                    .filter_map(|entry| serde_json::from_value(entry.clone()).ok())
+                    .collect();
+            }
             Err(e) => eprintln!("comments: {e}"),
         }
         let pending = self.pending.as_ref()?;
@@ -158,6 +180,12 @@ impl Review {
         });
     }
 
+    /// Abandons a draft when its slide is no longer current.
+    pub fn cancel_writing(&mut self) {
+        self.writing = None;
+        self.pending = None;
+    }
+
     pub fn is_shown(&self) -> bool {
         !self.comments.is_empty() || self.writing.is_some()
     }
@@ -172,10 +200,12 @@ impl Review {
 
     /// Draws the balloons from `left` on, `origin` being the document's corner
     /// on screen. Returns where they are.
+    #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ui: &mut Ui,
         texts: &Texts,
+        writer: bool,
         origin: Pos2,
         points_per_twip: f32,
         left: f32,
@@ -218,7 +248,7 @@ impl Review {
                 .id_salt(("comment", id))
                 .max_rect(rect.with_max_y(top + 4000.0));
             let response = ui.scope_builder(builder, |ui| {
-                self.balloon(ui, texts, index, out);
+                self.balloon(ui, texts, writer, index, out);
             });
             let drawn = response.response.rect;
             if self.heights.insert(id, drawn.height()) != Some(drawn.height()) {
@@ -236,7 +266,14 @@ impl Review {
     }
 
     /// The thread starting at `index`, or the new comment.
-    fn balloon(&mut self, ui: &mut Ui, texts: &Texts, index: Option<usize>, out: &mut Vec<Cmd>) {
+    fn balloon(
+        &mut self,
+        ui: &mut Ui,
+        texts: &Texts,
+        writer: bool,
+        index: Option<usize>,
+        out: &mut Vec<Cmd>,
+    ) {
         let first = index.map(|i| self.comments[i].clone());
         let resolved = first.as_ref().is_some_and(Comment::is_resolved);
         let fill = BALLOON_FILLS[usize::from(resolved)];
@@ -282,43 +319,49 @@ impl Review {
                     if resolved {
                         continue;
                     }
-                    ui.horizontal(|ui| {
-                        if ui.small_button(texts.get("comment-edit")).clicked() {
-                            self.write(Target::Edit(comment.id), comment.text());
-                        }
-                        // The first one goes with its thread, below.
-                        if number > 0 && ui.small_button(texts.get("comment-delete")).clicked() {
-                            out.push(with_id(".uno:DeleteComment", comment.id));
-                        }
-                    });
+                    if writer {
+                        ui.horizontal(|ui| {
+                            if ui.small_button(texts.get("comment-edit")).clicked() {
+                                self.write(Target::Edit(comment.id), comment.text());
+                            }
+                            // The first one goes with its thread, below.
+                            if number > 0 && ui.small_button(texts.get("comment-delete")).clicked()
+                            {
+                                out.push(with_id(".uno:DeleteComment", comment.id));
+                            }
+                        });
+                    }
                 }
-                if self
-                    .writing
-                    .as_ref()
-                    .is_some_and(|w| w.target == Target::Reply(first.id))
+                if writer
+                    && self
+                        .writing
+                        .as_ref()
+                        .is_some_and(|w| w.target == Target::Reply(first.id))
                 {
                     ui.separator();
                     self.field(ui, texts, out);
                 }
-                ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    if resolved {
-                        ui.label(texts.get("comment-resolved"));
-                        if ui.small_button(texts.get("comment-reopen")).clicked() {
-                            out.push(with_id(".uno:ResolveCommentThread", first.id));
+                if writer {
+                    ui.separator();
+                    ui.horizontal_wrapped(|ui| {
+                        if resolved {
+                            ui.label(texts.get("comment-resolved"));
+                            if ui.small_button(texts.get("comment-reopen")).clicked() {
+                                out.push(with_id(".uno:ResolveCommentThread", first.id));
+                            }
+                        } else {
+                            if ui.small_button(texts.get("comment-reply")).clicked() {
+                                self.write(Target::Reply(first.id), String::new());
+                            }
+                            if ui.small_button(texts.get("comment-resolve")).clicked() {
+                                out.push(with_id(".uno:ResolveCommentThread", first.id));
+                            }
                         }
-                    } else {
-                        if ui.small_button(texts.get("comment-reply")).clicked() {
-                            self.write(Target::Reply(first.id), String::new());
+                        if ui.small_button(texts.get("comment-delete")).clicked() {
+                            out.push(with_id(".uno:DeleteCommentThread", first.id));
                         }
-                        if ui.small_button(texts.get("comment-resolve")).clicked() {
-                            out.push(with_id(".uno:ResolveCommentThread", first.id));
-                        }
-                    }
-                    if ui.small_button(texts.get("comment-delete")).clicked() {
-                        out.push(with_id(".uno:DeleteCommentThread", first.id));
-                    }
-                });
+                    });
+                }
             });
     }
 
@@ -505,6 +548,14 @@ mod tests {
         assert!(done.is_none());
         assert_eq!(review.comments[0].text(), "eins & <zwei>\ndrei");
         assert!(review.comments[0].is_resolved());
+
+        review.set_comments(
+            r#"{"comments":{"comment66":{"id":66,"author":"B","dateTime":"2026-12-27T17:34:00","text":"Folienkommentar","parthash":4,"rectangle":"10, 20, 30, 40"}}}"#,
+        );
+        assert_eq!(review.comments.len(), 1);
+        assert_eq!(review.comments[0].text(), "Folienkommentar");
+        assert_eq!(review.comments[0].parthash, "4");
+        assert_eq!(review.comments[0].anchor_pos, "10, 20, 30, 40");
 
         review.set_changes(
             r#"{ "redlines": [ { "index": 1, "author": "A", "type": "Insert",

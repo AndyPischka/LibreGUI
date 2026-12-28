@@ -1,0 +1,416 @@
+# Excel-Optionen (Datei → Optionen)
+
+> Erzeugt aus Messdaten (Excel 16.0, Build 14334, Oberfläche de-DE). `Tasten` sind die Zugriffstasten im Dialog. „Vorgabe“ ist der Zustand beim Öffnen mit den Testdaten (A1:C4 markiert).
+
+
+## Kategorie „Allgemein“
+
+- *Excel-Optionen*
+  - *Allgemein*
+    - Text: „Allgemeine Optionen für das Arbeiten in Excel“
+    - *Benutzeroberflächenoptionen*
+      - *Bei Verwendung mehrerer Anzeigen*
+        - **Für optimales Aussehen optimieren** (Optionsfeld) `ALT+A` – vorgewählt
+        - **Für Kompatibilität optimieren (Neustart der Anwendung erforderlich)** (Optionsfeld) `ALT+K`
+      - **Minisymbolleiste für die Auswahl anzeigen** (Kontrollkästchen) `ALT+M` – Vorgabe: an
+      - **Optionen für Schnellanalyse anzeigen** (Kontrollkästchen) `ALT+O` – Vorgabe: an
+      - **Livevorschau aktivieren** (Kontrollkästchen) `ALT+L` – Vorgabe: an
+      - **Menüband automatisch reduzieren** (Kontrollkästchen) `ALT+n` – Vorgabe: aus
+      - **Das Microsoft-Suchfeld standardmäßig reduzieren** (Kontrollkästchen) – Vorgabe: aus
+      - **QuickInfo-Format** (Auswahlliste) `ALT+Q` – Vorgabe: Featurebeschreibungen in QuickInfos anzeigen
+    - *Beim Erstellen neuer Arbeitsmappen*
+      - **Diese Schriftart als Standardschriftart verwenden** (Auswahlliste) `ALT+v` – Vorgabe: Schriftart für Textkörper
+      - **Schriftgrad** (Auswahlliste) `ALT+c` – Vorgabe: 11
+      - **Standardansicht für neue Blätter** (Auswahlliste) `ALT+ü` – Vorgabe: Normale Ansicht
+      - **So viele Arbeitsblätter einfügen** (Drehfeld) – Vorgabe: 1
+    - *Microsoft Office-Kopie personalisieren*
+      - **Benutzername** (Eingabefeld) `ALT+B` – Vorgabe: <Benutzer>
+      - **Immer diese Werte verwenden, unabhängig von der Anmeldung bei Office** (Kontrollkästchen) `ALT+t` – Vorgabe: aus
+      - **Office-Hintergrund** (Auswahlliste) `ALT+H` – Vorgabe: Ohne Hintergrund
+      - **Office-Design** (Auswahlliste) `ALT+D` – Vorgabe: Bunt
+    - *Datenschutzeinstellungen*
+      - **Datenschutzeinstellungen...** (Schaltfläche)
+    - *LinkedIn Funktionen*
+      - Text: „Verwenden Sie LinkedIn Funktionen in Office, um mit Ihrem beruflichen Netzwerk in Verbindung und in Ihrer Branche auf dem Laufenden zu bleiben.“
+      - **LinkedIn-Funktionen in meinen Office-Anwendungen aktivieren** (Kontrollkästchen) – Vorgabe: an
+      - **Informationen zu LinkedIn Funktionen** (Link)
+      - **LinkedIn-Kontozuordnungen verwalten** (Link)
+    - *Startoptionen*
+      - Text: „Wählen Sie die Dateierweiterungen aus, die standardmäßig von Excel geöffnet werden sollen:“
+      - **Standardprogramme...** (Schaltfläche) `ALT+d`
+      - **Einen Hinweis anzeigen, wenn Microsoft Excel nicht das Standardprogramm zum Anzeigen und Bearbeiten von Tabellenkalkulationen ist** (Kontrollkästchen) `ALT+E` – Vorgabe: an
+      - **Startbildschirm beim Start dieser Anwendung anzeigen** (Kontrollkästchen) `ALT+g` – Vorgabe: an
+  - **OK** (Schaltfläche)
+  - **Abbrechen** (Schaltfläche)
+
+## Kategorie „Formeln“
+
+- *Excel-Optionen*
+  - *Formeln*
+    - Text: „Ändern Sie Optionen, die sich auf die Formelberechnung, Leistung und Fehlerbehandlung beziehen.“
+    - *Berechnungsoptionen*
+      - *Arbeitsmappenberechnung*
+        - **Automatisch** (Optionsfeld) `ALT+A` – vorgewählt
+        - **Automatisch außer bei Datentabellen** (Optionsfeld) `ALT+D`
+        - **Manuell** (Optionsfeld) `ALT+M`
+      - **Vor dem Speichern die Arbeitsmappe neu berechnen** (Kontrollkästchen) `ALT+V` – Vorgabe: an, zunächst inaktiv
+      - **Iterative Berechnung aktivieren** (Kontrollkästchen) `ALT+I` – Vorgabe: aus
+      - **Maximale Iterationszahl** (Drehfeld) – Vorgabe: 100
+      - **Maximale Änderung** (Eingabefeld) `ALT+Ä` – Vorgabe: 0,001
+    - *Arbeiten mit Formeln*
+      - **Z1S1-Bezugsart** (Kontrollkästchen) `ALT+r` – Vorgabe: aus
+      - **AutoVervollständigen für Formeln** (Kontrollkästchen) `ALT+f` – Vorgabe: an
+      - **Tabellennamen in Formeln verwenden** (Kontrollkästchen) `ALT+T` – Vorgabe: an
+      - **GetPivotData-Funktionen für PivotTable-Bezüge verwenden** (Kontrollkästchen) `ALT+P` – Vorgabe: an
+      - **Formelvarianten vorschlagen, die von älteren Versionen von Excel unterstützt werden** (Kontrollkästchen) – Vorgabe: an
+    - *Fehlerüberprüfung*
+      - **Fehlerüberprüfung im Hintergrund aktivieren** (Kontrollkästchen) `ALT+h` – Vorgabe: an
+      - Text: „Fehler mit der folgenden Farbe kennzeichnen:“
+      - Fehler mit der folgenden Farbe kennzeichnen:  RGB(0, 128, 0)
+      - **Ignorierte Fehler zurücksetzen** (Schaltfläche) `ALT+g`
+    - *Regeln für die Fehlerüberprüfung*
+      - **Zellen mit Formeln, die zu einem Fehler führen** (Kontrollkästchen) `ALT+l` – Vorgabe: an
+      - **Inkonsistente, berechnete Spaltenformel in Tabellen** (Kontrollkästchen) `ALT+b` – Vorgabe: an
+      - **Zellen mit zweistelligen Jahreszahlen** (Kontrollkästchen) `ALT+J` – Vorgabe: an
+      - **Zahlen, die als Text formatiert sind oder denen ein Apostroph vorangestellt ist** (Kontrollkästchen) `ALT+x` – Vorgabe: an
+      - **Formeln, die mit anderen Formeln im Bereich inkonsistent sind** (Kontrollkästchen) `ALT+n` – Vorgabe: an
+      - **Zellen mit Datentypen, die nicht aktualisiert werden konnten** (Kontrollkästchen) `ALT+D` – Vorgabe: an
+      - **Formeln, die sich nicht auf alle Zellen im Bereich beziehen** (Kontrollkästchen) `ALT+o` – Vorgabe: an
+      - **Nicht gesperrte Zellen, die Formeln enthalten** (Kontrollkästchen) `ALT+Z` – Vorgabe: an
+      - **Formeln, die sich auf leere Zellen beziehen** (Kontrollkästchen) `ALT+c` – Vorgabe: aus
+      - **In eine Tabelle eingegebene Daten sind ungültig** (Kontrollkästchen) `ALT+u` – Vorgabe: an
+      - **Irreführende Zahlenformate.** (Kontrollkästchen) – Vorgabe: an
+  - **OK** (Schaltfläche)
+  - **Abbrechen** (Schaltfläche)
+
+## Kategorie „Daten“
+
+- *Excel-Optionen*
+  - *Daten*
+    - Text: „Optionen für Datenimport und Datenanalyse ändern.“
+    - *Datenoptionen*
+      - Text: „Änderungen am Standardlayout von PivotTables vornehmen“
+      - **Standardlayout bearbeiten...** (Schaltfläche) `ALT+b`
+      - **''Rückgängig'' für große PivotTable-Aktualisierungsvorgänge deaktivieren, um die Aktualisierungsdauer zu reduzieren** (Kontrollkästchen) `ALT+ß` – Vorgabe: an
+      - **"Rückgängig" für PivotTables mit mindestens dieser Anzahl Datenquellenreihen (in Tausend) deaktivieren** (Drehfeld) – Vorgabe: 300
+      - **Excel-Datenmodell beim Erstellen von PivotTables, Abfragetabellen und Datenverbindungen bevorzugen** (Kontrollkästchen) `ALT+-` – Vorgabe: aus
+      - **"Rückgängig" für große Excel-Datenmodellvorgänge deaktivieren** (Kontrollkästchen) `ALT+x` – Vorgabe: an
+      - **"Rückgängig" für Datenmodellvorgänge deaktivieren, wenn das Modell diese Größe (in MB) erreicht oder überschreitet** (Drehfeld) – Vorgabe: 8
+      - **Datenanalyse-Add-Ins aktivieren: Power Pivot, Power View und 3D-Karten** (Kontrollkästchen) `ALT+D` – Vorgabe: aus
+      - **Automatische Gruppierung von Datum/Uhrzeit-Spalten in PivotTables deaktivieren** (Kontrollkästchen) `ALT+G` – Vorgabe: aus
+    - *Legacy-Datenimport-Assistenten anzeigen*
+      - **Aus Access (Legacy)** (Kontrollkästchen) `ALT+A` – Vorgabe: aus
+      - **Aus dem Web (Legacy)** (Kontrollkästchen) `ALT+W` – Vorgabe: aus
+      - **Aus Text (Legacy)** (Kontrollkästchen) `ALT+T` – Vorgabe: aus
+      - **Aus SQL Server (Legacy)** (Kontrollkästchen) `ALT+S` – Vorgabe: aus
+      - **Aus OData-Datenfeed (Legacy)** (Kontrollkästchen) `ALT+O` – Vorgabe: aus
+      - **Aus XML-Datenimport (Legacy)** (Kontrollkästchen) `ALT+X` – Vorgabe: aus
+      - **Aus dem Datenverbindungs-Assistenten (Legacy)** (Kontrollkästchen) `ALT+D` – Vorgabe: aus
+      - **Aus Microsoft-Abfrage (Legacy)** (Kontrollkästchen) `ALT+M` – Vorgabe: aus
+  - **OK** (Schaltfläche)
+  - **Abbrechen** (Schaltfläche)
+
+## Kategorie „Dokumentprüfung“
+
+- *Excel-Optionen*
+  - *Dokumentprüfung*
+    - Text: „Ändern Sie, wie Ihr Text von Excel korrigiert und formatiert wird.“
+    - *AutoKorrektur-Optionen*
+      - Text: „Ändern Sie, wie in Excel Text bei der Eingabe korrigiert und formatiert wird.“
+      - **AutoKorrektur-Optionen...** (Schaltfläche) `ALT+K`
+    - *Bei der Rechtschreibkorrektur in Microsoft Office-Programmen*
+      - **Wörter in GROSSBUCHSTABEN ignorieren** (Kontrollkästchen) `ALT+n` – Vorgabe: an
+      - **Wörter mit Zahlen ignorieren** (Kontrollkästchen) `ALT+Z` – Vorgabe: an
+      - **Internet- und Dateiadressen ignorieren** (Kontrollkästchen) `ALT+o` – Vorgabe: an
+      - **Wiederholte Wörter kennzeichnen** (Kontrollkästchen) `ALT+W` – Vorgabe: an
+      - **Deutsch: Neue Rechtschreibung verwenden** (Kontrollkästchen) `ALT+v` – Vorgabe: an
+      - **Großbuchstaben behalten Akzent** (Kontrollkästchen) `ALT+G` – Vorgabe: aus
+      - **Vorschläge nur aus Hauptwörterbuch** (Kontrollkästchen) `ALT+ö` – Vorgabe: aus
+      - **Benutzerwörterbücher...** (Schaltfläche) `ALT+B`
+      - **Französische Modi** (Auswahlliste) `ALT+F` – Vorgabe: Traditionelle und neue Rechtschreibung
+      - **Wörterbuchsprache** (Auswahlliste) `ALT+c` – Vorgabe: Deutsch (Deutschland)
+  - **OK** (Schaltfläche)
+  - **Abbrechen** (Schaltfläche)
+
+## Kategorie „Speichern“
+
+- *Excel-Optionen*
+  - *Speichern*
+    - Text: „Passen Sie an, wie Arbeitsmappen gespeichert werden.“
+    - *Arbeitsmappen speichern*
+      - **Dateien in diesem Format speichern** (Auswahlliste) `ALT+o` – Vorgabe: Excel-Arbeitsmappe (*.xlsx)
+      - **AutoWiederherstellen-Informationen speichern alle** (Kontrollkästchen) `ALT+l` – Vorgabe: an
+      - **Minuten** (Drehfeld) – Vorgabe: 10
+      - Text: „Minuten“
+      - **Beim Schließen ohne Speichern die letzte automatisch wiederhergestellte Version beibehalten** (Kontrollkästchen) `ALT+u` – Vorgabe: an
+      - **Dateispeicherort für AutoWiederherstellen** (Eingabefeld) `ALT+W` – Vorgabe: <Pfad>
+      - **Backstage beim Öffnen oder Speichern von Dateien mithilfe von Tastenkürzeln nicht anzeigen** (Kontrollkästchen) `ALT+r` – Vorgabe: aus
+      - **Zusätzliche Speicherorte anzeigen, auch wenn eine Anmeldung erforderlich ist** (Kontrollkästchen) `ALT+A` – Vorgabe: an
+      - **Standardmäßig auf Computer speichern** (Kontrollkästchen) `ALT+C` – Vorgabe: aus
+      - **Lokaler Standardspeicherort für Datei** (Eingabefeld) `ALT+t` – Vorgabe: <Pfad>
+      - **Standardspeicherort für persönliche Vorlagen** (Eingabefeld) `ALT+ö`
+      - **Warnung vor Datenverlust anzeigen, wenn CSV-Dateien (Trennzeichen getrennt) bearbeitet werden** (Kontrollkästchen) – Vorgabe: an
+    - **AutoWiederherstellen-Ausnahmen für** (Auswahlliste) `ALT+u` – Vorgabe: Mappe1
+    - *AutoWiederherstellen-Ausnahmen für*
+      - **AutoWiederherstellen nur für diese Arbeitsmappe deaktivieren** (Kontrollkästchen) `ALT+ü` – Vorgabe: aus
+    - *Offlinebearbeitungsoptionen für Dateien auf dem Dokumentverwaltungsserver*
+      - Text: „Das Speichern ausgecheckter Dateien in "Entwürfe" auf dem Server wird nicht mehr unterstützt. Ausgecheckte Dateien werden jetzt im Cache für Office-Dokumente gespeichert.“
+      - **Weitere Informationen** (Link)
+      - **Speicherort für Serverentwürfe** (Eingabefeld) `ALT+e` – Vorgabe: <Pfad>
+    - *Grafische Darstellung der Arbeitsmappe beibehalten*
+      - Text: „Geben Sie an, welche Farben in früheren Excel-Versionen angezeigt werden“
+      - **Farben...** (Schaltfläche) `ALT+F`
+    - *Cacheeinstellungen*
+      - **Anzahl der Tage, die Dateien im Cache für Office-Dokumente behalten werden** (Drehfeld) – Vorgabe: 14
+      - **Dateien nach dem Schließen aus dem Cache für Office-Dokumente löschen** (Kontrollkästchen) `ALT+S` – Vorgabe: aus
+      - Text: „Dateien, die zum Beschleunigen der Anzeige im Cache gespeichert wurden, löschen. Hierdurch werden weder Elemente gelöscht, deren Upload auf den Server aussteht, noch Elemente mit Uploadfehlern.“
+      - **Zwischengespeicherte Dateien löschen** (Schaltfläche) `ALT+D`
+  - **OK** (Schaltfläche)
+  - **Abbrechen** (Schaltfläche)
+
+## Kategorie „Sprache“
+
+- *Excel-Optionen*
+  - *Sprache*
+    - Text: „Office-Spracheinstellungen festlegen“
+    - *Office-Anzeigesprache*
+      - Text: „Schaltflächen, Menüs und andere Steuerelemente werden in der ersten verfügbaren Sprache in dieser Liste angezeigt.“
+      - **Anzeigesprache** (Raster)
+      - **Nach oben** (Schaltfläche) `ALT+o` – zunächst inaktiv
+      - **Nach unten** (Schaltfläche) `ALT+u`
+      - **Als bevorzugt festlegen** (Schaltfläche) `ALT+A` – zunächst inaktiv
+      - **Weitere Anzeigesprachen von Office.com installieren** (Link)
+    - *Office-Erstellungssprachen und -Korrekturhilfen*
+      - Text: „Verwalten von Sprachen, die zum Erstellen und Bearbeiten von Dokumenten verwendet werden, einschließlich Korrekturhilfen wie Rechtschreib-und Grammatikprüfung.“
+      - **Bearbeitungssprache** (Raster)
+        - Text: „Deutsch (Deutschland) <bevorzugt>“
+        - Text: „Korrekturhilfen installiert“
+        - Text: „Englisch (Vereinigte Staaten)“
+        - Text: „Korrekturhilfen installiert“
+      - **Sprache hinzufügen...** (Schaltfläche) `ALT+S`
+      - **Entfernen** (Schaltfläche) `ALT+r` – zunächst inaktiv
+      - **Als bevorzugt festlegen** (Schaltfläche) `ALT+b` – zunächst inaktiv
+      - **Zusätzliche Tastaturen aus den Windows-Einstellungen installieren** (Link)
+  - **OK** (Schaltfläche)
+  - **Abbrechen** (Schaltfläche)
+
+## Kategorie „Erleichterte Bedienung“
+
+- *Excel-Optionen*
+  - *Erleichterte Bedienung*
+    - Text: „Barrierefreiheit von Excel verbessern.“
+    - *Ihr Dokument für andere barrierefrei machen*
+      - Text: „Die Barrierefreiheitsprüfung hilft Ihnen dabei, Inhalte in Ihrem Dokument zu finden, die Personen mit Behinderungen das Nutzen Ihrer Inhalte erschweren können. Sie gelangen dorthin über "Überprüfen" > "Barrierefreiheit überprüfen". Office kann Sie während der Arbeit an Barrierefreiheitsprobleme erinnern, indem eine Erinnerung in der Statusleiste angezeigt wird.“
+      - **Barrierefreiheitsprüfung weiter ausführen, während ich arbeite** (Kontrollkästchen) – Vorgabe: an
+    - *Feedbackoptionen*
+      - **Feedback mit Sound** (Kontrollkästchen) `ALT+S` – Vorgabe: aus
+      - **Soundschema** (Auswahlliste) – Vorgabe: Modern, zunächst inaktiv
+      - **Feedback mit Animation bereitstellen** (Kontrollkästchen) `ALT+F` – Vorgabe: an
+    - *Optionen für die Anwendungsanzeige*
+      - **QuickInfo-Format** (Auswahlliste) `ALT+Q` – Vorgabe: Featurebeschreibungen in QuickInfos anzeigen
+      - **QuickInfos für Funktionen anzeigen** (Kontrollkästchen) `ALT+Q` – Vorgabe: an
+      - **Startbildschirm beim Start dieser Anwendung anzeigen** (Kontrollkästchen) `ALT+g` – Vorgabe: an
+    - *Dokumentanzeigeoptionen*
+      - **Schriftgrad** (Auswahlliste) `ALT+c` – Vorgabe: 11
+  - **OK** (Schaltfläche)
+  - **Abbrechen** (Schaltfläche)
+
+## Kategorie „Erweitert“
+
+- *Excel-Optionen*
+  - *Erweitert*
+    - Text: „Erweiterte Optionen für die Arbeit mit Excel“
+    - *Bearbeitungsoptionen*
+      - **Markierung nach Drücken der Eingabetaste verschieben** (Kontrollkästchen) `ALT+ü` – Vorgabe: an
+      - **Richtung** (Auswahlliste) `ALT+i` – Vorgabe: Unten
+      - **Dezimalkomma automatisch einfügen** (Kontrollkästchen) `ALT+ü` – Vorgabe: aus
+      - **Stellenanzahl** (Drehfeld) – Vorgabe: 2, zunächst inaktiv
+      - **Ausfüllkästchen und Drag & Drop von Zellen aktivieren** (Kontrollkästchen) `ALT+c` – Vorgabe: an
+      - **Vor dem Überschreiben von Zellen warnen** (Kontrollkästchen) `ALT+V` – Vorgabe: an
+      - **Direkte Zellbearbeitung zulassen** (Kontrollkästchen) `ALT+e` – Vorgabe: an
+      - **Datenbereichsformate und -formeln erweitern** (Kontrollkästchen) `ALT+l` – Vorgabe: an
+      - **Automatische Prozenteingabe aktivieren** (Kontrollkästchen) `ALT+P` – Vorgabe: an
+      - **AutoVervollständigen für Zellwerte aktivieren** (Kontrollkästchen) `ALT+ä` – Vorgabe: an
+      - **Automatische Blitzvorschau** (Kontrollkästchen) `ALT+A` – Vorgabe: an
+      - **Beim Rollen mit IntelliMouse zoomen** (Kontrollkästchen) `ALT+B` – Vorgabe: aus
+      - **Benutzer bei einer möglicherweise zeitaufwändigen Operation warnen** (Kontrollkästchen) `ALT+ö` – Vorgabe: an
+      - **Wenn diese Anzahl von Zellen (in Tausend) betroffen ist** (Drehfeld) – Vorgabe: 33554
+      - **Trennzeichen vom Betriebssystem übernehmen** (Kontrollkästchen) `ALT+y` – Vorgabe: an
+      - **Dezimaltrennzeichen** (Eingabefeld) `ALT+D` – Vorgabe: ,, zunächst inaktiv
+      - **Tausendertrennzeichen** (Eingabefeld) `ALT+T` – Vorgabe: ., zunächst inaktiv
+      - *Cursorbewegung:*
+        - **Logisch** (Optionsfeld) `ALT+g` – vorgewählt
+        - **Visuell** (Optionsfeld) `ALT+V`
+      - **Screenshot nicht automatisch als Link bereitstellen** (Kontrollkästchen) `ALT+c` – Vorgabe: aus
+    - *Ausschneiden, Kopieren und Einfügen*
+      - **Schaltfläche für Einfügeoptionen anzeigen, wenn Inhalt eingefügt wird** (Kontrollkästchen) `ALT+ä` – Vorgabe: an
+      - **Schaltflächen für Einfügeoptionen anzeigen** (Kontrollkästchen) `ALT+h` – Vorgabe: an
+      - **Eingefügte Objekte mit übergeordneten Zellen ausschneiden, kopieren und sortieren** (Kontrollkästchen) `ALT+j` – Vorgabe: an
+    - *Stift*
+      - **Stift standardmäßig verwenden, um Inhalte auszuwählen und damit zu interagieren** (Kontrollkästchen) – Vorgabe: aus
+    - **Bildgröße und -qualität** (Auswahlliste) `ALT+ß` – Vorgabe: Mappe1
+    - *Bildgröße und -qualität*
+      - **Bearbeitungsdaten verwerfen** (Kontrollkästchen) `ALT+w` – Vorgabe: aus
+      - **Bilder in Datei nicht komprimieren** (Kontrollkästchen) `ALT+k` – Vorgabe: aus
+      - **Standardauflösung** (Auswahlliste) `ALT+S` – Vorgabe: 220 ppi
+    - *Drucken*
+      - **Modus für hohe Qualität für Grafiken** (Kontrollkästchen) `ALT+Q` – Vorgabe: aus
+    - *Diagramm*
+      - **Diagrammelementnamen beim Daraufzeigen anzeigen** (Kontrollkästchen) `ALT+D` – Vorgabe: an
+      - **Datenpunktwerte beim Daraufzeigen anzeigen** (Kontrollkästchen) `ALT+a` – Vorgabe: an
+      - **Eigenschaften orientieren sich am Diagrammdatenpunkt für alle neuen Arbeitsmappen** (Kontrollkästchen) `ALT+k` – Vorgabe: an
+      - **Aktuelle Arbeitsmappe** (Auswahlliste) `ALT+p` – Vorgabe: Mappe1
+      - **Eigenschaften orientieren sich am Diagrammdatenpunkt in der aktuellen Arbeitsmappe** (Kontrollkästchen) `ALT+E` – Vorgabe: an
+    - *Anzeige*
+      - **Diese Anzahl zuletzt verwendeter Arbeitsmappen anzeigen** (Drehfeld) – Vorgabe: 50
+      - **Schnellzugriff auf diese Anzahl zuletzt verwendeter Arbeitsmappen** (Kontrollkästchen) `ALT+f` – Vorgabe: aus
+      - **Schnellzugriff auf diese Anzahl zuletzt verwendeter Arbeitsmappen** (Drehfeld) – Vorgabe: 4, zunächst inaktiv
+      - **Diese Anzahl nicht angehefteter, zuletzt verwendeter Ordner anzeigen** (Drehfeld) – Vorgabe: 50
+      - **Linealeinheiten** (Auswahlliste) `ALT+i` – Vorgabe: Standardeinheiten
+      - **Bearbeitungsleiste anzeigen** (Kontrollkästchen) `ALT+u` – Vorgabe: an
+      - **QuickInfos für Funktionen anzeigen** (Kontrollkästchen) `ALT+Q` – Vorgabe: an
+      - **Hardwaregrafikbeschleunigung deaktivieren** (Kontrollkästchen) `ALT+w` – Vorgabe: aus
+      - *Für Zellen mit Kommentaren Folgendes anzeigen*
+        - **Keine Kommentare und Indikatoren** (Optionsfeld) `ALT+n`
+        - **Nur Indikatoren, und Kommentare nur beim Daraufzeigen** (Optionsfeld) `ALT+k` – vorgewählt
+        - **Kommentare und Indikatoren** (Optionsfeld) `ALT+r`
+      - *Standardrichtung*
+        - **Von rechts nach links** (Optionsfeld) `ALT+r`
+        - **Von links nach rechts** (Optionsfeld) `ALT+c` – vorgewählt
+    - **Optionen für diese Arbeitsmappe anzeigen** (Auswahlliste) `ALT+O` – Vorgabe: Mappe1
+    - *Optionen für diese Arbeitsmappe anzeigen*
+      - **Horizontale Scrollleiste anzeigen** (Kontrollkästchen) `ALT+t` – Vorgabe: an
+      - **Vertikale Scrollleiste anzeigen** (Kontrollkästchen) `ALT+V` – Vorgabe: an
+      - **Blattregisterkarten anzeigen** (Kontrollkästchen) `ALT+B` – Vorgabe: an
+      - **Datumswerte im Menü 'AutoFilter' gruppieren** (Kontrollkästchen) `ALT+w` – Vorgabe: an
+      - *Objekte anzeigen*
+        - **Alle** (Optionsfeld) `ALT+A` – vorgewählt
+        - **Keine (Objekte ausblenden)** (Optionsfeld) `ALT+j`
+    - **Optionen für dieses Arbeitsblatt anzeigen** (Auswahlliste) `ALT+t`
+    - *Optionen für dieses Arbeitsblatt anzeigen*
+      - **Zeilen- und Spaltenüberschriften anzeigen** (Kontrollkästchen) `ALT+h` – Vorgabe: an
+      - **Anstelle der berechneten Werte Formeln in Zellen anzeigen** (Kontrollkästchen) `ALT+r` – Vorgabe: aus
+      - **Blatt in Rechts-nach-Links-Ansicht anzeigen** (Kontrollkästchen) `ALT+z` – Vorgabe: aus
+      - **Seitenumbrüche einblenden** (Kontrollkästchen) `ALT+m` – Vorgabe: aus
+      - **In Zellen mit Nullwert eine Null anzeigen** (Kontrollkästchen) `ALT+Z` – Vorgabe: an
+      - **Gliederungssymbole anzeigen, wenn eine Gliederung angewendet wurde** (Kontrollkästchen) `ALT+o` – Vorgabe: an
+      - **Gitternetzlinien einblenden** (Kontrollkästchen) `ALT+G` – Vorgabe: an
+      - Text: „Gitternetzlinienfarbe“
+      - Gitternetzlinienfarbe RGB(212, 212, 212)
+    - *Formeln*
+      - **Multithreadberechnung aktivieren** (Kontrollkästchen) `ALT+M` – Vorgabe: an
+      - *Anzahl von Berechnungsthreads*
+        - **Alle Prozessoren auf dem Computer verwenden** (Optionsfeld) `ALT+P` – vorgewählt
+        - Text: „8“
+        - **Manuell** (Optionsfeld) `ALT+M`
+        - **Manuell** (Drehfeld) – Vorgabe: 8
+    - **Ausführung von benutzerdefinierten XLL-Funktionen auf einem Computercluster zulassen** (Kontrollkästchen) `ALT+X` – Vorgabe: aus, zunächst inaktiv
+    - **Clustertyp:** (Auswahlliste) `ALT+y` – zunächst inaktiv
+    - **Optionen...** (Schaltfläche) `ALT+.` – zunächst inaktiv
+    - **Beim Berechnen dieser Arbeitsmappe** (Auswahlliste) `ALT+B` – Vorgabe: Mappe1
+    - *Beim Berechnen dieser Arbeitsmappe*
+      - **Verknüpfungen mit anderen Dokumenten aktualisieren** (Kontrollkästchen) `ALT+D` – Vorgabe: an
+      - **Genauigkeit wie angezeigt festlegen** (Kontrollkästchen) `ALT+G` – Vorgabe: aus
+      - **1904-Datumswerte verwenden** (Kontrollkästchen) `ALT+9` – Vorgabe: aus
+      - **Externe Verknüpfungswerte speichern** (Kontrollkästchen) `ALT+x` – Vorgabe: an
+    - *Allgemein*
+      - **Andere Anwendungen ignorieren, die Dynamischen Datenaustausch (Dynamic Data Exchange, DDE) verwenden** (Kontrollkästchen) `ALT+o` – Vorgabe: aus
+      - **Aktualisieren von automatischen Verknüpfungen anfordern** (Kontrollkästchen) `ALT+u` – Vorgabe: an
+      - **Fehler von Benutzeroberflächen-Add-Ins anzeigen** (Kontrollkästchen) `ALT+-` – Vorgabe: aus
+      - **Inhalt für die Papierformate A4 oder 8,5 x 11 Zoll skalieren** (Kontrollkästchen) `ALT+8` – Vorgabe: an
+      - **Beim Start alle Dateien öffnen in** (Eingabefeld) `ALT+ö`
+      - **Weboptionen...** (Schaltfläche) `ALT+.`
+      - **Multithread-Verarbeitung aktivieren** (Kontrollkästchen) `ALT+n` – Vorgabe: an
+      - Text: „Listen zur Verwendung bei Sortierungen und Fülloperationen erstellen“
+      - **Benutzerdefinierte Listen bearbeiten...** (Schaltfläche) `ALT+n`
+    - *Lotus-Kompatibilität*
+      - **Microsoft Excel-Menütaste** (Eingabefeld) `ALT+ü` – Vorgabe: /
+      - **Alternative Bewegungstasten** (Kontrollkästchen) `ALT+l` – Vorgabe: aus
+    - **Lotus-Kompatibilitätseinstellungen für** (Auswahlliste) `ALT+L`
+    - *Lotus-Kompatibilitätseinstellungen für*
+      - **Alternative Formelberechnung** (Kontrollkästchen) `ALT+F` – Vorgabe: aus
+      - **Alternative Formeleingabe** (Kontrollkästchen) `ALT+A` – Vorgabe: aus
+  - **OK** (Schaltfläche)
+  - **Abbrechen** (Schaltfläche)
+
+## Kategorie „Menüband anpassen“
+
+- *Excel-Optionen*
+  - *Menüband anpassen*
+    - Text: „Passen Sie das Menüband an.“
+    - **Befehle auswählen** (Auswahlliste) `ALT+B` – Vorgabe: Häufig verwendete Befehle
+    - **Liste der verfügbaren Befehle** (Liste): Absteigend sortieren · Alle aktualisieren · Alle Diagrammtypen... · Aufsteigend sortieren · Ausschneiden · Bedingte Formatierung · Benutzerdefiniertes Sortieren... · Blattspalten einfügen · Blattspalten löschen · Blattzeilen einfügen · Blattzeilen löschen · Druckbereich festlegen · Einfügen · Einfügen · E-Mail · Fenster fixieren · Filter hinzufügen oder entfernen · Format übertragen · Formen · Füllfarbe · Funktion einfügen... · Grafik einfügen · Hochgestellt · Inhalte einfügen... · Kopieren · Makros · Namens-Manager · Neu berechnen · Neue Datei · Öffnen · …
+    - **Hinzufügen >>** (Schaltfläche) `ALT+H` – zunächst inaktiv
+    - **<< Entfernen** (Schaltfläche) `ALT+f` – zunächst inaktiv
+    - **Menüband anpassen** (Auswahlliste) `ALT+a` – Vorgabe: Hauptregisterkarten
+    - **Menüband** (Liste): Hauptregisterkarten · Freistellen · Start · Einfügen · Zeichnen · Seitenlayout · Formeln · Daten · Überprüfen · Ansicht · Entwicklertools · Add-Ins · Hilfe
+    - **Neue Registerkarte** (Schaltfläche) `ALT+R`
+    - **Neue Gruppe** (Schaltfläche) `ALT+N`
+    - **Umbenennen...** (Schaltfläche) `ALT+m`
+    - Text: „Anpassungen“
+    - Zurücksetzen
+    - Importieren/Exportieren
+    - **Nach oben** (Schaltfläche)
+    - **Nach unten** (Schaltfläche)
+  - **OK** (Schaltfläche)
+  - **Abbrechen** (Schaltfläche)
+
+## Kategorie „Symbolleiste für den Schnellzugriff“
+
+- *Excel-Optionen*
+  - *Symbolleiste für den Schnellzugriff*
+    - Text: „Passen Sie die Symbolleiste für den Schnellzugriff an.“
+    - **Befehle auswählen** (Auswahlliste) `ALT+B` – Vorgabe: Häufig verwendete Befehle
+    - **Liste** (Liste): <Trennzeichen> · Absteigend sortieren · Alle aktualisieren · Aufsteigend sortieren · Ausschneiden · Bedingte Formatierung · Benutzerdefiniertes Sortieren... · Blattspalten einfügen · Blattspalten löschen · Blattzeilen einfügen · Blattzeilen löschen · Diagramm erstellen · Druckbereich festlegen · Einfügen · Einfügen · E-Mail · Fenster fixieren · Filter hinzufügen oder entfernen · Format übertragen · Formen · Füllfarbe · Funktion einfügen · Grafik einfügen · Hochgestellt · Inhalte einfügen... · Kopieren · Makros anzeigen · Namens-Manager · Neu berechnen · Neue Datei · …
+    - **Symbolleiste für den Schnellzugriff unter dem Menüband anzeigen** (Kontrollkästchen) `ALT+M` – Vorgabe: aus
+    - **Hinzufügen >>** (Schaltfläche) `ALT+H`
+    - **<< Entfernen** (Schaltfläche) `ALT+f` – zunächst inaktiv
+    - **Symbolleiste für den Schnellzugriff anpassen** (Auswahlliste) `ALT+a` – Vorgabe: Für alle Dokumente (Standard)
+    - **Symbolleiste für den Schnellzugriff anpassen** (Liste): Speichern · Rückgängig machen · Wiederholen · E-Mail
+    - **Ändern...** (Schaltfläche) `ALT+n` – zunächst inaktiv
+    - Text: „Anpassungen“
+    - Zurücksetzen
+    - Importieren/Exportieren
+    - **Nach oben** (Schaltfläche) – zunächst inaktiv
+    - **Nach unten** (Schaltfläche) – zunächst inaktiv
+  - **OK** (Schaltfläche)
+  - **Abbrechen** (Schaltfläche)
+
+## Kategorie „Add-Ins“
+
+- *Excel-Optionen*
+  - *Add-Ins*
+    - Text: „Microsoft Office-Add-Ins anzeigen und verwalten.“
+    - **Add-Ins** (Raster)
+      - **Name Aufsteigend sortiert** (Spaltenkopf)
+      - **Ort** (Spaltenkopf)
+      - **Typ** (Spaltenkopf)
+      - Text: „<Pfad>
+    - Text: „Add-In“
+    - Text: „Analyse-Funktionen“
+    - Text: „Herausgeber“
+    - Text: „Microsoft Office“
+    - Text: „Kompatibilität“
+    - Text: „Keine Kompatibilitätsinformationen verfügbar.“
+    - Text: „Speicherort“
+    - Text: „<Pfad>
+    - Text: „Beschreibung“
+    - Text: „Stellt Tools zur Datenanalyse für statistische und technische Analysen bereit.“
+    - **Verwalten** (Auswahlliste) `ALT+a` – Vorgabe: Excel-Add-Ins
+    - **Los...** (Schaltfläche) `ALT+L`
+  - **OK** (Schaltfläche)
+  - **Abbrechen** (Schaltfläche)
+
+## Kategorie „Trust Center“
+
+- *Excel-Optionen*
+  - *Trust Center*
+    - Text: „Sorgen Sie für die Sicherheit Ihrer Dokumente und des Computers.“
+    - *Sicherheit & mehr*
+      - Text: „Besuchen Sie Office.com, um weitere Informationen zum Datenschutz und zur Sicherheit zu erhalten.“
+      - **Microsoft Trust Center** (Link)
+    - *Microsoft Excel-Trust Center*
+      - Text: „Das Trust Center enthält Einstellungen für Sicherheit und Datenschutz, um für die Sicherheit des Computers zu sorgen. Es wird davon abgeraten, diese Einstellungen zu ändern.“
+      - **Einstellungen für das Trust Center...** (Schaltfläche) `ALT+e`
+  - **OK** (Schaltfläche)
+  - **Abbrechen** (Schaltfläche)

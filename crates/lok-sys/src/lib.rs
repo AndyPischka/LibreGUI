@@ -20,6 +20,8 @@ pub type Callback = unsafe extern "C" fn(kind: c_int, payload: *const c_char, da
 
 pub const TILEMODE_RGBA: c_int = 0;
 pub const TILEMODE_BGRA: c_int = 1;
+/// `LOK_DOCTYPE_PRESENTATION`.
+pub const DOCTYPE_PRESENTATION: c_int = 2;
 
 /// `LOK_FEATURE_PART_IN_INVALIDATION_CALLBACK` in `LibreOfficeKitEnums.h`.
 pub const FEATURE_PART_IN_INVALIDATION_CALLBACK: u64 = 1 << 2;
@@ -46,6 +48,7 @@ enum_values!(callback, "LibreOfficeKitCallbackType", "LOK_CALLBACK_" {
     STATE_CHANGED = 8,
     SEARCH_NOT_FOUND = 12,
     DOCUMENT_SIZE_CHANGED = 13,
+    SET_PART = 14,
     SEARCH_RESULT_SELECTION = 15,
     WINDOW = 36,
     CONTEXT_MENU = 23,
@@ -141,9 +144,9 @@ class!(DocumentClass {
     getDocumentType: Option<unsafe extern "C" fn(*mut Document) -> c_int>,
     getParts: Option<unsafe extern "C" fn(*mut Document) -> c_int>,
     getPartPageRectangles: Option<unsafe extern "C" fn(*mut Document) -> *mut c_char>,
-    getPart: Unused,
-    setPart: Unused,
-    getPartName: Unused,
+    getPart: Option<unsafe extern "C" fn(*mut Document) -> c_int>,
+    setPart: Option<unsafe extern "C" fn(*mut Document, c_int)>,
+    getPartName: Option<unsafe extern "C" fn(*mut Document, c_int) -> *mut c_char>,
     setPartMode: Unused,
     paintTile: Option<unsafe extern "C" fn(*mut Document, *mut c_uchar, c_int, c_int, c_int, c_int, c_int, c_int)>,
     getTileMode: Option<unsafe extern "C" fn(*mut Document) -> c_int>,
@@ -168,7 +171,9 @@ class!(DocumentClass {
     getViewsCount: Unused,
     renderFont: Unused,
     getPartHash: Unused,
-    paintPartTile: Unused,
+    // Document, buffer, part, mode, canvas width and height in pixels, then
+    // x, y, width and height of the area in twips.
+    paintPartTile: Option<unsafe extern "C" fn(*mut Document, *mut c_uchar, c_int, c_int, c_int, c_int, c_int, c_int, c_int, c_int)>,
     getViewIds: Unused,
     setOutlineState: Unused,
     paintWindow: Option<unsafe extern "C" fn(*mut Document, std::ffi::c_uint, *mut c_uchar, c_int, c_int, c_int, c_int)>,
@@ -177,7 +182,7 @@ class!(DocumentClass {
     postWindowMouseEvent: Option<unsafe extern "C" fn(*mut Document, std::ffi::c_uint, c_int, c_int, c_int, c_int, c_int, c_int)>,
     setViewLanguage: Unused,
     postWindowExtTextInputEvent: Option<unsafe extern "C" fn(*mut Document, std::ffi::c_uint, c_int, *const c_char)>,
-    getPartInfo: Unused,
+    getPartInfo: Option<unsafe extern "C" fn(*mut Document, c_int) -> *mut c_char>,
     paintWindowDPI: Unused,
     insertCertificate: Unused,
     addCertificate: Unused,
@@ -185,10 +190,11 @@ class!(DocumentClass {
     renderShapeSelection: Unused,
     postWindowGestureEvent: Unused,
     createViewWithOptions: Unused,
-    selectPart: Unused,
-    moveSelectedParts: Unused,
+    // 0 takes the part out of the selection, 1 adds it, 2 toggles it.
+    selectPart: Option<unsafe extern "C" fn(*mut Document, c_int, c_int)>,
+    moveSelectedParts: Option<unsafe extern "C" fn(*mut Document, c_int, bool)>,
     resizeWindow: Unused,
-    getClipboard: Unused,
+    getClipboard: Option<unsafe extern "C" fn(*mut Document, *const *const c_char, *mut usize, *mut *mut *mut c_char, *mut *mut usize, *mut *mut *mut c_char) -> c_int>,
     setClipboard: Unused,
     getSelectionType: Unused,
     removeTextContext: Unused,
@@ -202,7 +208,7 @@ class!(DocumentClass {
     sendContentControlEvent: Unused,
     getSelectionTypeAndText: Unused,
     getDataArea: Unused,
-    getEditMode: Unused,
+    getEditMode: Option<unsafe extern "C" fn(*mut Document) -> c_int>,
     setViewTimezone: Unused,
     setAccessibilityState: Unused,
     getA11yFocusedParagraph: Unused,
@@ -220,6 +226,11 @@ type Hook =
     unsafe extern "C" fn(install_path: *const c_char, profile_url: *const c_char) -> *mut Office;
 
 /// Loads LibreOffice from its `program` directory and calls `libreofficekit_hook_2`.
+///
+/// On Windows this is the bootstrap exception to window-thread dispatch: the
+/// hook creates the window thread that the safe wrapper attaches to next. The
+/// caller must complete that attachment before making any other LOK call,
+/// apart from cleanup after a failed attachment.
 ///
 /// The library stays loaded until the process exits.
 ///

@@ -6,21 +6,77 @@
 
 use std::collections::HashMap;
 
-use protocol::Area;
+use protocol::{Area, Object};
 
 #[derive(Default)]
 pub struct Formatting {
     /// Chosen by the user rather than reported, shown as pressed buttons.
     pub dark: bool,
     pub ruler: bool,
+    /// The balloons beside the pages.
+    pub comments: bool,
+    /// App-owned presentation panes, chosen by the user rather than UNO state.
+    pub outline_pane: bool,
+    pub selection_pane: bool,
     /// By command name without ".uno:".
     pub states: HashMap<String, String>,
     /// Such as "Text", "Table" or "Graphic".
     pub context: String,
+    /// Whether text input is active in a table cell or another text object.
+    pub cursor: bool,
+    /// Animation rows and the selected row, for command availability.
+    pub effect_count: usize,
+    pub effect_selected: usize,
     /// The frame of the selected image, in twips.
     pub graphic: Option<Area>,
+    /// The complete selection on a slide, including angle and kind.
+    pub object: Option<Object>,
     /// The installed fonts.
     pub fonts: Vec<String>,
+}
+
+/// What the helper reports about one slide.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct SlideInfo {
+    pub transition_type: i32,
+    pub transition_subtype: i32,
+    pub transition_direction: bool,
+    pub transition_duration: f32,
+    pub transition_fade_color: i32,
+    /// 0 on click, 1 automatically.
+    pub change: i32,
+    /// Seconds until the next slide.
+    pub duration: i32,
+    pub is_footer_visible: bool,
+    pub footer_text: String,
+    pub is_page_number_visible: bool,
+    pub is_date_time_visible: bool,
+    pub is_date_time_fixed: bool,
+    pub date_time_text: String,
+    pub layout: i32,
+    pub visible: bool,
+    pub notes: String,
+    /// -1 without a solid background.
+    pub background: i32,
+    pub effects: Vec<Effect>,
+}
+
+/// One animation effect and its target object.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct Effect {
+    pub preset: String,
+    pub start: i32,
+    /// Place of the object on the slide; -1 if unknown.
+    pub shape: i32,
+    pub name: String,
+    /// Geometry in 1/100 mm.
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub duration: f32,
 }
 
 impl Formatting {

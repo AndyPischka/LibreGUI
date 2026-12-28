@@ -152,11 +152,34 @@ mod tests {
             .collect()
     }
 
+    fn attributes(source: &str) -> BTreeSet<(String, String)> {
+        let mut message = String::new();
+        let mut result = BTreeSet::new();
+        for line in source.lines() {
+            if !line.starts_with(['#', ' ']) {
+                if let Some((key, _)) = line.split_once(" = ") {
+                    message = key.to_owned();
+                }
+            } else if let Some(attribute) = line.trim_start().strip_prefix('.')
+                && let Some((name, _)) = attribute.split_once(" = ")
+            {
+                result.insert((message.clone(), name.to_owned()));
+            }
+        }
+        result
+    }
+
     #[test]
     fn all_languages_define_the_same_messages() {
         let reference = messages(LANGUAGES[0].1);
+        let reference_attributes = attributes(LANGUAGES[0].1);
         for (tag, source) in LANGUAGES {
             assert_eq!(messages(source), reference, "language {tag}");
+            assert_eq!(
+                attributes(source),
+                reference_attributes,
+                "attributes in {tag}"
+            );
         }
     }
 
@@ -184,13 +207,26 @@ mod tests {
             .collect();
         let code = [
             include_str!("lib.rs"),
+            include_str!("animation.rs"),
+            include_str!("notes.rs"),
+            include_str!("sorter.rs"),
+            include_str!("objects.rs"),
             include_str!("ribbon.rs"),
             include_str!("panels.rs"),
             include_str!("dialogs.rs"),
+            include_str!("designs.rs"),
+            include_str!("drawing.rs"),
             include_str!("review.rs"),
             include_str!("ruler.rs"),
+            include_str!("show.rs"),
+            include_str!("show_view.rs"),
             include_str!("find.rs"),
+            include_str!("keytips.rs"),
             include_str!("options.rs"),
+            include_str!("slide_commands.rs"),
+            include_str!("formula.rs"),
+            include_str!("slide_panes.rs"),
+            include_str!("thumbnails.rs"),
         ]
         .concat();
         let mut used = 0;

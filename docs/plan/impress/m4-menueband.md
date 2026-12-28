@@ -104,6 +104,16 @@ doppelte Zugriffstasten, einen freien Buchstaben nehmen.
 **Test:** Bei einer Präsentation sind „Übergänge“ und „Referenzen“ nicht zu sehen, „Entwurf“
 schon; bei einem Text umgekehrt.
 
+## Layout wie in PowerPoint
+
+Verbindlich für alle Register und Vorrang vor den Spaltenlisten weiter unten, die den ersten
+Entwurf zeigen. Maßgeblich ist `Group::columns` in `ribbon.rs`.
+
+- Jede Gruppe ist gleich hoch: höchstens drei Zeilen kleiner Knöpfe (66 px).
+- Große Knöpfe stehen nebeneinander, nie übereinander (jeder in einer eigenen Spalte).
+- Wo PowerPoint einen Katalog zeigt (Übergänge, Animationen, Ansichten), steht eine Reihe großer
+  Knöpfe, keine Textliste.
+
 ## 4.3 Register Start
 
 **Gruppen in dieser Reihenfolge:** Zwischenablage, Folien, Schriftart, Absatz, Zeichnen,
@@ -207,16 +217,24 @@ Beispiel für Nr. 1: Titel (0,07; 0,05; 0,86; 0,19), Inhalt (0,07; 0,27; 0,86; 0
 „Neue Folie“ ist ein geteilter Knopf: oben `slide-new`, unten derselbe Katalog. Der Eintrag
 sendet `.uno:InsertPage` mit `WhatLayout` (Argumente in der Referenz, Abschnitt 4).
 
-**Test:** je Layout die Zahl der `presentation:placeholder="true"` in der gespeicherten Folie:
-0 → 2, 1 → 2, 3 → 3, 19 → 1, 20 → 0, 18 → 5, 34 → 7. Weicht eine Zahl ab, das Ergebnis mit
-`shot` ansehen und die Tabelle hier berichtigen (die Anzahlen sind aus den Bildern abgeleitet,
-nicht in der Datei gezählt).
+**Test:** je Layout die Zahl der `presentation:placeholder="true"` in der gespeicherten Folie.
+Mit LibreOffice 26.8.4 unter Windows wurden in der Reihenfolge der Tabelle tatsächlich
+`[2, 2, 3, 1, 0, 1, 4, 4, 3, 5, 7]` gezählt. Damit haben die vier zunächst nur aus Bildern
+abgeleiteten Layouts folgende gespeicherte Werte: zentrierter Text 1, ein Inhalt links/zwei
+rechts 4, zwei Inhalte links/einer rechts 4 und Inhalte untereinander 3. Der Test
+`every_layout_has_the_expected_saved_placeholders` sichert jetzt alle elf exakten Anzahlen.
 
 ## 4.5 Register Einfügen und Formenkatalog
 
 **Gruppen:** Folien (`slide-new`), Tabellen (`Table`), Bilder (`picture`), Illustrationen
 (`shapes`, `chart`), Links (`link`), Kommentare (`comment`), Text (`text-box`,
-`slide-footer`), Symbole (`symbol`).
+`slide-footer`), Symbole (`formula`, `symbol`).
+
+**Formel:** `formula` öffnet über `Alt+=` einen eigenen mehrzeiligen StarMath-Editor und fügt
+ein echtes LibreOffice-Math-OLE ein oder bearbeitet das markierte. Ungültige strukturelle
+Eingaben bleiben lokal, OK wartet auf exaktes Rücklesen. `impress_formula.rs` belegt Einfügen,
+Bearbeiten, ODP-MathML, erneutes Öffnen und je einen Undo-/Redo-Schritt; die PPTX-Grenze steht
+in der Referenz und M7.
 
 **Formenkatalog.** Die Namen (alle in LibreOffices Befehlsliste gefunden):
 
@@ -404,3 +422,17 @@ ohne Änderung laufen; mit einem Test über zwei Folien belegen.
 
 **Fertig, wenn** ein Kommentar auf Folie 2 nur dort erscheint und die Suche von Folie 1 zu
 Folie 2 springt.
+
+**Aktuelle Nachweise:** `target/impress-dialogs-full-current.log` bestand mit **4/4 Tests**:
+Größe und Position, Fußzeile für alle Folien, fester und automatischer Datumseintrag mit
+Foliennummer sowie ein unabhängiger Hyperlink-Textrahmen mit `xlink:href` nach dem Neuöffnen.
+`target/impress-ribbon-current.log` bestand mit **6/6 Tests** für Designs, Einfügen und
+Diagramm, Layouts, Formformat, Statusansichten und Übergangskatalog. Der vollständige
+Objektlauf `target/impress-objects-final-14.log` bestand mit **14/14 Tests** unter anderem
+für Strg+Ziehen, Z-Reihenfolge, Ausrichtung/Verteilung, Spiegelung, Bildformatierung und die
+vollständige Objekt-Tastaturmatrix; der um Textmodus und Rollback erweiterte Format-Test bestand
+zusätzlich einzeln in `target/impress-format-text-rollback-final.log`.
+`target/impress-catalog-stale-final.log` bestand mit **5/5 Tests**, einschließlich aller 69
+Katalogformen und vollständiger Animationszweige; der Animations-Test nach dem Format-Rollback
+bestand erneut einzeln in `target/impress-animation-after-rollback.log`. Alle diese Suiten sind
+zusätzlich im erfolgreichen seriellen Gesamtlauf `target/workspace-final-retry.log` enthalten.

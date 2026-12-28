@@ -89,3 +89,24 @@ Thread, der auf die Sperre wartet. Das Laden endet nie. Textdokumente sind nicht
 ```
 
 **Fertig, wenn** die Datei besteht und der Hauptplan sie verlinkt.
+
+**Umsetzungsstand:** `docs/adr/0004-fensterthread.md` besteht und ist im Hauptplan verlinkt.
+Die in 0.2 geforderte apt-Zeile einschließlich `libreoffice-impress`, `python3-uno`,
+`libxkbcommon-x11-0` und `mesa-vulkan-drivers` steht in `.github/workflows/ci.yml`; ein
+Remote-Lauf wird ausdrücklich nicht als erfolgt ausgegeben.
+
+Der serielle Gesamtlauf `target/workspace-final-retry.log` endete mit **Exitcode 0**; darin
+bestanden unter anderem Writer, Impress, Engine, `lok` und Protokoll sowie alle Doc-Tests. Der
+native Abnahmelauf `cargo run -p app -- testdata/sample.fodt` ist in
+`target/writer-manual-native.log` festgehalten: Das echte Fenster öffnete das Dokument, eine
+echte Tastatureingabe änderte den sichtbaren Text und die Wortzahl von 13 auf 16. Die geprüften
+Screenshots sind `out/writer-manual-before.png` und `out/writer-manual-after.png`; die Instanz
+wurde ohne Speichern beendet und der SHA-256 der Beispieldatei blieb unverändert.
+
+**Offene Regelabweichung in 0.1:** Die ursprüngliche Aufgabe erlaubt außer `Office::drop` jeden
+LOK-Aufruf nur innerhalb von `ui_thread::run`. Der unumgängliche Bootstrap `lok_sys::init` läuft
+dagegen vor `attach()` auf dem Aufrufer-Thread (`crates/lok/src/lib.rs`). Eine Verlagerung in
+`run` wäre zirkulär, weil `attach()` das erst durch die Initialisierung erzeugte
+LibreOffice-Fenster sucht; ADR 0004 dokumentiert diese zusätzliche Ausnahme ausdrücklich. Die
+Abweichung wird nicht durch Umformulieren der ursprünglichen Anforderung versteckt; 0.1 bleibt
+deshalb in der Hauptliste offen, obwohl Workspace und manueller Writer-Test bestanden.

@@ -1,0 +1,39 @@
+diff --git a/crates/protocol/src/lib.rs b/crates/protocol/src/lib.rs
+index 31f3480..f8970a1 100644
+--- a/crates/protocol/src/lib.rs
++++ b/crates/protocol/src/lib.rs
+@@ -14,6 +14,10 @@ use std::path::PathBuf;
+ use serde::de::DeserializeOwned;
+ use serde::{Deserialize, Serialize};
+ 
++mod calc;
++
++pub use calc::{Axis, CalcReply, CalcRequest, Cell, Sheet, pixels_per_twip, tile_edge};
++
+ /// Edge length of a tile in pixels.
+ pub const TILE_PX: u32 = 256;
+ 
+@@ -141,6 +145,11 @@ pub enum Request {
+         doc: u32,
+         path: PathBuf,
+     },
++    /// Only for spreadsheets.
++    Calc {
++        doc: u32,
++        request: CalcRequest,
++    },
+ }
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+@@ -383,6 +392,11 @@ pub enum Reply {
+         path: PathBuf,
+         error: Option<String>,
+     },
++    /// Only from spreadsheets.
++    Calc {
++        doc: u32,
++        reply: CalcReply,
++    },
+ }
+ 
+ pub fn write<T: Serialize>(mut out: impl Write, message: &T) -> io::Result<()> {

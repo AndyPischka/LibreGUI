@@ -152,3 +152,12 @@ Bis dahin weglassen.
 (**Versuch**). Geht es nicht, `cut`, `copy` und `paste` hier weglassen.
 
 **Fertig, wenn** jeder Eintrag im Test einmal ausgelöst wurde.
+
+**Aktuelle Nachweise:** `target/impress-context-final-8.log` bestand mit **8/8 Tests**; der
+Miniaturtest öffnet das Menü per Maus und `Umschalt+F10` und löst Neu, Duplizieren, Löschen,
+Layout, Zurücksetzen, Lineal, Ausblenden, Hintergrund und Kommentar aus. Mehrfachauswahl,
+Page-Keys, Ziehen und Identität sind in `target/impress-objects-final-14.log` (**14/14**) enthalten;
+Sorter-Ziehen und die gespeicherte Reihenfolge zusätzlich in
+`target/impress-views-thumbnail-metric.log` (**5/5 Views-Tests**). Deduplizierung und
+Generationen veralteter Antworten prüfen die Unit-Tests im erfolgreichen Gesamtlauf
+`target/workspace-final-retry.log` (**146/146 App-Unit-Tests**).

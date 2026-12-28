@@ -6,12 +6,13 @@
 //! table; names, keys and search terms come from the language files, under the
 //! command's id and its attributes `.keys` and `.search`.
 
-use eframe::egui::{Key, Modifiers};
+use eframe::egui::{Event, InputState, Key, Modifiers};
+use protocol::DocKind;
 use serde_json::{Value, json};
 
 use crate::i18n::Texts;
-use crate::icons::Icon;
 use crate::settings::Settings;
+use crate::slide_commands::SLIDE_COMMANDS;
 
 /// What a command does.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -42,6 +43,8 @@ pub enum Run {
     Format {
         paste: bool,
     },
+    /// Zoom in percent.
+    Zoom(u16),
     Gui(Gui),
 }
 
@@ -49,18 +52,57 @@ pub enum Run {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gui {
     New,
+    NewPresentation,
+    HideSlide,
+    DeleteSlide,
+    DuplicateObject,
+    RotateLeft,
+    RotateRight,
+    ObjectEditText,
+    ShapeRectangle,
+    ShapeEllipse,
+    TextBox,
+    SlideSizeCustom,
+    SlideBackgroundAll,
+    SlideFooter,
+    SlideReset,
+    ObjectSize,
+    ViewNotes,
+    ViewNotesPage,
+    ViewNormal,
+    ViewOutline,
+    SelectionPane,
+    ViewSorter,
+    ViewMaster,
+    MasterClose,
+    ShowStart,
+    ShowHere,
+    ShowPresenter,
+    AnimationPane,
+    AnimationEarlier,
+    AnimationLater,
+    AnimationNone,
+    AnimationTiming,
+    TransitionAll,
+    TransitionTiming,
+    NewDesign,
     Open,
     Save,
     SaveAs,
     SaveDocx,
+    SavePptx,
     ExportPdf,
     Print,
     Close,
+    Quit,
+    Help,
     Paste,
     PastePlain,
+    PasteContents,
     Cut,
     Copy,
     Find,
+    RepeatFind,
     Replace,
     FontDialog,
     ParagraphDialog,
@@ -71,6 +113,7 @@ pub enum Gui {
     Options,
     Link,
     Picture,
+    Formula,
     ZoomIn,
     ZoomOut,
     Zoom100,
@@ -87,6 +130,16 @@ pub enum Gui {
     Accept,
     Reject,
     Contents,
+    Bookmark,
+    Symbol,
+    Watermark,
+    Caption,
+    WordCount,
+    Compare,
+    ShowComments,
+    DateShort,
+    OnePage,
+    NewWindow,
 }
 
 /// What the user interface asks the editor to do.
@@ -102,6 +155,8 @@ pub enum Cmd {
         name: &'static str,
         arguments: String,
     },
+    /// One clipboard flavor chosen in the app-owned Paste Contents dialog.
+    PasteContents(String),
 }
 
 impl Cmd {
@@ -145,187 +200,430 @@ pub struct Command {
     /// Also the key of its name in the language files.
     pub id: &'static str,
     pub run: Run,
-    pub icon: Icon,
     /// Where it is in the ribbon, as keys of the tab's and group's names.
     pub place: (&'static str, &'static str),
 }
 
 macro_rules! commands {
-    ($($tab:literal $group:literal { $($id:literal, $icon:expr, $run:expr;)* })*) => {
-        &[$($(Command { id: $id, run: $run, icon: $icon, place: ($tab, $group) },)*)*]
+    ($($tab:literal $group:literal { $($id:literal, $run:expr;)* })*) => {
+        &[$($(Command { id: $id, run: $run, place: ($tab, $group) },)*)*]
     };
 }
+pub(crate) use commands;
 
 use Gui as G;
-use Icon as I;
-use Run::{FontStep, Footer, Gui as Own, Header, Margins, PageNumber, Paper, Spacing, Style, Uno};
+use Run::{
+    FontStep, Footer, Gui as Own, Header, Margins, PageNumber, Paper, Spacing, Style, Uno, UnoWith,
+};
 
 pub static COMMANDS: &[Command] = commands! {
     "tab-file" "" {
-        "new", I::New, Own(G::New);
-        "open", I::Open, Own(G::Open);
-        "save", I::Save, Own(G::Save);
-        "save-as", I::None, Own(G::SaveAs);
-        "save-docx", I::None, Own(G::SaveDocx);
-        "export-pdf", I::Pdf, Own(G::ExportPdf);
-        "print", I::Print, Own(G::Print);
-        "close-document", I::None, Own(G::Close);
-        "options", I::None, Own(G::Options);
+        "new", Own(G::New);
+        "new-presentation", Own(G::NewPresentation);
+        "new-design", Own(G::NewDesign);
+        "open", Own(G::Open);
+        "save", Own(G::Save);
+        "save-as", Own(G::SaveAs);
+        "save-docx", Own(G::SaveDocx);
+        "save-pptx", Own(G::SavePptx);
+        "export-pdf", Own(G::ExportPdf);
+        "print", Own(G::Print);
+        "close-document", Own(G::Close);
+        "options", Own(G::Options);
     }
     "tab-home" "group-clipboard" {
-        "paste", I::None, Own(G::Paste);
-        "cut", I::Cut, Own(G::Cut);
-        "copy", I::Copy, Own(G::Copy);
-        "paste-plain", I::PlainText, Own(G::PastePlain);
-        "format-painter", I::Brush, Uno(".uno:FormatPaintbrush");
-        "undo", I::Undo, Uno(".uno:Undo");
-        "redo", I::Redo, Uno(".uno:Redo");
+        "paste", Own(G::Paste);
+        "cut", Own(G::Cut);
+        "copy", Own(G::Copy);
+        "paste-plain", Own(G::PastePlain);
+        "format-painter", Uno(".uno:FormatPaintbrush");
+        "undo", Uno(".uno:Undo");
+        "redo", Uno(".uno:Redo");
     }
     "tab-home" "group-font" {
-        "grow", I::Grow, FontStep { up: true };
-        "shrink", I::Shrink, FontStep { up: false };
-        "clear-format", I::Clear, Uno(".uno:ResetAttributes");
-        "bold", I::Bold, Uno(".uno:Bold");
-        "italic", I::Italic, Uno(".uno:Italic");
-        "underline", I::Underline, Uno(".uno:Underline");
-        "strikeout", I::Strikeout, Uno(".uno:Strikeout");
-        "subscript", I::Sub, Uno(".uno:SubScript");
-        "superscript", I::Super, Uno(".uno:SuperScript");
-        "font-dialog", I::Launcher, Own(G::FontDialog);
-        "copy-format", I::None, Run::Format { paste: false };
-        "paste-format", I::None, Run::Format { paste: true };
+        "grow", FontStep { up: true };
+        "shrink", FontStep { up: false };
+        "clear-format", Uno(".uno:ResetAttributes");
+        "bold", Uno(".uno:Bold");
+        "italic", Uno(".uno:Italic");
+        "underline", Uno(".uno:Underline");
+        "strikeout", Uno(".uno:Strikeout");
+        "subscript", Uno(".uno:SubScript");
+        "superscript", Uno(".uno:SuperScript");
+        "font-dialog", Own(G::FontDialog);
+        "copy-format", Run::Format { paste: false };
+        "paste-format", Run::Format { paste: true };
+        "case-sentence", Uno(".uno:ChangeCaseToSentenceCase");
+        "case-lower", Uno(".uno:ChangeCaseToLower");
+        "case-upper", Uno(".uno:ChangeCaseToUpper");
+        "case-title", Uno(".uno:ChangeCaseToTitleCase");
+        "case-toggle", Uno(".uno:ChangeCaseToToggleCase");
+        "text-shadow", Uno(".uno:Shadowed");
+        "text-outline", Uno(".uno:OutlineFont");
     }
     "tab-home" "group-paragraph" {
-        "bullets", I::Bullets, Uno(".uno:DefaultBullet");
-        "numbering", I::Numbering, Uno(".uno:DefaultNumbering");
-        "outdent", I::Outdent, Uno(".uno:DecrementIndent");
-        "indent", I::Indent, Uno(".uno:IncrementIndent");
-        "formatting-marks", I::Letter("¶"), Uno(".uno:ControlCodes");
-        "align-left", I::AlignLeft, Uno(".uno:LeftPara");
-        "align-center", I::AlignCenter, Uno(".uno:CenterPara");
-        "align-right", I::AlignRight, Uno(".uno:RightPara");
-        "align-justify", I::Justify, Uno(".uno:JustifyPara");
-        "line-single", I::None, Spacing(100);
-        "line-15", I::None, Spacing(150);
-        "line-double", I::None, Spacing(200);
-        "line-115", I::None, Spacing(115);
-        "paragraph-dialog", I::Launcher, Own(G::ParagraphDialog);
+        "bullets", Uno(".uno:DefaultBullet");
+        "numbering", Uno(".uno:DefaultNumbering");
+        "outdent", Uno(".uno:DecrementIndent");
+        "indent", Uno(".uno:IncrementIndent");
+        "formatting-marks", Uno(".uno:ControlCodes");
+        "align-left", Uno(".uno:LeftPara");
+        "align-center", Uno(".uno:CenterPara");
+        "align-right", Uno(".uno:RightPara");
+        "align-justify", Uno(".uno:JustifyPara");
+        "line-single", Spacing(100);
+        "line-15", Spacing(150);
+        "line-double", Spacing(200);
+        "line-115", Spacing(115);
+        "paragraph-dialog", Own(G::ParagraphDialog);
+        "list-numbers", UnoWith("libregui:liststyle", r#"{"Name":{"type":"string","value":"Numbering 123"}}"#);
+        "list-letters", UnoWith("libregui:liststyle", r#"{"Name":{"type":"string","value":"Numbering abc"}}"#);
+        "list-roman", UnoWith("libregui:liststyle", r#"{"Name":{"type":"string","value":"Numbering IVX"}}"#);
+        "list-symbols", UnoWith("libregui:liststyle", r#"{"Name":{"type":"string","value":"List 1"}}"#);
+        "list-none", UnoWith("libregui:liststyle", r#"{"Name":{"type":"string","value":""}}"#);
+        "sort-ascending", UnoWith("libregui:sort", r#"{"Descending":{"type":"boolean","value":false}}"#);
+        "sort-descending", UnoWith("libregui:sort", r#"{"Descending":{"type":"boolean","value":true}}"#);
+        "border-bottom", UnoWith("libregui:border", r#"{"Sides":{"type":"string","value":"B"}}"#);
+        "border-top", UnoWith("libregui:border", r#"{"Sides":{"type":"string","value":"T"}}"#);
+        "border-left", UnoWith("libregui:border", r#"{"Sides":{"type":"string","value":"L"}}"#);
+        "border-right", UnoWith("libregui:border", r#"{"Sides":{"type":"string","value":"R"}}"#);
+        "border-all", UnoWith("libregui:border", r#"{"Sides":{"type":"string","value":"TBLR"}}"#);
+        "border-none", UnoWith("libregui:border", r#"{"Sides":{"type":"string","value":""}}"#);
+        "space-before-toggle", UnoWith("libregui:togglespace", r#"{"Name":{"type":"string","value":"ParaTopMargin"}}"#);
+        "space-after-toggle", UnoWith("libregui:togglespace", r#"{"Name":{"type":"string","value":"ParaBottomMargin"}}"#);
     }
     "tab-home" "group-styles" {
-        "style-normal", I::None, Style("Standard");
-        "style-heading1", I::None, Style("Heading 1");
-        "style-heading2", I::None, Style("Heading 2");
-        "style-heading3", I::None, Style("Heading 3");
-        "style-title", I::None, Style("Title");
-        "style-subtitle", I::None, Style("Subtitle");
+        "style-normal", Style("Standard");
+        "style-heading1", Style("Heading 1");
+        "style-heading2", Style("Heading 2");
+        "style-heading3", Style("Heading 3");
+        "style-title", Style("Title");
+        "style-subtitle", Style("Subtitle");
+        "style-quote", Style("Quotations");
     }
     "tab-home" "group-editing" {
-        "find", I::None, Own(G::Find);
-        "replace", I::None, Own(G::Replace);
-        "goto", I::None, Own(G::GoTo);
-        "select-all", I::None, Uno(".uno:SelectAll");
+        "find", Own(G::Find);
+        "replace", Own(G::Replace);
+        "goto", Own(G::GoTo);
+        "select-all", Uno(".uno:SelectAll");
     }
     "tab-insert" "group-pages" {
-        "page-break", I::None, Uno(".uno:InsertPagebreak");
+        "page-break", Uno(".uno:InsertPagebreak");
+        "blank-page", UnoWith("libregui:blankpage", r#"{}"#);
     }
     "tab-insert" "group-tables" {
-        "table-dialog", I::None, Own(G::TableDialog);
+        "table-dialog", Own(G::TableDialog);
     }
     "tab-insert" "group-illustrations" {
-        "picture", I::None, Own(G::Picture);
+        "picture", Own(G::Picture);
+        "shape-rectangle", Own(G::ShapeRectangle);
+        "shape-ellipse", Own(G::ShapeEllipse);
+        "shape-line", UnoWith("libregui:shape", r#"{"Kind":{"type":"string","value":"LineShape"}}"#);
     }
     "tab-insert" "group-links" {
-        "link", I::None, Own(G::Link);
+        "link", Own(G::Link);
+        "bookmark", Own(G::Bookmark);
     }
     "tab-insert" "group-header-footer" {
-        "header", I::None, Header;
-        "footer", I::None, Footer;
-        "page-number-bottom", I::None, PageNumber { top: false };
-        "page-number-top", I::None, PageNumber { top: true };
+        "header", Header;
+        "footer", Footer;
+        "page-number-bottom", PageNumber { top: false };
+        "page-number-top", PageNumber { top: true };
     }
     "tab-layout" "group-page-setup" {
-        "margins-normal", I::None, Margins(2500, 2000, 2500, 2500);
-        "margins-narrow", I::None, Margins(1270, 1270, 1270, 1270);
-        "margins-moderate", I::None, Margins(2540, 2540, 1905, 1905);
-        "margins-wide", I::None, Margins(2540, 2540, 5080, 5080);
-        "margins-custom", I::None, Own(G::MarginsDialog);
-        "portrait", I::None, Run::UnoWith(".uno:Orientation",
+        "margins-normal", Margins(2500, 2000, 2500, 2500);
+        "margins-narrow", Margins(1270, 1270, 1270, 1270);
+        "margins-moderate", Margins(2540, 2540, 1905, 1905);
+        "margins-wide", Margins(2540, 2540, 5080, 5080);
+        "margins-custom", Own(G::MarginsDialog);
+        "portrait", Run::UnoWith(".uno:Orientation",
             r#"{"isLandscape":{"type":"boolean","value":false}}"#);
-        "landscape", I::None, Run::UnoWith(".uno:Orientation",
+        "landscape", Run::UnoWith(".uno:Orientation",
             r#"{"isLandscape":{"type":"boolean","value":true}}"#);
-        "paper-a4", I::None, Paper(21000, 29700);
-        "paper-a5", I::None, Paper(14800, 21000);
-        "paper-letter", I::None, Paper(21590, 27940);
-        "paper-legal", I::None, Paper(21590, 35560);
-        "paper-more", I::None, Own(G::PaperDialog);
+        "paper-a4", Paper(21000, 29700);
+        "paper-a5", Paper(14800, 21000);
+        "paper-letter", Paper(21590, 27940);
+        "paper-legal", Paper(21590, 35560);
+        "paper-more", Own(G::PaperDialog);
+        "columns-1", UnoWith("libregui:columns", r#"{"Count":{"type":"long","value":1}}"#);
+        "columns-2", UnoWith("libregui:columns", r#"{"Count":{"type":"long","value":2}}"#);
+        "columns-3", UnoWith("libregui:columns", r#"{"Count":{"type":"long","value":3}}"#);
+        "column-break", Uno(".uno:InsertColumnBreak");
+        "line-break", Uno(".uno:InsertLinebreak");
+        "linenumbers-on", UnoWith("libregui:linenumbers", r#"{"On":{"type":"boolean","value":true}}"#);
+        "linenumbers-off", UnoWith("libregui:linenumbers", r#"{"On":{"type":"boolean","value":false}}"#);
+        "hyphenation-on", UnoWith("libregui:hyphenation", r#"{"On":{"type":"boolean","value":true}}"#);
+        "hyphenation-off", UnoWith("libregui:hyphenation", r#"{"On":{"type":"boolean","value":false}}"#);
     }
     "tab-view" "group-zoom" {
-        "zoom-in", I::None, Own(G::ZoomIn);
-        "zoom-out", I::None, Own(G::ZoomOut);
-        "zoom-100", I::None, Own(G::Zoom100);
-        "fit-width", I::None, Own(G::FitWidth);
+        "zoom-in", Own(G::ZoomIn);
+        "zoom-out", Own(G::ZoomOut);
+        "zoom-100", Own(G::Zoom100);
+        "fit-width", Own(G::FitWidth);
+        "zoom-50", Run::Zoom(50);
+        "zoom-150", Run::Zoom(150);
+        "zoom-200", Run::Zoom(200);
+        "one-page", Own(G::OnePage);
     }
     "tab-view" "group-show" {
-        "navigation", I::None, Own(G::Navigation);
-        "toggle-ribbon", I::None, Own(G::ToggleRibbon);
-        "ruler", I::None, Own(G::Ruler);
-        "dark-mode", I::None, Own(G::DarkMode);
-        "command-search", I::None, Own(G::Search);
+        "navigation", Own(G::Navigation);
+        "toggle-ribbon", Own(G::ToggleRibbon);
+        "ruler", Own(G::Ruler);
+        "dark-mode", Own(G::DarkMode);
+        "command-search", Own(G::Search);
     }
     "tab-references" "group-contents" {
-        "contents", I::None, Own(G::Contents);
-        "update-index", I::None, Uno(".uno:UpdateAllIndexes");
+        "contents", Own(G::Contents);
+        "update-index", Uno(".uno:UpdateAllIndexes");
     }
     "tab-references" "group-footnotes" {
-        "footnote", I::None, Uno(".uno:InsertFootnote");
-        "endnote", I::None, Uno(".uno:InsertEndnote");
+        "footnote", Uno(".uno:InsertFootnote");
+        "endnote", Uno(".uno:InsertEndnote");
+        "next-footnote", UnoWith("libregui:goto", r#"{"What":{"type":"string","value":"footnote"},"Number":{"type":"long","value":1},"Relative":{"type":"boolean","value":true}}"#);
     }
     "tab-review" "group-proofing" {
-        "spelling", I::Spelling, Uno(".uno:SpellOnline");
-        "language", I::None, Own(G::Language);
+        "spelling", Uno(".uno:SpellOnline");
+        "language", Own(G::Language);
+        "word-count", Own(G::WordCount);
     }
     "tab-review" "group-comments" {
-        "comment", I::None, Own(G::Comment);
-        "author", I::None, Own(G::Author);
+        "comment", Own(G::Comment);
+        "author", Own(G::Author);
+        "previous-comment", UnoWith("libregui:goto", r#"{"What":{"type":"string","value":"comment"},"Number":{"type":"long","value":-1},"Relative":{"type":"boolean","value":true}}"#);
+        "next-comment", UnoWith("libregui:goto", r#"{"What":{"type":"string","value":"comment"},"Number":{"type":"long","value":1},"Relative":{"type":"boolean","value":true}}"#);
+        "delete-comments", Uno(".uno:DeleteAllNotes");
+        "show-comments", Own(G::ShowComments);
     }
     "tab-review" "group-tracking" {
-        "track-changes", I::None, Uno(".uno:TrackChanges");
-        "show-changes", I::None, Uno(".uno:ShowTrackedChanges");
+        "track-changes", Uno(".uno:TrackChanges");
+        "show-changes", Uno(".uno:ShowTrackedChanges");
     }
     "tab-review" "group-changes" {
-        "accept", I::None, Own(G::Accept);
-        "reject", I::None, Own(G::Reject);
-        "previous-change", I::None, Uno(".uno:PreviousTrackedChange");
-        "next-change", I::None, Uno(".uno:NextTrackedChange");
-        "accept-all", I::None, Uno(".uno:AcceptAllTrackedChanges");
-        "reject-all", I::None, Uno(".uno:RejectAllTrackedChanges");
+        "accept", Own(G::Accept);
+        "reject", Own(G::Reject);
+        "previous-change", Uno(".uno:PreviousTrackedChange");
+        "next-change", Uno(".uno:NextTrackedChange");
+        "accept-all", Uno(".uno:AcceptAllTrackedChanges");
+        "reject-all", Uno(".uno:RejectAllTrackedChanges");
     }
     "tab-table" "group-rows-columns" {
-        "rows-above", I::None, Uno(".uno:InsertRowsBefore");
-        "rows-below", I::None, Uno(".uno:InsertRowsAfter");
-        "columns-left", I::None, Uno(".uno:InsertColumnsBefore");
-        "columns-right", I::None, Uno(".uno:InsertColumnsAfter");
+        "rows-above", Uno(".uno:InsertRowsBefore");
+        "rows-below", Uno(".uno:InsertRowsAfter");
+        "columns-left", Uno(".uno:InsertColumnsBefore");
+        "columns-right", Uno(".uno:InsertColumnsAfter");
     }
     "tab-table" "group-delete" {
-        "delete-rows", I::None, Uno(".uno:DeleteRows");
-        "delete-columns", I::None, Uno(".uno:DeleteColumns");
-        "delete-table", I::None, Uno(".uno:DeleteTable");
+        "delete-rows", Uno(".uno:DeleteRows");
+        "delete-columns", Uno(".uno:DeleteColumns");
+        "delete-table", Uno(".uno:DeleteTable");
     }
     "tab-picture" "group-wrap" {
-        "wrap-top-bottom", I::None, Uno(".uno:WrapOff");
-        "wrap-square", I::None, Uno(".uno:WrapOn");
-        "wrap-behind", I::None, Uno(".uno:WrapThrough");
+        "wrap-top-bottom", Uno(".uno:WrapOff");
+        "wrap-square", Uno(".uno:WrapOn");
+        "wrap-behind", Uno(".uno:WrapThrough");
+    }
+    "tab-insert" "group-text" {
+        "text-box", Own(G::TextBox);
+        "date-short", Own(G::DateShort);
+        "date-field", UnoWith("libregui:datefield", r#"{"IsDate":{"type":"boolean","value":true}}"#);
+        "time-field", UnoWith("libregui:datefield", r#"{"IsDate":{"type":"boolean","value":false}}"#);
+        "drop-cap", UnoWith("libregui:dropcap", r#"{}"#);
+    }
+    "tab-insert" "group-symbols" {
+        "symbol", Own(G::Symbol);
+    }
+    "tab-design" "group-page-background" {
+        "watermark", Own(G::Watermark);
+        "watermark-remove", UnoWith(".uno:Watermark", r#"{"Text":{"type":"string","value":""}}"#);
+        "page-border-box", UnoWith("libregui:pageborder", r#"{"Sides":{"type":"string","value":"TBLR"}}"#);
+        "page-border-none", UnoWith("libregui:pageborder", r#"{"Sides":{"type":"string","value":""}}"#);
+    }
+    "tab-design" "group-document-spacing" {
+        "docspacing-none", UnoWith("libregui:docspacing", r#"{"After":{"type":"long","value":0},"Line":{"type":"long","value":100}}"#);
+        "docspacing-compact", UnoWith("libregui:docspacing", r#"{"After":{"type":"long","value":141},"Line":{"type":"long","value":100}}"#);
+        "docspacing-normal", UnoWith("libregui:docspacing", r#"{"After":{"type":"long","value":282},"Line":{"type":"long","value":108}}"#);
+        "docspacing-open", UnoWith("libregui:docspacing", r#"{"After":{"type":"long","value":353},"Line":{"type":"long","value":115}}"#);
+    }
+    "tab-layout" "group-arrange" {
+        "bring-front", Uno(".uno:BringToFront");
+        "send-back", Uno(".uno:SendToBack");
+        "object-left", UnoWith("libregui:alignobject", r#"{"Orient":{"type":"long","value":3}}"#);
+        "object-center", UnoWith("libregui:alignobject", r#"{"Orient":{"type":"long","value":2}}"#);
+        "object-right", UnoWith("libregui:alignobject", r#"{"Orient":{"type":"long","value":1}}"#);
+    }
+    "tab-references" "group-captions" {
+        "caption", Own(G::Caption);
+        "figure-index", UnoWith("libregui:figureindex", r#"{}"#);
+    }
+    "tab-references" "group-index" {
+        "index-mark", UnoWith("libregui:indexmark", r#"{}"#);
+        "index-insert", UnoWith("libregui:index", r#"{}"#);
+    }
+    "tab-review" "group-compare" {
+        "compare", Own(G::Compare);
+    }
+    "tab-view" "group-window" {
+        "new-window", Own(G::NewWindow);
+    }
+    "tab-table" "group-select" {
+        "select-cell", Uno(".uno:EntireCell");
+        "select-row", Uno(".uno:EntireRow");
+        "select-column", Uno(".uno:EntireColumn");
+        "select-table", Uno(".uno:SelectTable");
+    }
+    "tab-table" "group-merge" {
+        "merge-cells", Uno(".uno:MergeCells");
+        "split-cells", UnoWith("libregui:splitcell", r#"{}"#);
+        "split-table", UnoWith("libregui:splittable", r#"{}"#);
+    }
+    "tab-table" "group-cell-size" {
+        "autofit", Uno(".uno:SetOptimalColumnWidth");
+        "distribute-rows", Uno(".uno:DistributeRows");
+        "distribute-columns", Uno(".uno:DistributeColumns");
+    }
+    "tab-table" "group-alignment" {
+        "cell-top", Uno(".uno:CellVertTop");
+        "cell-middle", Uno(".uno:CellVertCenter");
+        "cell-bottom", Uno(".uno:CellVertBottom");
+    }
+    "tab-table" "group-data" {
+        "repeat-header", UnoWith("libregui:repeatheader", r#"{}"#);
+        "table-to-text", UnoWith("libregui:totext", r#"{}"#);
+        "table-sum", UnoWith("libregui:sumabove", r#"{}"#);
+    }
+    "tab-table-design" "group-table-styles" {
+        "tablestyle-grid", UnoWith("libregui:tablestyle", r#"{"Name":{"type":"string","value":"Default Table Style"}}"#);
+        "tablestyle-academic", UnoWith("libregui:tablestyle", r#"{"Name":{"type":"string","value":"Academic"}}"#);
+        "tablestyle-blue", UnoWith("libregui:tablestyle", r#"{"Name":{"type":"string","value":"Box List Blue"}}"#);
+        "tablestyle-elegant", UnoWith("libregui:tablestyle", r#"{"Name":{"type":"string","value":"Elegant"}}"#);
+        "tablestyle-financial", UnoWith("libregui:tablestyle", r#"{"Name":{"type":"string","value":"Financial"}}"#);
+    }
+    "tab-table-design" "group-table-borders" {
+        "table-borders-all", UnoWith("libregui:tableborder", r#"{"Outer":{"type":"boolean","value":true},"Inner":{"type":"boolean","value":true}}"#);
+        "table-borders-outer", UnoWith("libregui:tableborder", r#"{"Outer":{"type":"boolean","value":true},"Inner":{"type":"boolean","value":false}}"#);
+        "table-borders-none", UnoWith("libregui:tableborder", r#"{"Outer":{"type":"boolean","value":false},"Inner":{"type":"boolean","value":false}}"#);
     }
 };
 
+/// Commands of the text editor that presentations have as well.
+const SHARED: &[&str] = &[
+    "new",
+    "new-presentation",
+    "open",
+    "save",
+    "save-as",
+    "export-pdf",
+    "print",
+    "close-document",
+    "options",
+    "paste",
+    "cut",
+    "copy",
+    "paste-plain",
+    "copy-format",
+    "paste-format",
+    "format-painter",
+    "undo",
+    "redo",
+    "grow",
+    "shrink",
+    "bold",
+    "italic",
+    "underline",
+    "strikeout",
+    "subscript",
+    "superscript",
+    "align-left",
+    "align-center",
+    "align-right",
+    "align-justify",
+    "bullets",
+    "numbering",
+    "case-sentence",
+    "case-lower",
+    "case-upper",
+    "case-title",
+    "case-toggle",
+    "find",
+    "replace",
+    "select-all",
+    "table-dialog",
+    "rows-above",
+    "rows-below",
+    "columns-left",
+    "columns-right",
+    "delete-rows",
+    "delete-columns",
+    "delete-table",
+    "select-row",
+    "merge-cells",
+    "distribute-columns",
+    "cell-top",
+    "cell-middle",
+    "cell-bottom",
+    "picture",
+    "link",
+    "symbol",
+    "comment",
+    "dark-mode",
+    "ruler",
+    "toggle-ribbon",
+    "command-search",
+    "zoom-in",
+    "zoom-out",
+    "zoom-100",
+    "fit-width",
+    "zoom-50",
+    "zoom-150",
+    "zoom-200",
+    "one-page",
+    "new-window",
+    "shape-rectangle",
+    "shape-ellipse",
+    "text-box",
+    "show-comments",
+    "spelling",
+];
+
+/// Slide commands that the editor wraps in text selection when an object is
+/// selected. The ribbon must leave them clickable even if UNO reports the
+/// unwrapped command as unavailable in that context.
+pub(crate) const SLIDE_NEEDS_TEXT: &[&str] = &[
+    "bullets",
+    "case-sentence",
+    "case-lower",
+    "case-upper",
+    "case-title",
+    "case-toggle",
+    "level-up",
+    "level-down",
+    "lines-one",
+    "lines-half",
+    "lines-two",
+];
+
+pub fn all() -> impl Iterator<Item = &'static Command> {
+    COMMANDS.iter().chain(SLIDE_COMMANDS)
+}
+
 pub fn command(id: &str) -> &'static Command {
-    COMMANDS
-        .iter()
+    all()
         .find(|c| c.id == id)
         .unwrap_or_else(|| panic!("unknown command {id}"))
 }
 
 impl Command {
+    /// Whether this command belongs to the open document kind.
+    pub fn fits(&self, kind: DocKind) -> bool {
+        let own = SLIDE_COMMANDS.iter().any(|command| command.id == self.id);
+        match kind {
+            DocKind::Text => !own && !matches!(self.id, "save-pptx" | "new-design" | "fit-slide"),
+            DocKind::Slides => {
+                own || matches!(self.id, "save-pptx" | "new-design") || SHARED.contains(&self.id)
+            }
+        }
+    }
+
     /// The name under which LibreOffice reports whether it is on or possible.
     pub fn state_name(&self) -> Option<&'static str> {
         match self.run {
@@ -335,8 +633,34 @@ impl Command {
     }
 }
 
+/// Keys that must not fall through to LibreOffice in Impress. Some would open
+/// a native dialog; others would trigger a different PowerPoint command. An
+/// effective localized command gets first chance to consume its event.
+pub(crate) const BLOCKED_SLIDES: &[(Modifiers, Key)] = &[
+    (Modifiers::COMMAND, Key::B),
+    (Modifiers::COMMAND, Key::I),
+    (Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::U),
+    (Modifiers::COMMAND, Key::Num9),
+    (Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::J),
+    (Modifiers::COMMAND.plus(Modifiers::ALT), Key::V),
+    (Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::C),
+    (Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::V),
+    (Modifiers::ALT.plus(Modifiers::SHIFT), Key::C),
+    (Modifiers::ALT.plus(Modifiers::SHIFT), Key::V),
+    (Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Tab),
+    (Modifiers::ALT, Key::F10),
+    (Modifiers::SHIFT, Key::F10),
+    (Modifiers::COMMAND, Key::Q),
+    (Modifiers::SHIFT, Key::F4),
+    (Modifiers::NONE, Key::F1),
+    (Modifiers::COMMAND, Key::T),
+    (Modifiers::ALT, Key::Equals),
+    (Modifiers::COMMAND, Key::Equals),
+    (Modifiers::COMMAND, Key::Plus),
+];
+
 /// Keys the document itself handles; here they are only shown.
-const TYPED: [&str; 8] = [
+const TYPED: [&str; 15] = [
     "paste",
     "cut",
     "copy",
@@ -346,6 +670,14 @@ const TYPED: [&str; 8] = [
     // The system takes these for copy and paste; see the release of the keys.
     "copy-format",
     "paste-format",
+    // Slide navigation depends on which pane has the focus.
+    "slide-up",
+    "slide-down",
+    "slide-first",
+    "slide-last",
+    "object-duplicate",
+    "object-group",
+    "object-ungroup",
 ];
 
 /// A key combination of the current language.
@@ -354,6 +686,42 @@ pub struct Shortcut {
     pub modifiers: Modifiers,
     pub key: Key,
     pub command: &'static Command,
+}
+
+/// Consumes a key only when its event has exactly the requested modifiers.
+///
+/// `InputState::consume_key` deliberately ignores extra Shift and Alt. That is
+/// useful for some Writer shortcuts, but in Impress it turns Ctrl+Shift+J into
+/// Ctrl+J and Alt+Arrow into Arrow. A logical Plus is the exception: keyboards
+/// that produce it with Shift may report the extra Shift even for Ctrl+Plus.
+pub(crate) fn consume_exact(input: &mut InputState, modifiers: Modifiers, key: Key) -> bool {
+    let mut found = false;
+    input.events.retain(|event| {
+        let Event::Key {
+            key: event_key,
+            pressed: true,
+            modifiers: held,
+            ..
+        } = event
+        else {
+            return true;
+        };
+        if *event_key != key {
+            return true;
+        }
+        let matches = if key == Key::Plus && !modifiers.shift {
+            held.alt == modifiers.alt && held.matches_logically(modifiers)
+        } else {
+            held.matches_exact(modifiers)
+        };
+        if matches {
+            found = true;
+            false
+        } else {
+            true
+        }
+    });
+    found
 }
 
 /// "Ctrl+Shift+F", as written in the language files.
@@ -374,6 +742,8 @@ fn parse(text: &str) -> Option<(Modifiers, Key)> {
         "]" => Key::CloseBracket,
         "Plus" => Key::Plus,
         "Minus" => Key::Minus,
+        "Period" => Key::Period,
+        "Comma" => Key::Comma,
         name => Key::from_name(name)?,
     };
     Some((modifiers, key))
@@ -381,15 +751,22 @@ fn parse(text: &str) -> Option<(Modifiers, Key)> {
 
 /// The shortcuts of a language, those with more modifiers first: egui lets
 /// Ctrl+S match Ctrl+Shift+S too.
-pub fn shortcuts(texts: &Texts) -> Vec<Shortcut> {
-    let mut all = Vec::new();
-    for command in COMMANDS.iter().filter(|c| !TYPED.contains(&c.id)) {
-        let Some(keys) = texts.attribute(command.id, "keys") else {
+pub fn shortcuts(texts: &Texts, kind: DocKind) -> Vec<Shortcut> {
+    let mut found = Vec::new();
+    for command in all().filter(|command| command.fits(kind) && !TYPED.contains(&command.id)) {
+        let keys = if kind == DocKind::Slides {
+            texts
+                .attribute(command.id, "slide-keys")
+                .or_else(|| texts.attribute(command.id, "keys"))
+        } else {
+            texts.attribute(command.id, "keys")
+        };
+        let Some(keys) = keys else {
             continue;
         };
         for keys in keys.split_whitespace() {
             if let Some((modifiers, key)) = parse(keys) {
-                all.push(Shortcut {
+                found.push(Shortcut {
                     modifiers,
                     key,
                     command,
@@ -397,7 +774,7 @@ pub fn shortcuts(texts: &Texts) -> Vec<Shortcut> {
             }
         }
     }
-    all.sort_by_key(|s| {
+    found.sort_by_key(|s| {
         std::cmp::Reverse(
             [s.modifiers.command, s.modifiers.shift, s.modifiers.alt]
                 .iter()
@@ -405,29 +782,52 @@ pub fn shortcuts(texts: &Texts) -> Vec<Shortcut> {
                 .count(),
         )
     });
-    all
+    found
 }
 
-/// The first key combination of a command, with translated key names.
-pub fn key_text(texts: &Texts, id: &str) -> Option<String> {
-    let keys = texts.attribute(id, "keys")?;
-    let first = keys.split_whitespace().next()?;
-    let parts: Vec<String> = first
-        .split('+')
-        .map(|part| match part {
-            "Ctrl" => texts.get("key-ctrl"),
-            "Shift" => texts.get("key-shift"),
-            "Enter" => texts.get("key-enter"),
-            part => part.to_owned(),
+/// The key combination for this document kind, including `.slide-keys`.
+pub fn key_text_for(texts: &Texts, id: &str, kind: DocKind) -> Option<String> {
+    let keys = if kind == DocKind::Slides {
+        texts
+            .attribute(id, "slide-keys")
+            .or_else(|| texts.attribute(id, "keys"))
+    } else {
+        texts.attribute(id, "keys")
+    }?;
+    let combinations: Vec<&str> = if kind == DocKind::Slides {
+        keys.split_whitespace().collect()
+    } else {
+        vec![keys.split_whitespace().next()?]
+    };
+    let displayed = combinations
+        .into_iter()
+        .map(|combination| {
+            combination
+                .split('+')
+                .map(|part| match part {
+                    "Ctrl" => texts.get("key-ctrl"),
+                    "Shift" => texts.get("key-shift"),
+                    "Enter" => texts.get("key-enter"),
+                    "Equals" if kind == DocKind::Slides => "=".to_owned(),
+                    part => part.to_owned(),
+                })
+                .collect::<Vec<String>>()
+                .join("+")
         })
-        .collect();
-    Some(parts.join("+"))
+        .collect::<Vec<String>>()
+        .join(" / ");
+    Some(displayed)
 }
 
 /// Name and keys, as a tooltip.
 pub fn hint(texts: &Texts, id: &str) -> String {
+    hint_for(texts, id, DocKind::Text)
+}
+
+/// Name and the document kind's keys, as a tooltip.
+pub fn hint_for(texts: &Texts, id: &str, kind: DocKind) -> String {
     let name = texts.get(id);
-    let mut hint = match key_text(texts, id) {
+    let mut hint = match key_text_for(texts, id, kind) {
         Some(keys) => format!("{name} ({keys})"),
         None => name,
     };
@@ -440,13 +840,13 @@ pub fn hint(texts: &Texts, id: &str) -> String {
 
 /// Commands whose name or search terms contain every word of `query`, names
 /// that start with it first.
-pub fn search(texts: &Texts, query: &str) -> Vec<&'static Command> {
+pub fn search(texts: &Texts, query: &str, kind: DocKind) -> Vec<&'static Command> {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
         return Vec::new();
     }
-    let mut found: Vec<(u8, &Command)> = COMMANDS
-        .iter()
+    let mut found: Vec<(u8, &Command)> = all()
+        .filter(|command| command.fits(kind))
         .filter(|c| c.id != "command-search")
         .filter_map(|command| {
             let name = texts.get(command.id).to_lowercase();
@@ -470,38 +870,51 @@ pub fn search(texts: &Texts, query: &str) -> Vec<&'static Command> {
 
 /// Word's features that are not here, each with the messages "missing-…" for
 /// its name, the words it is searched by and what to do instead.
-pub const MISSING: [&str; 20] = [
+pub const MISSING: [&str; 17] = [
     "mail-merge",
     "smart-art",
     "dictate",
     "translate",
+    "read-aloud",
     "themes",
     "thesaurus",
-    "word-count",
     "macros",
     "copilot",
     "drawing",
     "chart",
     "equation",
-    "symbol",
-    "watermark",
-    "columns",
-    "text-box",
-    "bookmark",
+    "pictograms",
+    "screenshot",
+    "online-video",
     "citation",
-    "compare",
     "share",
+];
+
+/// PowerPoint features with a useful alternative in a presentation.
+pub const MISSING_SLIDES: [&str; 7] = [
+    "smartart",
+    "morph",
+    "designer",
+    "record",
+    "video",
+    "slide-compare",
+    "section",
 ];
 
 /// Those of [`MISSING`] whose name or search terms contain every word of
 /// `query`.
-pub fn missing(texts: &Texts, query: &str) -> Vec<&'static str> {
+pub fn missing(texts: &Texts, query: &str, kind: DocKind) -> Vec<&'static str> {
     let query = query.trim().to_lowercase();
     if query.len() < 3 {
         return Vec::new();
     }
-    MISSING
-        .into_iter()
+    let missing: &[&str] = match kind {
+        DocKind::Text => &MISSING,
+        DocKind::Slides => &MISSING_SLIDES,
+    };
+    missing
+        .iter()
+        .copied()
         .filter(|id| {
             let key = format!("missing-{id}");
             let terms = texts.attribute(&key, "search").unwrap_or_default();
@@ -521,24 +934,48 @@ mod tests {
     fn every_command_has_a_name_and_readable_keys() {
         for locale in ["de", "en"] {
             let texts = Texts::new(locale);
-            let mut used = BTreeMap::new();
-            for command in COMMANDS {
-                assert_ne!(
-                    texts.get(command.id),
-                    command.id,
-                    "{locale}: {}",
-                    command.id
-                );
-                let (tab, group) = command.place;
-                assert_ne!(texts.get(tab), tab, "{locale}");
-                assert!(group.is_empty() || texts.get(group) != group, "{locale}");
-                let keys = texts.attribute(command.id, "keys").unwrap_or_default();
-                for keys in keys.split_whitespace() {
-                    assert!(parse(keys).is_some(), "{locale}: {keys}");
-                    let other = used.insert(keys.to_owned(), command.id);
-                    assert_eq!(other, None, "{locale}: {keys} twice, {}", command.id);
+            for kind in [DocKind::Text, DocKind::Slides] {
+                let mut used = BTreeMap::new();
+                for command in all().filter(|command| command.fits(kind)) {
+                    assert_ne!(
+                        texts.get(command.id),
+                        command.id,
+                        "{locale}: {}",
+                        command.id
+                    );
+                    let (tab, group) = command.place;
+                    assert_ne!(texts.get(tab), tab, "{locale}");
+                    assert!(group.is_empty() || texts.get(group) != group, "{locale}");
+                    let keys = if kind == DocKind::Slides {
+                        texts
+                            .attribute(command.id, "slide-keys")
+                            .or_else(|| texts.attribute(command.id, "keys"))
+                    } else {
+                        texts.attribute(command.id, "keys")
+                    }
+                    .unwrap_or_default();
+                    for keys in keys.split_whitespace() {
+                        assert!(parse(keys).is_some(), "{locale}: {keys}");
+                        let other = used.insert(keys.to_owned(), command.id);
+                        assert_eq!(
+                            other, None,
+                            "{locale} {kind:?}: {keys} twice, {}",
+                            command.id
+                        );
+                    }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn command_ids_are_unique_and_shared_commands_exist() {
+        let mut ids = std::collections::BTreeSet::new();
+        for command in all() {
+            assert!(ids.insert(command.id), "duplicate command {}", command.id);
+        }
+        for id in SHARED {
+            assert!(COMMANDS.iter().any(|command| command.id == *id), "{id}");
         }
     }
 
@@ -546,7 +983,7 @@ mod tests {
     fn every_command_explains_itself() {
         for locale in ["de", "en"] {
             let texts = Texts::new(locale);
-            for command in COMMANDS {
+            for command in all() {
                 let hint = texts.attribute(command.id, "hint").unwrap_or_default();
                 assert!(hint.ends_with('.'), "{locale}: {} has no hint", command.id);
             }
@@ -557,7 +994,7 @@ mod tests {
     fn what_is_not_there_is_named_with_an_alternative() {
         for locale in ["de", "en"] {
             let texts = Texts::new(locale);
-            for id in MISSING {
+            for id in MISSING.into_iter().chain(MISSING_SLIDES) {
                 let key = format!("missing-{id}");
                 assert_ne!(texts.get(&key), key, "{locale}");
                 assert!(
@@ -567,19 +1004,30 @@ mod tests {
             }
         }
         let german = Texts::new("de");
-        assert_eq!(missing(&german, "Serienbrief"), ["mail-merge"]);
-        assert_eq!(missing(&Texts::new("en"), "word count"), ["word-count"]);
-        assert!(missing(&german, "fett").is_empty());
+        assert_eq!(
+            missing(&german, "Serienbrief", DocKind::Text),
+            ["mail-merge"]
+        );
+        assert_eq!(
+            missing(&Texts::new("en"), "thesaurus", DocKind::Text),
+            ["thesaurus"]
+        );
+        assert!(missing(&german, "fett", DocKind::Text).is_empty());
+        assert_eq!(missing(&german, "Morphen", DocKind::Slides), ["morph"]);
     }
 
     #[test]
     fn word_terms_find_commands() {
-        let first = |locale, query| search(&Texts::new(locale), query)[0].id;
+        let first = |locale, query| search(&Texts::new(locale), query, DocKind::Text)[0].id;
         assert_eq!(first("de", "Querformat"), "landscape");
         assert_eq!(first("de", "Word-Dokument"), "save-docx");
         assert_eq!(first("de", "fett"), "bold");
         assert_eq!(first("en", "page break"), "page-break");
-        assert!(search(&Texts::new("de"), "  ").is_empty());
+        assert!(search(&Texts::new("de"), "  ", DocKind::Text).is_empty());
+        assert_eq!(
+            search(&Texts::new("en"), "new presentation", DocKind::Slides)[0].id,
+            "new-presentation"
+        );
     }
 
     #[test]
@@ -591,9 +1039,88 @@ mod tests {
         assert_eq!(next_size(8.0, false), 7.0);
     }
 
+    fn key_event(key: Key, modifiers: Modifiers) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    #[test]
+    fn exact_shortcuts_reject_extra_shift_and_alt() {
+        let mut input = InputState::default();
+        input.events = vec![key_event(Key::U, Modifiers::COMMAND | Modifiers::SHIFT)];
+        assert!(!consume_exact(&mut input, Modifiers::COMMAND, Key::U));
+        assert_eq!(input.events.len(), 1, "an unmatched event stays queued");
+        assert!(consume_exact(
+            &mut input,
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            Key::U
+        ));
+        assert!(input.events.is_empty());
+
+        input.events = vec![key_event(Key::V, Modifiers::COMMAND | Modifiers::ALT)];
+        assert!(!consume_exact(&mut input, Modifiers::COMMAND, Key::V));
+        assert_eq!(input.events.len(), 1);
+    }
+
+    #[test]
+    fn only_logical_plus_accepts_the_shift_that_produces_it() {
+        let mut input = InputState::default();
+        input.events = vec![key_event(Key::Plus, Modifiers::COMMAND | Modifiers::SHIFT)];
+        assert!(consume_exact(&mut input, Modifiers::COMMAND, Key::Plus));
+
+        input.events = vec![key_event(
+            Key::Period,
+            Modifiers::COMMAND | Modifiers::SHIFT,
+        )];
+        assert!(!consume_exact(&mut input, Modifiers::COMMAND, Key::Period));
+        assert!(consume_exact(
+            &mut input,
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            Key::Period
+        ));
+
+        input.events = vec![key_event(
+            Key::Plus,
+            Modifiers::COMMAND | Modifiers::SHIFT | Modifiers::ALT,
+        )];
+        assert!(!consume_exact(&mut input, Modifiers::COMMAND, Key::Plus));
+    }
+
+    #[test]
+    fn slides_show_every_key_combination_without_changing_writer() {
+        let german = Texts::new("de");
+        assert_eq!(
+            key_text_for(&german, "save-as", DocKind::Text).as_deref(),
+            Some("Strg+Umschalt+S")
+        );
+        assert_eq!(
+            key_text_for(&german, "save-as", DocKind::Slides).as_deref(),
+            Some("Strg+Umschalt+S / F12")
+        );
+        assert_eq!(
+            key_text_for(&german, "zoom-in", DocKind::Slides).as_deref(),
+            Some("Strg+Plus")
+        );
+        assert_eq!(
+            key_text_for(&german, "formula", DocKind::Slides).as_deref(),
+            Some("Alt+=")
+        );
+        let formula = shortcuts(&german, DocKind::Slides)
+            .into_iter()
+            .find(|shortcut| shortcut.command.id == "formula")
+            .expect("formula shortcut");
+        assert_eq!(formula.modifiers, Modifiers::ALT);
+        assert_eq!(formula.key, Key::Equals);
+    }
+
     #[test]
     fn more_modifiers_come_first() {
-        let shortcuts = shortcuts(&Texts::new("de"));
+        let shortcuts = shortcuts(&Texts::new("de"), DocKind::Text);
         let place = |id| shortcuts.iter().position(|s| s.command.id == id).unwrap();
         assert!(place("bold") < place("save"));
     }

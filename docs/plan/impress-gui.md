@@ -106,7 +106,7 @@ Miniaturen, Folie     <--  Reply::Slides,   <--  notification()     <-- Rückruf
 
 1. **LibreOffice wird unter Windows nur auf seinem Fenster-Thread aufgerufen.** Sonst
    bleibt schon das Laden einer Präsentation für immer stehen. Geprüft; die Tests der
-   Writer-Oberfläche laufen damit weiter. Wird ADR 0004 (Aufgabe 0.3).
+   Writer-Oberfläche laufen damit weiter. Siehe [ADR 0004](../adr/0004-fensterthread.md).
 2. **Bewegen, Vergrößern und Drehen rechnet die GUI** und sendet beim Loslassen ein
    `.uno:TransformDialog`. Mausziehen über LibreOfficeKit bewegt keine Formen (geprüft).
 3. **Die Bildschirmpräsentation zeigt Bilder**, die LibreOffice je Folie exportiert.
@@ -134,71 +134,79 @@ Umfang: S = eine Funktion, M = eine Datei, L = mehrere Dateien.
 
 ### [M0: Grundlage](impress/m0-grundlage.md)
 - [ ] 0.1 Fenster-Thread einbauen (S)
-- [ ] 0.2 CI für Impress (S)
-- [ ] 0.3 ADR 0004 schreiben (S)
+- [x] 0.2 CI für Impress (S)
+- [x] 0.3 ADR 0004 schreiben (S)
 
 ### [M1: Folien öffnen, zeigen, speichern](impress/m1-folien.md)
-- [ ] 1.1 Engine-Patch einbauen (S)
-- [ ] 1.2 Oberflächen-Patch einbauen (S)
-- [ ] 1.3 „Neue Präsentation“ im Menü (S)
-- [ ] 1.4 Folie an das Fenster anpassen (S)
-- [ ] 1.5 Statusleiste und Titel (S)
-- [ ] 1.6 Öffnen, Speichern, Sicherung prüfen (M)
+- [x] 1.1 Engine-Patch einbauen (S)
+- [x] 1.2 Oberflächen-Patch einbauen (S)
+- [x] 1.3 „Neue Präsentation“ im Menü (S)
+- [x] 1.4 Folie an das Fenster anpassen (S)
+- [x] 1.5 Statusleiste und Titel (S)
+- [x] 1.6 Öffnen, Speichern, Sicherung prüfen (M)
 
 ### [M2: Mit Folien arbeiten](impress/m2-miniaturen.md)
-- [ ] 2.1 Folienbefehle (M)
-- [ ] 2.2 Tastatur für Folien (S)
-- [ ] 2.3 Mehrere Folien markieren (M)
-- [ ] 2.4 Folien durch Ziehen verschieben (M)
-- [ ] 2.5 Kontextmenü der Miniaturen (S)
+- [x] 2.1 Folienbefehle (M)
+- [x] 2.2 Tastatur für Folien (S)
+- [x] 2.3 Mehrere Folien markieren (M)
+- [x] 2.4 Folien durch Ziehen verschieben (M)
+- [x] 2.5 Kontextmenü der Miniaturen (S)
 
 ### [M3: Objekte und Text](impress/m3-objekte.md)
-- [ ] 3.1 Auswahl vollständig übertragen (M)
-- [ ] 3.2 Auswahlrahmen und Griffe (M)
-- [ ] 3.3 Verschieben (M)
-- [ ] 3.4 Größe ändern (M)
-- [ ] 3.5 Drehen (S)
-- [ ] 3.6 Tastatur für Objekte (M)
-- [ ] 3.7 Kontextmenüs der Folie (S)
+- [x] 3.1 Auswahl vollständig übertragen (M)
+- [x] 3.2 Auswahlrahmen und Griffe (M)
+- [x] 3.3 Verschieben (M)
+- [x] 3.4 Größe ändern (M)
+- [x] 3.5 Drehen (S)
+- [x] 3.6 Tastatur für Objekte (M)
+- [x] 3.7 Kontextmenüs der Folie (S)
 
 ### [M4: Menüband und Dialoge](impress/m4-menueband.md)
-- [ ] 4.1 Befehle nach Dokumentart trennen (M)
-- [ ] 4.2 Register je Dokumentart (M)
-- [ ] 4.3 Register Start (M)
-- [ ] 4.4 Layoutkatalog (S)
-- [ ] 4.5 Register Einfügen und Formenkatalog (M)
-- [ ] 4.6 Register Entwurf (M)
-- [ ] 4.7 Register Formformat (M)
-- [ ] 4.8 Bild und Tabelle (M)
-- [ ] 4.9 Dialog „Größe und Position“ (M)
-- [ ] 4.10 Dialog „Kopf- und Fußzeile“ (M)
-- [ ] 4.11 Überprüfen: Kommentare und Suche (M)
+- [x] 4.1 Befehle nach Dokumentart trennen (M)
+- [x] 4.2 Register je Dokumentart (M)
+- [x] 4.3 Register Start (M)
+- [x] 4.4 Layoutkatalog (S)
+- [x] 4.5 Register Einfügen und Formenkatalog (M)
+- [x] 4.6 Register Entwurf (M)
+- [x] 4.7 Register Formformat (M)
+- [x] 4.8 Bild und Tabelle (M)
+- [x] 4.9 Dialog „Größe und Position“ (M)
+- [x] 4.10 Dialog „Kopf- und Fußzeile“ (M)
+- [x] 4.11 Überprüfen: Kommentare und Suche (M)
 
 ### [M5: Übergänge, Notizen, Vorführung](impress/m5-vorfuehrung.md)
-- [ ] 5.1 Folieneigenschaften in der GUI (M)
-- [ ] 5.2 Register Übergänge (M)
-- [ ] 5.3 Notizenbereich (M)
-- [ ] 5.4 Folienbilder erzeugen (M)
-- [ ] 5.5 Bildschirmpräsentation (L)
-- [ ] 5.6 Übergänge zeichnen (M)
-- [ ] 5.7 Referentenansicht (M)
+- [x] 5.1 Folieneigenschaften in der GUI (M)
+- [x] 5.2 Register Übergänge (M)
+- [x] 5.3 Notizenbereich (M)
+- [x] 5.4 Folienbilder erzeugen (M)
+- [x] 5.5 Bildschirmpräsentation (L)
+- [x] 5.6 Übergänge zeichnen (M)
+- [x] 5.7 Referentenansicht (M)
 
 ### [M6: Animationen und weitere Ansichten](impress/m6-animationen.md)
-- [ ] 6.1 Register Animationen (M)
-- [ ] 6.2 Animationsbereich (M)
-- [ ] 6.3 Animationen in der Vorführung (M, Versuch)
-- [ ] 6.4 Foliensortierung (M)
-- [ ] 6.5 Folienmaster (M)
-- [ ] 6.6 Designs (M, Versuch)
-- [ ] 6.7 Abschnitte (S)
+- [x] 6.1 Register Animationen (M)
+- [x] 6.2 Animationsbereich (M)
+- [x] 6.3 Animationen in der Vorführung (M, Versuch)
+- [x] 6.4 Foliensortierung (M)
+- [x] 6.5 Folienmaster (M)
+- [x] 6.6 Designs (M, Versuch)
+- [x] 6.7 Abschnitte (S)
 
 ### [M7: Abschluss](impress/m7-abschluss.md)
-- [ ] 7.1 Tastenbelegung vollständig (M)
-- [ ] 7.2 Zugriffstasten (M)
-- [ ] 7.3 Hinweise auf fehlende Funktionen (S)
-- [ ] 7.4 Austausch mit PowerPoint prüfen (M)
+- [x] 7.1 Tastenbelegung vollständig (M)
+- [x] 7.2 Zugriffstasten (M)
+- [x] 7.3 Hinweise auf fehlende Funktionen (S)
+- [x] 7.4 Austausch mit PowerPoint prüfen (M)
 - [ ] 7.5 Geschwindigkeit messen (S)
 - [ ] 7.6 Linux und macOS (L)
+
+**Audit-Stand und Evidenzgrenzen:** Die Häkchen beruhen auf den in den Meilensteinen genannten
+Tests und dem erfolgreichen seriellen Lauf `target/workspace-final-retry.log`. Bei 5.5 und 5.7
+sind die Viewports in kittest eingebettet; native Mehrfenster-Vollbilddarstellung und die Platzierung
+auf einem zweiten Bildschirm werden nicht als geprüft ausgegeben. Bei 7.1 und 7.2 wurden echte
+`egui`-Events, aber keine physische deutsche Tastatur verwendet. Offen bleibt 0.1 wegen der in
+`m0-grundlage.md` dokumentierten Bootstrap-Regelabweichung, 7.5 wegen des echten Kaltstarts über
+3 s und 7.6 weil keine remote Linux-/macOS-Läufe stattgefunden haben.
 
 Nach M3 lässt sich eine einfache Präsentation erstellen, nach M5 auch vorführen.
 

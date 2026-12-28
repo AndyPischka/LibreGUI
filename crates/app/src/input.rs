@@ -5,7 +5,7 @@
 //! Turns keyboard, clipboard and input method events into document edits.
 
 use eframe::egui::{Event, ImeEvent, Key, Modifiers};
-use protocol::Edit;
+use protocol::{DocKind, Edit};
 
 // `com.sun.star.awt.Key` and `KeyModifier`.
 const DOWN: i32 = 1024;
@@ -25,11 +25,21 @@ pub const SHIFT: i32 = 0x1000;
 pub const COMMAND: i32 = 0x2000;
 const ALT: i32 = 0x4000;
 
-#[derive(Default)]
 pub struct Translator {
     composing: bool,
-    /// What was last copied, to recognise it when it comes back.
-    copied: String,
+    /// What was last copied, to recognise it when it comes back. None means
+    /// that LibreOffice may already hold a different clipboard after an error.
+    copied: Option<String>,
+}
+
+impl Default for Translator {
+    fn default() -> Self {
+        Self {
+            composing: false,
+            // Preserve the Writer path's previous empty-string initial value.
+            copied: Some(String::new()),
+        }
+    }
 }
 
 fn lines(text: &str) -> String {
@@ -38,10 +48,22 @@ fn lines(text: &str) -> String {
 
 impl Translator {
     pub fn copied(&mut self, text: &str) {
-        self.copied = lines(text);
+        self.copied = Some(lines(text));
+    }
+
+    pub fn invalidate_copy(&mut self) {
+        self.copied = None;
     }
 
     pub fn translate(&mut self, event: &Event) -> Option<Edit> {
+        self.translate_with_native_paste(event, true)
+    }
+
+    pub fn translate_with_native_paste(
+        &mut self,
+        event: &Event,
+        allow_native: bool,
+    ) -> Option<Edit> {
         match event {
             Event::Text(text) => Some(typed(text)),
             Event::Ime(ImeEvent::Preedit { text, .. }) => {
@@ -58,7 +80,13 @@ impl Translator {
             Event::Copy => Some(Edit::Copy),
             Event::Cut => Some(Edit::Cut),
             // Our own text is still in LibreOffice's clipboard with formatting.
-            Event::Paste(text) if lines(text) == self.copied => {
+            Event::Paste(text)
+                if allow_native
+                    && self
+                        .copied
+                        .as_ref()
+                        .is_some_and(|copied| copied == &lines(text)) =>
+            {
                 Some(Edit::Command(".uno:Paste".into()))
             }
             Event::Paste(text) => Some(Edit::Paste(lines(text))),
@@ -128,7 +156,7 @@ fn pressed(key: Key, modifiers: Modifiers) -> Option<Edit> {
 
 /// Whether an edit may change the content, as far as the GUI can tell before
 /// LibreOffice reports it.
-pub fn changes_content(edit: &Edit) -> bool {
+pub fn changes_content(edit: &Edit, kind: DocKind) -> bool {
     match edit {
         Edit::Key { character, code } => {
             let plain = code & !(SHIFT | COMMAND | ALT);
@@ -136,21 +164,53 @@ pub fn changes_content(edit: &Edit) -> bool {
         }
         Edit::Commit(text) => !text.is_empty(),
         Edit::Paste(_) | Edit::Cut | Edit::InsertImage(_) => true,
-        Edit::Command(name) => !matches!(
-            name.as_str(),
-            ".uno:SelectAll"
-                | ".uno:Escape"
-                | ".uno:ControlCodes"
-                | ".uno:SpellOnline"
-                | ".uno:ShowTrackedChanges"
-                | ".uno:NextTrackedChange"
-                | ".uno:PreviousTrackedChange"
-        ),
+        // Mark before the engine mutates, so crash recovery never considers a
+        // completed but unacknowledged duplicate backed up.
+        Edit::Duplicate(_) => true,
+        Edit::Command(name) => {
+            let view_only = kind == DocKind::Slides
+                && matches!(
+                    name.as_str(),
+                    ".uno:CloseMasterView"
+                        | ".uno:NormalMultiPaneGUI"
+                        | ".uno:NotesMode"
+                        | ".uno:SlideMasterPage"
+                );
+            !view_only
+                && !matches!(
+                    name.as_str(),
+                    ".uno:SelectAll"
+                        | ".uno:Copy"
+                        | ".uno:Escape"
+                        | ".uno:ControlCodes"
+                        | ".uno:SpellOnline"
+                        | ".uno:ShowTrackedChanges"
+                        | ".uno:NextTrackedChange"
+                        | ".uno:PreviousTrackedChange"
+                )
+        }
         // Searching changes nothing; replacing is counted where it is asked for.
+        // Slide helper pastes wait for HelperMutated: empty selections, stale
+        // snapshots and rejected remaps must not optimistically dirty the file.
         Edit::CommandWith { name, .. } => {
-            name != ".uno:ExecuteSearch" && name != "libregui:copyformat"
+            let slide_paste = kind == DocKind::Slides
+                && matches!(
+                    name.as_str(),
+                    "libregui:pasteformat" | "libregui:pasteanimation"
+                );
+            !slide_paste
+                && !matches!(
+                    name.as_str(),
+                    ".uno:ExecuteSearch"
+                        | "libregui:copyformat"
+                        | "libregui:copyanimation"
+                        | "libregui:select-last-shape"
+                        | "libregui:select-object"
+                )
         }
         Edit::Handle { release, .. } => *release,
+        Edit::MoveSlides(_) => true,
+        Edit::ShowSlide(_) | Edit::SelectSlides(_) => false,
         Edit::Compose(_) | Edit::Mouse { .. } | Edit::ContextMenu { .. } | Edit::Copy => false,
     }
 }
@@ -208,6 +268,45 @@ mod tests {
         assert_eq!(own, Some(Edit::Command(".uno:Paste".into())));
         let other = translator.translate(&Event::Paste("c".into()));
         assert_eq!(other, Some(Edit::Paste("c".into())));
+
+        let gated = translator.translate_with_native_paste(&Event::Paste("a\nb".into()), false);
+        assert_eq!(
+            gated,
+            Some(Edit::Paste("a\nb".into())),
+            "a valid matcher must not bypass the native-paste gate"
+        );
+
+        translator.invalidate_copy();
+        let uncertain = translator.translate(&Event::Paste("a\nb".into()));
+        assert_eq!(
+            uncertain,
+            Some(Edit::Paste("a\nb".into())),
+            "an invalidated own-copy match must paste explicit text"
+        );
+    }
+
+    #[test]
+    fn slide_helper_noops_and_view_changes_are_not_optimistic_edits() {
+        for name in ["libregui:pasteformat", "libregui:pasteanimation"] {
+            let edit = Edit::CommandWith {
+                name: name.into(),
+                arguments: "{}".into(),
+            };
+            assert!(!changes_content(&edit, DocKind::Slides), "{name}");
+            if name == "libregui:pasteformat" {
+                assert!(changes_content(&edit, DocKind::Text), "Writer is unchanged");
+            }
+        }
+        for name in [
+            ".uno:CloseMasterView",
+            ".uno:NormalMultiPaneGUI",
+            ".uno:NotesMode",
+            ".uno:SlideMasterPage",
+        ] {
+            let edit = Edit::Command(name.into());
+            assert!(!changes_content(&edit, DocKind::Slides), "{name}");
+            assert!(changes_content(&edit, DocKind::Text), "Writer is unchanged");
+        }
     }
 
     #[test]

@@ -167,3 +167,17 @@ save-pptx = Save as PowerPoint presentation …
 
 **Fertig, wenn** alle drei Tests bestehen und PDF-Export (`export-pdf`) einer Präsentation eine
 Datei mit einer Seite je Folie schreibt.
+
+**Aktueller Nachweis:** `target/impress-slides-current.log` bestand mit **12/12 Tests**. Das
+umfasst neue Präsentation und Text, ODP/PPTX-Formate, Designs, Sicherung und Crash,
+Waisenangebot, PDF-Seitenzahl, Foliengröße, alle elf Layouts, Übergänge, Animation und Notizen.
+Die Engine-eigenen Folien- und Kachelprüfungen bestanden ebenfalls in
+`target/engine-slides-current.log` und `target/engine-tiles-current.log` jeweils mit null
+Fehlern. Writer-Kompatibilität ist durch `target/writer-editor-current.log` und
+`target/writer-interface-current.log` gesondert bestätigt.
+
+Der vollständige serielle Lauf `target/workspace-final-retry.log` endete mit **Exitcode 0**.
+Darin bestand auch `paste_buttons_and_recent_files` innerhalb der **10/10 Interface-Tests**;
+damit ist die in 1.5 ausdrücklich verlangte Writer-Anzeige von Seite und Wörtern positiv
+nachgewiesen. Der native Writer-Öffnen/Tippen-Nachweis steht in
+`target/writer-manual-native.log`.

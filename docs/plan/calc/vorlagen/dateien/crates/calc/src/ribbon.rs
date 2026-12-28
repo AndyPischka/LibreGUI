@@ -1,0 +1,452 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The ribbon, described by the table [`TABS`].
+
+use app::commands::hint;
+use app::i18n::Texts;
+use app::ribbon::{COLORS, Look, button, menu, rgb};
+use eframe::egui::{self, Color32, Ui, Vec2, vec2};
+
+use crate::commands::{Command, command};
+use crate::{Act, States};
+
+pub struct Tab {
+    pub id: &'static str,
+    pub groups: &'static [Group],
+}
+
+pub struct Group {
+    pub id: &'static str,
+    /// Next to each other.
+    pub columns: &'static [Column],
+    /// The command of the small arrow in the corner, or "".
+    pub more: &'static str,
+}
+
+/// Up to three rows on top of each other.
+pub type Column = &'static [&'static [Item]];
+
+pub enum Item {
+    /// A large button; alone in its column.
+    Big(&'static str),
+    /// Icon and name.
+    Small(&'static str),
+    /// Only the icon.
+    Icon(&'static str),
+    /// A button with a menu: its message, how it looks, the commands in it.
+    Menu(&'static str, Look, &'static [&'static str]),
+    FontName,
+    FontSize,
+    /// The message, the UNO command and its argument for a colour.
+    Color(&'static str, &'static str, &'static str),
+}
+
+use Item::{Big, Color, FontName, FontSize, Icon, Menu, Small};
+
+#[rustfmt::skip]
+pub static TABS: &[Tab] = &[
+    Tab { id: "tab-home", groups: &[
+        Group { id: "group-clipboard", more: "", columns: &[
+            &[&[Menu("paste-menu", Look::Big, &["paste", "paste-values", "paste-transpose"])]],
+            &[&[Small("cut")], &[Small("copy")]],
+        ]},
+        Group { id: "group-font", more: "font-dialog", columns: &[&[
+            &[FontName, FontSize, Icon("grow"), Icon("shrink")],
+            &[Icon("bold"), Icon("italic"), Icon("underline"),
+              Menu("borders", Look::Icon, &["border-bottom", "border-top", "border-left", "border-right",
+                "border-none", "border-all", "border-outer", "border-thick"]),
+              Color("fill-color", ".uno:BackgroundColor", "BackgroundColor.Color"),
+              Color("font-color", ".uno:Color", "Color.Color")],
+        ]]},
+        Group { id: "group-alignment", more: "alignment-dialog", columns: &[
+            &[&[Icon("align-top"), Icon("align-middle"), Icon("align-bottom")],
+              &[Icon("align-left"), Icon("align-center"), Icon("align-right"), Icon("indent-less"), Icon("indent-more")]],
+            &[&[Small("wrap-text")], &[Small("merge-center")]],
+        ]},
+        Group { id: "group-number", more: "number-dialog", columns: &[&[
+            &[Menu("number-format", Look::Small, &["number-general", "number-thousands", "number-currency",
+                "number-date", "number-time", "number-percent", "number-scientific", "number-text", "number-dialog"])],
+            &[Icon("number-currency"), Icon("number-percent"), Icon("number-thousands"), Icon("decimals-more"), Icon("decimals-less")],
+        ]]},
+        Group { id: "group-cells", more: "", columns: &[&[
+            &[Menu("insert-menu", Look::Small, &["insert-rows", "insert-columns", "insert-sheet"])],
+            &[Menu("delete-menu", Look::Small, &["delete-rows", "delete-columns"])],
+            &[Menu("format-menu", Look::Small, &["row-height", "row-autofit", "column-width", "column-autofit",
+                "hide-rows", "show-rows", "hide-columns", "show-columns", "protect-sheet", "format-cells"])],
+        ]]},
+        Group { id: "group-editing", more: "", columns: &[&[
+            &[Small("autosum")],
+            &[Menu("clear-menu", Look::Small, &["clear-all", "clear-formats", "clear-contents", "clear-notes"])],
+            &[Menu("sort-filter-menu", Look::Small, &["sort-ascending", "sort-descending", "filter"])],
+        ]]},
+    ]},
+    Tab { id: "tab-insert", groups: &[
+        Group { id: "group-charts", more: "", columns: &[
+            &[&[Big("chart-column")]],
+            &[&[Small("chart-line")], &[Small("chart-pie")], &[Small("chart-bar")]],
+            &[&[Small("chart-area")], &[Small("chart-scatter")]],
+        ]},
+    ]},
+    Tab { id: "tab-page-layout", groups: &[
+        Group { id: "group-page-setup", more: "page-setup", columns: &[
+            &[&[Menu("orientation", Look::Big, &["portrait", "landscape"])]],
+            &[&[Menu("print-area", Look::Big, &["print-area-set", "print-area-clear"])]],
+        ]},
+        Group { id: "group-sheet-options", more: "", columns: &[&[&[Small("gridlines")]]]},
+    ]},
+    Tab { id: "tab-formulas", groups: &[
+        Group { id: "group-function-library", more: "", columns: &[&[&[Big("autosum")]]]},
+        Group { id: "group-names", more: "", columns: &[&[&[Big("define-name")]]]},
+        Group { id: "group-auditing", more: "", columns: &[
+            &[&[Small("trace-precedents")], &[Small("trace-dependents")], &[Small("trace-remove")]],
+            &[&[Small("show-formulas")]],
+        ]},
+        Group { id: "group-calculation", more: "", columns: &[&[&[Big("calculate-now")]]]},
+    ]},
+    Tab { id: "tab-data", groups: &[
+        Group { id: "group-sort-filter", more: "", columns: &[
+            &[&[Small("sort-ascending")], &[Small("sort-descending")]],
+            &[&[Big("filter")]],
+        ]},
+        Group { id: "group-data-tools", more: "", columns: &[
+            &[&[Big("text-to-columns")]],
+            &[&[Small("remove-duplicates")], &[Small("validation")]],
+        ]},
+        Group { id: "group-forecast", more: "", columns: &[&[&[Big("goal-seek")]]]},
+        Group { id: "group-outline", more: "", columns: &[&[&[Small("group-rows")], &[Small("ungroup-rows")]]]},
+    ]},
+    Tab { id: "tab-review", groups: &[
+        Group { id: "group-notes", more: "", columns: &[&[&[Big("note")]], &[&[Small("note-delete")]]]},
+        Group { id: "group-protect", more: "", columns: &[&[&[Small("protect-sheet")], &[Small("unprotect-sheet")]]]},
+    ]},
+    Tab { id: "tab-view", groups: &[
+        Group { id: "group-show", more: "", columns: &[&[&[Small("formula-bar")], &[Small("gridlines")]]]},
+        Group { id: "group-zoom", more: "", columns: &[&[&[Big("zoom-100")]], &[&[Small("zoom-in")], &[Small("zoom-out")]]]},
+        Group { id: "group-window", more: "", columns: &[
+            &[&[Menu("freeze-menu", Look::Big, &["freeze-panes", "freeze-row", "freeze-column"])]],
+        ]},
+    ]},
+];
+
+/// The entries of the menu "File".
+pub const FILE: [&str; 6] = [
+    "new",
+    "open",
+    "save",
+    "save-as",
+    "export-pdf",
+    "close-document",
+];
+
+const SIZES: [&str; 16] = [
+    "8", "9", "10", "11", "12", "14", "16", "18", "20", "22", "24", "26", "28", "36", "48", "72",
+];
+
+/// The icon of the shared icon font for commands it does not know by name.
+fn icon(id: &str) -> &str {
+    match id {
+        "merge-center" => "merge-cells",
+        "fill-color" => "shading",
+        "paste-menu" => "paste",
+        "align-top" => "cell-top",
+        "align-middle" => "cell-middle",
+        "align-bottom" => "cell-bottom",
+        "indent-less" => "outdent",
+        "indent-more" => "indent",
+        "autosum" => "table-sum",
+        "clear-menu" => "clear-format",
+        "sort-filter-menu" | "filter" => "sort",
+        "insert-menu" => "rows-above",
+        "delete-menu" => "delete-rows",
+        "format-menu" => "autofit",
+        "note" => "comment",
+        "note-delete" => "delete-comments",
+        "freeze-menu" => "repeat-header",
+        "text-to-columns" => "columns",
+        "define-name" => "index-mark",
+        "print-area" => "print",
+        "gridlines" => "table",
+        "wrap-text" => "line-break",
+        "number-format" => "word-count",
+        "chart-column" => "sort-ascending",
+        "remove-duplicates" => "delete-table",
+        "validation" => "accept",
+        "goal-seek" => "goto",
+        "show-formulas" => "formatting-marks",
+        "calculate-now" => "update-index",
+        "trace-precedents" => "previous-change",
+        "trace-dependents" => "next-change",
+        "trace-remove" => "reject",
+        // New icons go above this line.
+        id => id,
+    }
+}
+
+/// What is written on a button that has no icon.
+fn sign(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "number-currency" => "€",
+        "number-percent" => "%",
+        "number-thousands" => "000",
+        "decimals-more" => "+,0",
+        "decimals-less" => "−,0",
+        _ => return None,
+    })
+}
+
+pub struct Ribbon {
+    pub tab: usize,
+    /// Only the tabs are shown.
+    pub hidden: bool,
+}
+
+/// What the ribbon needs to draw itself.
+pub struct Draw<'a> {
+    pub texts: &'a Texts,
+    pub states: &'a States,
+    pub fonts: &'a [String],
+    pub out: &'a mut Vec<Act>,
+}
+
+impl Ribbon {
+    pub fn show(&mut self, ui: &mut Ui, open: bool, draw: &mut Draw) {
+        ui.horizontal(|ui| {
+            let file = draw.texts.get("tab-file");
+            ui.menu_button(file, |ui| {
+                for id in FILE {
+                    draw.entry(ui, id);
+                }
+            });
+            for (place, tab) in TABS.iter().enumerate() {
+                let on = place == self.tab && !self.hidden;
+                let tab = ui.selectable_label(on, draw.texts.get(tab.id));
+                if tab.double_clicked() {
+                    self.hidden ^= true;
+                } else if tab.clicked() {
+                    self.tab = place;
+                    self.hidden = false;
+                }
+            }
+        });
+        if self.hidden {
+            return;
+        }
+        ui.separator();
+        ui.add_enabled_ui(open, |ui| {
+            egui::ScrollArea::horizontal().show(ui, |ui| {
+                ui.horizontal_top(|ui| {
+                    for group in TABS[self.tab].groups {
+                        draw.group(ui, group);
+                        ui.separator();
+                    }
+                });
+            });
+        });
+    }
+}
+
+impl Draw<'_> {
+    fn group(&mut self, ui: &mut Ui, group: &Group) {
+        ui.push_id(group.id, |ui| {
+            ui.vertical(|ui| {
+                ui.horizontal_top(|ui| {
+                    ui.set_min_height(76.0);
+                    for column in group.columns {
+                        ui.vertical(|ui| {
+                            for row in *column {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 2.0;
+                                    for item in *row {
+                                        self.item(ui, item);
+                                    }
+                                });
+                            }
+                        });
+                    }
+                });
+                ui.horizontal(|ui| {
+                    let name = egui::RichText::new(self.texts.get(group.id)).small();
+                    ui.weak(name);
+                    if !group.more.is_empty() {
+                        let more = ui.small_button("…");
+                        let more = more.on_hover_text(hint(self.texts, group.more));
+                        if more.clicked() {
+                            self.out.push(Act::Run(command(group.more)));
+                        }
+                    }
+                });
+            });
+        });
+    }
+
+    fn item(&mut self, ui: &mut Ui, item: &Item) {
+        match *item {
+            Big(id) => self.command(ui, Look::Big, id),
+            Small(id) => self.command(ui, Look::Small, id),
+            Icon(id) => self.command(ui, Look::Icon, id),
+            Menu(id, look, entries) => {
+                let name = self.texts.get(id);
+                menu(ui, self.texts, look, icon(id), &name, |ui| {
+                    for entry in entries {
+                        self.entry(ui, entry);
+                    }
+                });
+            }
+            FontName => {
+                let current = self.states.value("CharFontName").to_owned();
+                let combo = egui::ComboBox::from_id_salt("font-name")
+                    .selected_text(&current)
+                    .width(130.0)
+                    .show_ui(ui, |ui| {
+                        for font in self.fonts {
+                            if ui.selectable_label(*font == current, font).clicked() {
+                                self.out.push(Act::uno(
+                                    ".uno:CharFontName",
+                                    &[("CharFontName.FamilyName", "string", font.as_str().into())],
+                                ));
+                            }
+                        }
+                    });
+                app::dialogs::named(&combo.response, self.texts.get("font-label"));
+            }
+            FontSize => {
+                let current = self.states.value("FontHeight").to_owned();
+                let combo = egui::ComboBox::from_id_salt("font-size")
+                    .selected_text(&current)
+                    .width(48.0)
+                    .show_ui(ui, |ui| {
+                        for size in SIZES {
+                            if ui.selectable_label(size == current, size).clicked() {
+                                self.out.push(Act::font_size(size));
+                            }
+                        }
+                    });
+                app::dialogs::named(&combo.response, self.texts.get("size-label"));
+            }
+            Color(id, name, argument) => self.colors(ui, id, name, argument),
+        }
+    }
+
+    fn command(&mut self, ui: &mut Ui, look: Look, id: &'static str) {
+        let command = command(id);
+        let name = self.texts.get(id);
+        ui.add_enabled_ui(self.is_possible(command), |ui| {
+            let on = self.is_on(command);
+            let button = button(ui, self.texts, look, icon(id), &name, on);
+            if let Some(sign) = sign(id) {
+                let font = egui::FontId::proportional(13.0);
+                let color = ui.visuals().text_color();
+                let center = button.rect.center();
+                ui.painter()
+                    .text(center, egui::Align2::CENTER_CENTER, sign, font, color);
+            }
+            if button.on_hover_text(hint(self.texts, id)).clicked() {
+                self.out.push(Act::Run(command));
+            }
+        });
+    }
+
+    pub fn entry(&mut self, ui: &mut Ui, id: &'static str) {
+        let command = command(id);
+        let keys = app::commands::key_text(self.texts, id).unwrap_or_default();
+        let entry = egui::Button::new(self.texts.get(id))
+            .shortcut_text(keys)
+            .selected(self.is_on(command));
+        if ui.add_enabled(self.is_possible(command), entry).clicked() {
+            self.out.push(Act::Run(command));
+            ui.close();
+        }
+    }
+
+    fn colors(&mut self, ui: &mut Ui, id: &str, name: &'static str, argument: &'static str) {
+        let label = self.texts.get(id);
+        menu(ui, self.texts, Look::Icon, icon(id), &label, |ui| {
+            let mut chosen = None;
+            if ui.button(self.texts.get("color-automatic")).clicked() {
+                chosen = Some(-1);
+            }
+            egui::Grid::new(id).spacing(vec2(2.0, 2.0)).show(ui, |ui| {
+                for (place, color) in COLORS.into_iter().enumerate() {
+                    let swatch = egui::Button::new("")
+                        .fill(rgb(color))
+                        .stroke(egui::Stroke::new(1.0, Color32::from_gray(128)))
+                        .min_size(Vec2::splat(18.0));
+                    let swatch = ui.add(swatch);
+                    app::dialogs::named(&swatch, format!("#{color:06x}"));
+                    if swatch.clicked() {
+                        chosen = Some(color);
+                    }
+                    if place % 8 == 7 {
+                        ui.end_row();
+                    }
+                }
+            });
+            if let Some(color) = chosen {
+                self.out
+                    .push(Act::uno(name, &[(argument, "long", color.into())]));
+                ui.close();
+            }
+        });
+    }
+
+    fn is_on(&self, command: &Command) -> bool {
+        // The alignment is reported under other names than it is set.
+        let name = match command.id {
+            "align-left" => "AlignLeft",
+            "align-center" => "AlignHorizontalCenter",
+            "align-right" => "AlignRight",
+            _ => command.state_name().unwrap_or_default(),
+        };
+        self.states.value(name) == "true"
+    }
+
+    fn is_possible(&self, command: &Command) -> bool {
+        let name = command.state_name().unwrap_or_default();
+        self.states.value(name) != "disabled"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everything_in_the_ribbon_exists() {
+        let texts = crate::texts("de");
+        let named = |id: &str| assert_ne!(texts.get(id), id, "no message {id}");
+        for tab in TABS {
+            named(tab.id);
+            for group in tab.groups {
+                named(group.id);
+                if !group.more.is_empty() {
+                    command(group.more);
+                }
+                for item in group
+                    .columns
+                    .iter()
+                    .flat_map(|c| c.iter())
+                    .flat_map(|r| r.iter())
+                {
+                    match item {
+                        Big(id) | Small(id) | Icon(id) => {
+                            command(id);
+                        }
+                        Menu(id, _, entries) => {
+                            named(id);
+                            for id in *entries {
+                                command(id);
+                            }
+                        }
+                        Color(id, ..) => named(id),
+                        FontName | FontSize => {}
+                    }
+                }
+            }
+        }
+        for command in crate::commands::COMMANDS {
+            named(command.id);
+        }
+    }
+}

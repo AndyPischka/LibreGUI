@@ -9,12 +9,15 @@ use std::collections::HashMap;
 use eframe::egui::{
     self, Color32, ColorImage, EventFilter, Id, Pos2, Rect, Sense, TextureOptions, Vec2, pos2, vec2,
 };
-use protocol::{Area, Edit, MouseKind, Request, TILE_PX, TileId};
+use protocol::{Area, DocKind, Edit, MouseKind, Object, Request, TILE_PX, TileId};
 
 use crate::commands::Cmd;
+use crate::drawing::{self, Drawing, Pointer};
 use crate::engine::Engine;
 use crate::i18n::Texts;
 use crate::input::{COMMAND, SHIFT};
+use crate::objects::{self, Grip};
+use crate::panels;
 use crate::review::{self, Review};
 use crate::tiles::{self, Cache, TWIPS_PER_POINT};
 
@@ -39,6 +42,21 @@ pub struct Beside<'a> {
     pub review: &'a mut Review,
     pub texts: &'a Texts,
     pub out: &'a mut Vec<Cmd>,
+    /// The comments are not hidden.
+    pub comments: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ObjectDrag {
+    grip: Grip,
+    start: Pos2,
+    original: Object,
+    area: Area,
+    angle: i32,
+    moved: bool,
+    forwarded: bool,
+    command: bool,
+    modifiers: i32,
 }
 
 pub struct View {
@@ -60,6 +78,9 @@ pub struct View {
     pub tiles_received: u64,
     pub cursor: Option<Area>,
     pub cursor_visible: bool,
+    /// Whether a slide has an active text or cell cursor, even if LibreOffice
+    /// omits its rectangle from the corresponding notification.
+    pub cursor_active: bool,
     pub selection: Vec<Area>,
     /// Scroll to the cursor in the next frame.
     reveal: bool,
@@ -70,10 +91,20 @@ pub struct View {
     click: (f64, Pos2, i32),
     /// The frame of the selected image, in twips.
     pub graphic: Option<Area>,
+    /// The complete object selection on a slide.
+    pub object: Option<Object>,
+    /// Response to focus when F6 selects the document pane.
+    pub(crate) focus_id: Option<Id>,
+    object_drag: Option<ObjectDrag>,
+    slides: bool,
+    /// The slide shown; 0 in a text document.
+    part: u32,
     /// The handle of the frame being dragged.
     handle: Option<usize>,
     /// Where the mouse just selected text, for the mini toolbar.
     pub selected_at: Option<Pos2>,
+    /// Keyboard context-menu anchor, retained while the popup is open.
+    context_menu_at: Option<Pos2>,
     /// The pointer moved while its button was down.
     moved: bool,
     /// The left edge of the pages on screen, for the ruler.
@@ -95,6 +126,7 @@ impl Default for View {
             tiles_received: 0,
             cursor: None,
             cursor_visible: true,
+            cursor_active: false,
             selection: Vec::new(),
             reveal: false,
             cursor_moved: 0.0,
@@ -102,8 +134,14 @@ impl Default for View {
             pointer: (0, 0),
             click: (f64::NEG_INFINITY, Pos2::ZERO, 0),
             graphic: None,
+            object: None,
+            focus_id: None,
+            object_drag: None,
+            slides: false,
+            part: 0,
             handle: None,
             selected_at: None,
+            context_menu_at: None,
             moved: false,
             left_edge: 0.0,
         }
@@ -121,6 +159,21 @@ impl View {
         };
     }
 
+    /// Shows another slide, from its top.
+    pub fn set_part(&mut self, part: u32) {
+        if part != self.part {
+            self.part = part;
+            self.cursor = None;
+            self.cursor_active = false;
+            self.selection.clear();
+            self.graphic = None;
+            self.object = None;
+            self.object_drag = None;
+            self.scroll_to = Some(Vec2::ZERO);
+            self.complete = false;
+        }
+    }
+
     pub fn cached_tiles(&self) -> usize {
         self.cache.len()
     }
@@ -136,6 +189,7 @@ impl View {
         let new = (current + anchor - margin) * (zoom / self.zoom) + margin - anchor;
         self.scroll_to = Some(new.max(Vec2::ZERO));
         self.zoom = zoom;
+        self.complete = false;
     }
 
     /// Screen points per twip.
@@ -162,6 +216,18 @@ impl View {
         let available = self.size.x - 2.0 * MARGIN - self.beside;
         let (_, span) = self.pages_across(width);
         self.set_zoom(available * TWIPS_PER_POINT / span as f32, Vec2::ZERO);
+    }
+
+    /// A whole page in the window; `size` is the document size in twips.
+    pub fn fit_page(&mut self, (width, height): (i32, i32)) {
+        let height = self.pages.first().map_or(height, |page| page.height);
+        if width <= 0 || height <= 0 {
+            return;
+        }
+        let room = (self.size.y - 2.0 * MARGIN).max(1.0);
+        self.fit_width(width);
+        let zoom = self.zoom.min(room * TWIPS_PER_POINT / height as f32);
+        self.set_zoom(zoom, Vec2::ZERO);
     }
 
     /// The right edge of the pages and their width with equal borders, in
@@ -205,37 +271,54 @@ impl View {
         }
     }
 
-    pub fn invalidate(&mut self, area: Option<Area>) {
-        self.cache.invalidate(area);
+    pub fn invalidate(&mut self, part: Option<u32>, area: Option<Area>) {
+        self.cache.invalidate(part, area);
         for (tile, changed) in &mut self.in_flight {
-            *changed |= area.is_none_or(|a| tiles::overlaps(a, tiles::area(*tile)));
+            *changed |= part.is_none_or(|p| p == tile.part)
+                && area.is_none_or(|a| tiles::overlaps(a, tiles::area(*tile)));
         }
     }
 
     /// Draws the pages and returns the mouse input for the document. With
     /// `keyboard`, the document takes the keyboard focus. `menu` is the menu
     /// of a right click.
+    #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
         document: (u32, (i32, i32)),
+        kind: DocKind,
+        effects: &[crate::state::Effect],
+        drawing: &mut Drawing,
         engine: &mut Engine,
         keyboard: bool,
+        fit_initial: bool,
+        context_menu: bool,
         beside: Beside,
         menu: impl FnOnce(&mut egui::Ui),
     ) -> (Vec<Edit>, bool) {
         let (doc, size) = document;
-        let points_per_twip = self.zoom / TWIPS_PER_POINT;
-        let (right, span) = self.pages_across(size.0);
-        self.beside = if beside.review.is_shown() {
+        self.slides = kind == DocKind::Slides;
+        if !self.slides {
+            drawing.cancel();
+        }
+        let view_size = ui.available_size();
+        self.beside = if beside.comments && beside.review.is_shown() {
             review::WIDTH
         } else {
             0.0
         };
+        if fit_initial {
+            // Fit before the first tile request, not after an old-scale tile
+            // has already made the view look complete.
+            self.size = view_size;
+            self.fit_page(size);
+        }
+        let points_per_twip = self.zoom / TWIPS_PER_POINT;
+        let (right, span) = self.pages_across(size.0);
         let page = vec2(span as f32, size.1 as f32) * points_per_twip;
         let mut content = page + vec2(self.beside, 0.0) + Vec2::splat(2.0 * MARGIN);
         content.y = content.y.max(beside.review.bottom + 2.0 * MARGIN);
-        let view_size = ui.available_size();
 
         if std::mem::take(&mut self.reveal) {
             self.scroll_to_cursor(view_size, content.x);
@@ -247,10 +330,12 @@ impl View {
         }
         let mut edits = Vec::new();
         let mut focused = false;
+        let mut drawing_cancelled = false;
         let output = area.show(ui, |ui| {
             let view = ui.clip_rect();
             let (response, painter) =
                 ui.allocate_painter(content.max(ui.available_size()), Sense::click_and_drag());
+            self.focus_id = Some(response.id);
             // Centre the pages while they are narrower than the view.
             let spare = ((response.rect.width() - content.x) / 2.0).max(0.0);
             let origin = response.rect.min + vec2(spare + MARGIN, MARGIN);
@@ -259,6 +344,22 @@ impl View {
             let dark = ui.visuals().dark_mode;
             painter.rect_filled(view, 0.0, Color32::from_gray(if dark { 45 } else { 225 }));
             self.paint_tiles(ui, &painter, origin, view, doc, size, engine);
+            let badges: Vec<(Rect, usize)> = effects
+                .iter()
+                .enumerate()
+                .filter(|(_, effect)| effect.width > 0 && effect.height > 0)
+                .map(|(index, effect)| {
+                    let twips = |value: i32| value.saturating_mul(1440) / 2540;
+                    let area = Area {
+                        x: twips(effect.x),
+                        y: twips(effect.y),
+                        width: twips(effect.width),
+                        height: twips(effect.height),
+                    };
+                    (self.on_screen(origin, area), index)
+                })
+                .collect();
+            crate::animation::paint_badges(ui, &badges, ui.visuals().selection.bg_fill);
             let label = beside.texts.get("document-label");
             ui.ctx()
                 .accesskit_node_builder(response.id, |node| node.set_label(label));
@@ -266,6 +367,7 @@ impl View {
                 beside.review.show(
                     ui,
                     beside.texts,
+                    kind == DocKind::Text,
                     origin,
                     points_per_twip,
                     origin.x + right as f32 * points_per_twip,
@@ -277,16 +379,39 @@ impl View {
             let on_balloon = ui
                 .input(|i| i.pointer.interact_pos())
                 .is_some_and(|p| balloons.iter().any(|b| b.contains(p)));
-            if !self.drag_handle(ui, &response, origin, &mut edits) {
-                self.mouse(ui, &response, origin, on_balloon, &mut edits);
+            let drawing_active = self.slides && drawing.active();
+            if self.slides {
+                if drawing_active {
+                    drawing_cancelled =
+                        self.drawing_mouse(ui, &response, origin, on_balloon, drawing, &mut edits);
+                } else {
+                    self.slide_mouse(ui, &response, origin, on_balloon, &mut edits);
+                }
+            } else if !self.drag_handle(ui, &response, origin, &mut edits) {
+                self.mouse(ui, &response, origin, on_balloon, false, &mut edits);
             }
-            if response.secondary_clicked() && !on_balloon {
+            if response.secondary_clicked() && !on_balloon && !drawing_active {
                 self.right_click(&response, origin, &mut edits);
             }
             self.hint_change(&response, origin, &beside);
-            response.context_menu(menu);
-            // While a dialog is open, the keys are the dialog's.
-            if keyboard {
+            let open_at = (context_menu && !on_balloon && !drawing_active).then(|| {
+                let area = self
+                    .cursor
+                    .or_else(|| self.object.map(|object| object.area))
+                    .or_else(|| self.pages.get(self.part as usize).copied())
+                    .or_else(|| self.pages.first().copied());
+                area.map_or_else(
+                    || response.rect.center(),
+                    |area| self.on_screen(origin, area).center(),
+                )
+            });
+            if let Some(at) = open_at {
+                self.right_click_at(origin, at, &mut edits);
+            }
+            panels::popup_context_menu(&response, open_at, &mut self.context_menu_at, menu);
+            // While a dialog is open, the keys are the dialog's. Drawing modes
+            // also keep the parent's normal key translator out of the gesture.
+            if keyboard && !drawing.active() && !drawing_cancelled {
                 focused = focus(ui, response.id, response.clicked());
             } else {
                 ui.memory_mut(|memory| memory.surrender_focus(response.id));
@@ -295,6 +420,17 @@ impl View {
                 self.paint_cursor(ui, &painter, origin, focused);
             }
             self.paint_frame(&painter, origin, ui.input(|i| i.pointer.interact_pos()));
+            if let Some(area) = drawing.preview() {
+                let rect = self.on_screen(origin, area);
+                let accent = Color32::from_rgb(0, 95, 184);
+                painter.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(0, 95, 184, 38));
+                painter.rect_stroke(
+                    rect,
+                    0.0,
+                    egui::Stroke::new(1.5, accent),
+                    egui::StrokeKind::Middle,
+                );
+            }
         });
         self.offset = output.state.clamped_offset();
         self.size = output.inner_rect.size();
@@ -327,12 +463,228 @@ impl View {
         }
     }
 
+    fn begin_object_drag(
+        &mut self,
+        grip: Grip,
+        start: Pos2,
+        forwarded: bool,
+        modifiers: egui::Modifiers,
+    ) {
+        let Some(original) = self.object else { return };
+        self.object_drag = Some(ObjectDrag {
+            grip,
+            start,
+            original,
+            area: original.area,
+            angle: original.angle,
+            moved: false,
+            forwarded,
+            command: modifiers.command,
+            modifiers: if modifiers.shift { SHIFT } else { 0 }
+                | if modifiers.command { COMMAND } else { 0 },
+        });
+        self.dragging = false;
+    }
+
+    /// Mouse input for an armed insertion. The return value reports an Escape
+    /// cancellation so this frame does not return keyboard focus to the parent.
+    fn drawing_mouse(
+        &self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        origin: Pos2,
+        covered: bool,
+        drawing: &mut Drawing,
+        edits: &mut Vec<Edit>,
+    ) -> bool {
+        if ui.input(|input| input.key_pressed(egui::Key::Escape)) && drawing.active() {
+            if let Some(edit) = drawing.escape() {
+                edits.push(edit);
+            }
+            ui.input_mut(|input| {
+                input.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+            });
+            return true;
+        }
+        if drawing.shape_active() && response.contains_pointer() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        }
+        let (position, pressed, down, modifiers) = ui.input(|input| {
+            (
+                input
+                    .pointer
+                    .interact_pos()
+                    .or_else(|| input.pointer.latest_pos()),
+                input.pointer.primary_pressed(),
+                input.pointer.primary_down(),
+                input.modifiers,
+            )
+        });
+        let Some(position) = position else {
+            return false;
+        };
+        if let Some(edit) = drawing.pointer(Pointer {
+            position,
+            origin,
+            zoom: self.zoom,
+            pressed,
+            down,
+            inside: response.contains_pointer() && !covered,
+            shift: modifiers.shift,
+            command: modifiers.command,
+        }) {
+            edits.push(edit);
+        }
+        false
+    }
+
+    /// Mouse input for slide objects. LibreOffice does not move shapes through
+    /// LOK mouse events, so a drag is computed here and sent on release.
+    fn slide_mouse(
+        &mut self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        origin: Pos2,
+        covered: bool,
+        edits: &mut Vec<Edit>,
+    ) {
+        let (position, pressed, down, time, modifiers) = ui.input(|input| {
+            (
+                input.pointer.interact_pos(),
+                input.pointer.primary_pressed(),
+                input.pointer.primary_down(),
+                input.time,
+                input.modifiers,
+            )
+        });
+        if self.object_drag.is_some() && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+            self.object_drag = None;
+            ui.input_mut(|input| {
+                input.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+            });
+            return;
+        }
+        let Some(position) = position else { return };
+
+        if pressed && response.contains_pointer() && !covered {
+            let (last, place, count) = self.click;
+            let again = time - last < DOUBLE_CLICK && place.distance(position) < 4.0;
+            let count = if again { count % 3 + 1 } else { 1 };
+            self.click = (time, position, count);
+            if !self.cursor_active
+                && let Some(object) = self.object
+            {
+                let rect = self.on_screen(origin, object.area);
+                let (handles, turn) = slide_grips(rect, object.angle);
+                let grip = if turn.distance(position) < GRAB {
+                    Some(Grip::Turn)
+                } else {
+                    handles
+                        .iter()
+                        .position(|handle| handle.distance(position) < GRAB)
+                        .map(Grip::Size)
+                        .or_else(|| rect.contains(position).then_some(Grip::Move))
+                };
+                if let Some(grip) = grip {
+                    self.begin_object_drag(grip, position, false, modifiers);
+                    return;
+                }
+            }
+        }
+
+        // A click that has just selected an object can continue into a drag.
+        if self.object_drag.is_none()
+            && down
+            && self.dragging
+            && !self.cursor_active
+            && let Some(object) = self.object
+        {
+            let rect = self.on_screen(origin, object.area);
+            if rect.contains(position) {
+                self.begin_object_drag(Grip::Move, self.click.1, true, modifiers);
+                return;
+            }
+        }
+
+        if let Some(mut drag) = self.object_drag {
+            let start = self.twips(origin, drag.start);
+            let now = self.twips(origin, position);
+            let delta = (now.0 - start.0, now.1 - start.1);
+            if position.distance(drag.start) > 4.0 {
+                drag.moved = true;
+            }
+            match drag.grip {
+                Grip::Move => {
+                    drag.area = objects::moved(drag.original.area, delta, modifiers.shift);
+                }
+                Grip::Size(index) => {
+                    let local = objects::turned(
+                        pos2(delta.0 as f32, delta.1 as f32),
+                        Pos2::ZERO,
+                        -drag.original.angle,
+                    );
+                    let corner = matches!(index, 0 | 2 | 5 | 7);
+                    let keep = modifiers.shift || drag.original.kind == 22 && corner;
+                    drag.area = objects::resized(
+                        drag.original.area,
+                        index,
+                        (local.x.round() as i32, local.y.round() as i32),
+                        keep,
+                        drag.command,
+                    );
+                }
+                Grip::Turn => {
+                    let center = self.on_screen(origin, drag.original.area).center();
+                    drag.angle = objects::angle(center, position, modifiers.shift);
+                }
+            }
+            if down {
+                self.object_drag = Some(drag);
+                return;
+            }
+            self.object_drag = None;
+            self.dragging = false;
+            if !drag.moved {
+                let event = |kind| Edit::Mouse {
+                    kind,
+                    x: now.0,
+                    y: now.1,
+                    clicks: self.click.2,
+                    modifiers: drag.modifiers,
+                };
+                if !drag.forwarded {
+                    edits.push(event(MouseKind::Down));
+                }
+                edits.push(event(MouseKind::Up));
+                return;
+            }
+            match drag.grip {
+                Grip::Move => {
+                    if drag.command {
+                        edits.push(Edit::Duplicate(drag.area));
+                    } else {
+                        command_edit(edits, objects::position(drag.area));
+                    }
+                }
+                Grip::Size(_) => command_edit(edits, objects::place(drag.area)),
+                Grip::Turn => {
+                    command_edit(edits, objects::rotation(drag.original.area, drag.angle))
+                }
+            }
+            return;
+        }
+        // The press above already updated the click count. Counting it again
+        // here would turn every change of selected object into a double-click.
+        self.mouse(ui, response, origin, covered, true, edits);
+    }
+
     fn mouse(
         &mut self,
         ui: &egui::Ui,
         response: &egui::Response,
         origin: Pos2,
         covered: bool,
+        click_counted: bool,
         edits: &mut Vec<Edit>,
     ) {
         let (position, pressed, down, time, modifiers) = ui.input(|i| {
@@ -345,8 +697,7 @@ impl View {
             )
         });
         let Some(position) = position else { return };
-        let twips = (position - origin) * (TWIPS_PER_POINT / self.zoom);
-        let at = (twips.x.round() as i32, twips.y.round() as i32);
+        let at = self.twips(origin, position);
         let held =
             if modifiers.shift { SHIFT } else { 0 } | if modifiers.command { COMMAND } else { 0 };
         let event = |kind, clicks| Edit::Mouse {
@@ -358,15 +709,17 @@ impl View {
         };
 
         if pressed && response.contains_pointer() && !covered {
-            let (last, place, count) = self.click;
-            let again = time - last < DOUBLE_CLICK && place.distance(position) < 4.0;
-            let count = if again { count % 3 + 1 } else { 1 };
-            self.click = (time, position, count);
+            if !click_counted {
+                let (last, place, count) = self.click;
+                let again = time - last < DOUBLE_CLICK && place.distance(position) < 4.0;
+                let count = if again { count % 3 + 1 } else { 1 };
+                self.click = (time, position, count);
+            }
             self.dragging = true;
             self.pointer = at;
             self.selected_at = None;
             self.moved = false;
-            edits.push(event(MouseKind::Down, count));
+            edits.push(event(MouseKind::Down, self.click.2));
         } else if self.dragging && down && self.pointer != at {
             self.pointer = at;
             self.moved = true;
@@ -385,17 +738,20 @@ impl View {
     }
 
     fn twips(&self, origin: Pos2, position: Pos2) -> (i32, i32) {
-        let twips = (position - origin) * (TWIPS_PER_POINT / self.zoom);
-        (twips.x.round() as i32, twips.y.round() as i32)
+        drawing::twips(origin, position, self.zoom)
     }
 
     /// LibreOffice moves the cursor unless the click is inside the selection,
     /// and tells us its spelling suggestions.
     fn right_click(&self, response: &egui::Response, origin: Pos2, edits: &mut Vec<Edit>) {
         if let Some(position) = response.interact_pointer_pos() {
-            let (x, y) = self.twips(origin, position);
-            edits.push(Edit::ContextMenu { x, y });
+            self.right_click_at(origin, position, edits);
         }
+    }
+
+    fn right_click_at(&self, origin: Pos2, position: Pos2, edits: &mut Vec<Edit>) {
+        let (x, y) = self.twips(origin, position);
+        edits.push(Edit::ContextMenu { x, y });
     }
 
     /// Who made the tracked change under the pointer.
@@ -474,6 +830,10 @@ impl View {
     }
 
     fn paint_frame(&self, painter: &egui::Painter, origin: Pos2, pointer: Option<Pos2>) {
+        if self.slides {
+            self.paint_slide_frame(painter, origin);
+            return;
+        }
         let Some(graphic) = self.graphic else { return };
         let accent = Color32::from_rgb(0, 95, 184);
         let stroke = egui::Stroke::new(1.0, accent);
@@ -500,6 +860,57 @@ impl View {
                 new.max.y = pointer.y;
             }
             painter.rect_stroke(new, 0.0, stroke, egui::StrokeKind::Middle);
+        }
+    }
+
+    fn paint_slide_frame(&self, painter: &egui::Painter, origin: Pos2) {
+        let Some(object) = self.object else { return };
+        let rect = self.on_screen(origin, object.area);
+        let center = rect.center();
+        let turn = |point| objects::turned(point, center, object.angle);
+        let corners = [
+            rect.left_top(),
+            rect.right_top(),
+            rect.right_bottom(),
+            rect.left_bottom(),
+        ]
+        .map(turn);
+        let stroke = egui::Stroke::new(1.0, Color32::GRAY);
+        if self.cursor.is_some() {
+            let path = corners.into_iter().chain([corners[0]]).collect::<Vec<_>>();
+            painter.extend(egui::Shape::dashed_line(&path, stroke, 6.0, 4.0));
+            return;
+        }
+        for index in 0..4 {
+            painter.line_segment([corners[index], corners[(index + 1) % 4]], stroke);
+        }
+        let (handles, rotation) = slide_grips(rect, object.angle);
+        for handle in handles.into_iter().chain([rotation]) {
+            painter.circle(
+                handle,
+                4.5,
+                Color32::WHITE,
+                egui::Stroke::new(1.0, Color32::GRAY),
+            );
+        }
+        if let Some(drag) = self.object_drag.filter(|drag| drag.moved) {
+            let rect = self.on_screen(origin, drag.area);
+            let center = rect.center();
+            let turn = |point| objects::turned(point, center, drag.angle);
+            let corners = [
+                rect.left_top(),
+                rect.right_top(),
+                rect.right_bottom(),
+                rect.left_bottom(),
+            ]
+            .map(turn)
+            .to_vec();
+            let accent = Color32::from_rgb(0, 95, 184);
+            painter.add(egui::Shape::convex_polygon(
+                corners,
+                Color32::from_rgba_unmultiplied(0, 95, 184, 38),
+                egui::Stroke::new(1.5, accent),
+            ));
         }
     }
 
@@ -562,7 +973,7 @@ impl View {
             height: twips(view.height()) + 1,
         };
         let scale = tiles::scale(self.zoom, ui.ctx().pixels_per_point());
-        let wanted = tiles::covering(scale, visible, size);
+        let wanted = tiles::covering(scale, self.part, visible, size);
 
         // LibreOffice paints its own background between the pages, so tiles
         // are only shown inside them.
@@ -596,7 +1007,7 @@ impl View {
             painter.rect_filled(page, 0.0, Color32::WHITE);
         }
         if wanted.iter().any(|tile| self.cache.get(*tile).is_none()) {
-            for (tile, entry) in self.cache.other_scales(scale) {
+            for (tile, entry) in self.cache.other_scales(scale, self.part) {
                 paint(
                     entry.texture.id(),
                     self.on_screen(origin, tiles::area(tile)),
@@ -621,7 +1032,7 @@ impl View {
             y: visible.y.saturating_add(visible.height),
             ..visible
         };
-        let ahead = tiles::covering(scale, below, size);
+        let ahead = tiles::covering(scale, self.part, below, size);
         for tile in wanted.into_iter().chain(ahead) {
             if self.in_flight.len() >= MAX_IN_FLIGHT {
                 break;
@@ -634,6 +1045,23 @@ impl View {
             engine.send(&Request::Tile { doc, tile, area });
             self.in_flight.insert(tile, false);
         }
+    }
+}
+
+fn slide_grips(rect: Rect, angle: i32) -> ([Pos2; 8], Pos2) {
+    let center = rect.center();
+    let turn = |point| objects::turned(point, center, angle);
+    let handles = handles(rect).map(turn);
+    let rotation = turn(pos2(rect.center().x, rect.min.y - 24.0));
+    (handles, rotation)
+}
+
+fn command_edit(edits: &mut Vec<Edit>, command: Cmd) {
+    if let Cmd::With { name, arguments } = command {
+        edits.push(Edit::CommandWith {
+            name: name.to_owned(),
+            arguments,
+        });
     }
 }
 

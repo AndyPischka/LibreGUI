@@ -4,6 +4,7 @@
 
 //! The engine process: runs LibreOffice and answers the GUI over stdin/stdout.
 
+use std::collections::VecDeque;
 use std::error::Error;
 use std::fs::File;
 use std::io;
@@ -12,17 +13,19 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use protocol::{Edit, MouseKind, Reply, Request, TILE_PX};
+use protocol::{DocKind, Edit, MouseKind, PaneKind, Reply, Request};
 
 mod files;
 mod helper;
 mod inspect;
 mod payload;
 mod review;
+mod slides;
 
-pub use files::app_dir;
+pub use files::{DesignThumbnail, app_dir, presentation_design_thumbnail, presentation_designs};
 use files::{Profile, WorkDir};
 use review::Review;
+use slides::Slides;
 
 #[cfg(windows)]
 const DEFAULT_PROGRAM: &str = r"C:\Program Files\LibreOffice\program";
@@ -35,6 +38,12 @@ const DEFAULT_PROGRAM: &str = "/usr/lib/libreoffice/program";
 pub fn program_dir() -> PathBuf {
     std::env::var_os("LOK_PROGRAM_PATH")
         .map_or_else(|| PathBuf::from(DEFAULT_PROGRAM), PathBuf::from)
+}
+
+/// Installs the helper for standalone engine examples and probes.
+#[doc(hidden)]
+pub fn install_helper(program: &Path, profile: &Path) -> io::Result<()> {
+    helper::install(program, profile)
 }
 
 enum Input {
@@ -111,23 +120,36 @@ fn read_requests(input: File, sender: Sender<Input>) {
     let _ = sender.send(Input::Closed);
 }
 
+fn trace(stage: &str, since: Instant) {
+    if std::env::var_os("LIBREGUI_TRACE").is_some() {
+        eprintln!("TRACE {stage}: {:?}", since.elapsed());
+    }
+}
+
 fn run() -> Result<(), Box<dyn Error>> {
+    let boot = Instant::now();
     let (input, mut out) = claim_pipes()?;
     let (sender, inputs) = mpsc::channel();
     let reader = sender.clone();
     thread::spawn(move || read_requests(input, reader));
 
     let profile = Profile::claim();
+    trace("profile claimed", boot);
     let office = match profile
         .as_ref()
         .map_err(|e| e.to_string())
         .and_then(|profile| {
             let program = program_dir();
             // Without it only page and paragraph measures are missing.
+            let helper = Instant::now();
             if let Err(e) = helper::install(&program, &profile.directory) {
                 eprintln!("engine: helper extension: {e}");
             }
-            lok::Office::new(&program, &profile.directory).map_err(|e| e.to_string())
+            trace("helper install", helper);
+            let office = Instant::now();
+            let result = lok::Office::new(&program, &profile.directory).map_err(|e| e.to_string());
+            trace("Office new", office);
+            result
         }) {
         Ok(office) => office,
         Err(message) => {
@@ -141,31 +163,63 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
     };
     protocol::write(&mut out, &Reply::Ready)?;
+    trace("Ready written", boot);
 
     let work = WorkDir::create()?;
+    trace("work directory", boot);
     let mut open: Option<(u32, lok::Document)> = None;
+    let mut copy_generation: Option<(u32, lok::CopyGeneration)> = None;
+    let mut clipboard: Option<(u32, Vec<lok::ClipboardData>)> = None;
     let mut review = Review::default();
+    let mut slides = Slides::default();
+    // LibreOffice does not announce every notes/master geometry change as a
+    // document resize. Remember the kind and mode so a context change can
+    // supply it and tile painting need not query both for every tile.
+    let mut edit_mode = 0;
+    let mut presentation = false;
+    // A presentation's fonts and slide list wait until its first tile is done.
+    let mut initial = None;
+    // Keys or clicks are in LibreOffice's queue.
+    let mut typed = false;
     // View settings for every document loaded.
     let mut options = String::from("{}");
+    // A non-tile request encountered while collecting a batch keeps its place.
+    let mut deferred = VecDeque::new();
     loop {
-        let input = match review.deadline() {
-            Some(due) => {
-                let wait = due.saturating_duration_since(Instant::now());
-                match inputs.recv_timeout(wait) {
-                    Ok(input) => Some(input),
-                    Err(RecvTimeoutError::Timeout) => None,
-                    Err(RecvTimeoutError::Disconnected) => break,
+        let input = match deferred.pop_front() {
+            Some(input) => Some(input),
+            None => match review.deadline() {
+                Some(due) => {
+                    let wait = due.saturating_duration_since(Instant::now());
+                    match inputs.recv_timeout(wait) {
+                        Ok(input) => Some(input),
+                        Err(RecvTimeoutError::Timeout) => None,
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    }
                 }
-            }
-            None => match inputs.recv() {
-                Ok(input) => Some(input),
-                Err(_) => break,
+                None => match inputs.recv() {
+                    Ok(input) => Some(input),
+                    Err(_) => break,
+                },
             },
         };
         let Some(input) = input else {
             match &open {
                 Some((doc, document)) => {
-                    for reply in review.check(*doc, document) {
+                    if initial.is_some() {
+                        // Do not let review metadata overtake the first paint.
+                        // Re-arm without querying so the deadline cannot spin.
+                        review.touch();
+                    } else {
+                        for reply in review.check(*doc, document) {
+                            protocol::write(&mut out, &reply)?;
+                        }
+                    }
+                    // Hiding a slide, for one, is not announced. Initial
+                    // metadata must not overtake the first visible tile.
+                    if initial.is_none()
+                        && let Some(reply) = slides.check(*doc, document)
+                    {
                         protocol::write(&mut out, &reply)?;
                     }
                 }
@@ -173,9 +227,57 @@ fn run() -> Result<(), Box<dyn Error>> {
             }
             continue;
         };
+        // Commands and saving must not overtake what was typed before them.
+        match &input {
+            Input::Request(Request::Edit {
+                edit:
+                    Edit::Key { .. }
+                    | Edit::Compose(_)
+                    | Edit::Commit(_)
+                    | Edit::Mouse { .. }
+                    | Edit::Duplicate(_),
+                ..
+            }) => typed = true,
+            Input::Request(Request::Edit {
+                edit: Edit::Command(name),
+                ..
+            }) if matches!(
+                name.as_str(),
+                ".uno:CloseMasterView"
+                    | ".uno:NormalMultiPaneGUI"
+                    | ".uno:NotesMode"
+                    | ".uno:SlideMasterPage"
+            ) =>
+            {
+                // Saving must not overtake the asynchronous return to Normal.
+                typed = true;
+            }
+            Input::Request(
+                Request::Edit { .. }
+                | Request::Save { .. }
+                | Request::Backup { .. }
+                | Request::Query { .. }
+                | Request::ClipboardFormats { .. }
+                | Request::PasteContents { .. }
+                | Request::Export { .. }
+                | Request::FormulaSource { .. }
+                | Request::Formula { .. }
+                | Request::PaneData { .. },
+            ) if typed => {
+                if let Some((_, document)) = &open {
+                    typed = ask(document, &work, c"libregui:flush").is_none();
+                }
+            }
+            _ => {}
+        }
         match &input {
             Input::Request(Request::Open { .. } | Request::New { .. }) => {
                 review = Review::default();
+                slides = Slides::default();
+                clipboard = None;
+                initial = None;
+                edit_mode = 0;
+                presentation = false;
                 review.touch();
             }
             Input::Request(Request::Edit { .. }) => review.touch(),
@@ -192,6 +294,33 @@ fn run() -> Result<(), Box<dyn Error>> {
             }
             _ => {}
         }
+        let flush = match &input {
+            Input::Request(
+                Request::SlideInfo { doc }
+                | Request::ShowInfo { doc }
+                | Request::Save { doc, .. }
+                | Request::Edit { doc, .. }
+                | Request::Export { doc, .. }
+                | Request::Backup { doc, .. }
+                | Request::Query { doc }
+                | Request::ClipboardFormats { doc }
+                | Request::PasteContents { doc, .. }
+                | Request::FormulaSource { doc }
+                | Request::Formula { doc, .. }
+                | Request::PaneData { doc, .. }
+                | Request::Inspect { doc },
+            ) => Some(*doc),
+            _ => None,
+        }
+        .filter(|doc| initial == Some(*doc));
+        if let Some(doc) = flush {
+            if let Some(document) = current(&open, doc) {
+                for reply in initial_metadata(document, doc, &mut slides) {
+                    protocol::write(&mut out, &reply)?;
+                }
+            }
+            initial = None;
+        }
         let reply = match input {
             Input::Closed => break,
             Input::Request(Request::Author { name }) => {
@@ -205,33 +334,152 @@ fn run() -> Result<(), Box<dyn Error>> {
             Input::Request(Request::Open { doc, path }) => {
                 // Close the previous document before loading the next one.
                 drop(open.take());
+                copy_generation = None;
                 let copy = work.copy_of(doc, &path);
-                Some(load(&office, copy, doc, &options, &sender, &mut open))
+                Some(load(
+                    &office,
+                    copy,
+                    doc,
+                    &options,
+                    &sender,
+                    &mut open,
+                    &mut copy_generation,
+                ))
             }
-            Input::Request(Request::New { doc, language }) => {
-                drop(open.take());
-                let empty = work.empty_document(doc, &language);
-                Some(load(&office, empty, doc, &options, &sender, &mut open))
+            Input::Request(Request::New {
+                doc,
+                kind,
+                language,
+                design,
+            }) => {
+                // Validate and copy before giving up the current document.
+                let empty = match (kind, design) {
+                    (DocKind::Text, Some(_)) => Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "a presentation design requires a presentation",
+                    )),
+                    (DocKind::Text, None) => work.empty_document(doc, &language),
+                    (DocKind::Slides, Some(name)) => work.presentation_design(doc, &name),
+                    (DocKind::Slides, None) => work.empty_presentation(doc, &language),
+                };
+                match empty {
+                    Ok(file) => {
+                        drop(open.take());
+                        copy_generation = None;
+                        Some(load(
+                            &office,
+                            Ok(file),
+                            doc,
+                            &options,
+                            &sender,
+                            &mut open,
+                            &mut copy_generation,
+                        ))
+                    }
+                    Err(error) => Some(Reply::Failed {
+                        doc,
+                        message: error.to_string(),
+                    }),
+                }
+            }
+            Input::Request(Request::Tile { doc, tile, area }) if presentation && edit_mode == 0 => {
+                match current(&open, doc) {
+                    Some(document) => {
+                        let mut requests = vec![(tile, lok_area(area))];
+                        while let Ok(input) = inputs.try_recv() {
+                            match input {
+                                Input::Request(Request::Tile {
+                                    doc: next,
+                                    tile,
+                                    area,
+                                }) if next == doc => {
+                                    requests.push((tile, lok_area(area)));
+                                }
+                                other => {
+                                    deferred.push_back(other);
+                                    break;
+                                }
+                            }
+                        }
+                        let parts: Vec<(i32, lok::Area)> = requests
+                            .iter()
+                            .map(|(tile, area)| (tile.part as i32, *area))
+                            .collect();
+                        let stage = Instant::now();
+                        let images = document.paint_part_tiles(
+                            &parts,
+                            protocol::TILE_PX,
+                            protocol::TILE_PX,
+                        )?;
+                        trace(&format!("paint batch {} tiles", requests.len()), stage);
+                        let last = requests.len().saturating_sub(1);
+                        let mut reply = None;
+                        for (index, ((tile, _), pixels)) in
+                            requests.into_iter().zip(images).enumerate()
+                        {
+                            let next = Reply::Tile { doc, tile, pixels };
+                            if index == last {
+                                reply = Some(next);
+                            } else {
+                                protocol::write(&mut out, &next)?;
+                            }
+                        }
+                        reply
+                    }
+                    None => None,
+                }
             }
             Input::Request(Request::Tile { doc, tile, area }) => match current(&open, doc) {
                 Some(document) => {
-                    let area = lok::Area {
-                        x: area.x,
-                        y: area.y,
-                        width: area.width,
-                        height: area.height,
-                    };
-                    let pixels = document.paint_tile(TILE_PX, TILE_PX, area)?;
+                    let pixels = slides::paint(
+                        document,
+                        tile.part,
+                        lok_area(area),
+                        presentation && edit_mode == 0,
+                    )?;
                     Some(Reply::Tile { doc, tile, pixels })
                 }
                 None => None,
             },
+            Input::Request(Request::Thumbnail {
+                doc,
+                part,
+                width,
+                height,
+            }) => match current(&open, doc) {
+                Some(document) => slides::thumbnail(document, doc, part, width, height)?,
+                None => None,
+            },
+            Input::Request(Request::Picture {
+                doc,
+                part,
+                width,
+                height,
+            }) => match current(&open, doc) {
+                Some(document) => slides::picture(document, &work, doc, part, width, height),
+                None => None,
+            },
+            Input::Request(Request::SlideInfo { doc }) => current(&open, doc).map(|document| {
+                let part = document.part().unwrap_or(0) as u32;
+                let json = ask(document, &work, c"libregui:ask-slide").unwrap_or_default();
+                Reply::SlideInfo { doc, part, json }
+            }),
+            Input::Request(Request::ShowInfo { doc }) => current(&open, doc).map(|document| {
+                let json = ask(document, &work, c"libregui:ask-show").unwrap_or_default();
+                Reply::ShowInfo { doc, json }
+            }),
             Input::Request(Request::Edit { doc, edit }) => match current(&open, doc) {
                 // A refused command must not end the engine.
-                Some(document) => apply(document, doc, edit).unwrap_or_else(|e| {
-                    eprintln!("engine: {e}");
-                    None
-                }),
+                Some(document) => {
+                    let generation = copy_generation
+                        .as_ref()
+                        .filter(|(number, _)| *number == doc)
+                        .map(|(_, generation)| generation);
+                    apply(document, doc, edit, &work, generation).unwrap_or_else(|e| {
+                        eprintln!("engine: {e}");
+                        None
+                    })
+                }
                 None => None,
             },
             Input::Request(Request::Save { doc, path }) => current(&open, doc).map(|document| {
@@ -248,32 +496,147 @@ fn run() -> Result<(), Box<dyn Error>> {
                 let missing = inspect::missing_fonts(&office, document, &work);
                 Reply::Inspected { doc, missing }
             }),
-            Input::Request(Request::Backup { doc, path }) => current(&open, doc).map(|document| {
+            Input::Request(Request::Backup {
+                doc,
+                path,
+                generation,
+            }) => current(&open, doc).map(|document| {
                 let error = files::backup(document, &path).err();
-                Reply::BackedUp { doc, error }
+                Reply::BackedUp {
+                    doc,
+                    error,
+                    generation,
+                    // Still set when the flush helper did not answer.
+                    flushed: !typed,
+                }
             }),
             Input::Request(Request::Query { doc }) => {
                 current(&open, doc).and_then(|document| query(document, &work, doc))
             }
+            Input::Request(Request::ClipboardFormats { doc }) => {
+                current(&open, doc).map(|document| clipboard_formats(document, doc, &mut clipboard))
+            }
+            Input::Request(Request::PasteContents { doc, mime }) => current(&open, doc)
+                .map(|document| paste_contents(document, doc, &mime, &mut clipboard)),
             Input::Request(Request::Export { doc, path }) => current(&open, doc).map(|document| {
                 let error = work.export(document, doc, &path).err();
                 Reply::Exported { doc, path, error }
             }),
+            Input::Request(Request::FormulaSource { doc }) => current(&open, doc).map(|document| {
+                let result = ask_with(document, &work, c"libregui:ask-formula", "{}")
+                    .ok_or_else(|| "the formula helper did not answer".to_owned());
+                Reply::FormulaSource {
+                    doc,
+                    json: result.clone().unwrap_or_default(),
+                    error: result.err(),
+                }
+            }),
+            Input::Request(Request::Formula { doc, id, source }) => {
+                current(&open, doc).map(|document| {
+                    let command: &std::ffi::CStr = if id.is_some() {
+                        c"libregui:set-formula"
+                    } else {
+                        c"libregui:insert-formula"
+                    };
+                    let mut arguments = serde_json::json!({
+                        "Formula": {"type": "string", "value": source},
+                    });
+                    if let Some(id) = &id {
+                        arguments["Id"] = serde_json::json!({
+                            "type": "string", "value": id,
+                        });
+                    }
+                    let result = helper_mutation(document, &work, command, &arguments.to_string());
+                    Reply::Formula {
+                        doc,
+                        id,
+                        json: result.clone().unwrap_or_default(),
+                        error: result.err(),
+                    }
+                })
+            }
+            Input::Request(Request::PaneData {
+                doc,
+                pane,
+                part,
+                generation,
+            }) => current(&open, doc).map(|document| {
+                let command: &std::ffi::CStr = match pane {
+                    PaneKind::Outline => c"libregui:ask-outline",
+                    PaneKind::Objects => c"libregui:ask-objects",
+                };
+                let actual_part = document.part().unwrap_or(0) as u32;
+                // Never tag another slide's rows with the requested position.
+                // The GUI will retry if the slide changed before this request.
+                let json = if actual_part == part {
+                    ask(document, &work, command).unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                Reply::PaneData {
+                    doc,
+                    pane,
+                    part: actual_part,
+                    generation,
+                    json,
+                }
+            }),
             Input::Event(doc, event) => match current(&open, doc) {
-                Some(document) => notification(document, doc, event)?,
+                Some(document) => {
+                    if event.kind == lok::callback::CONTEXT_CHANGED
+                        && document.is_presentation().unwrap_or(false)
+                    {
+                        let mode = document.edit_mode().unwrap_or(0);
+                        if mode != edit_mode {
+                            edit_mode = mode;
+                            let (width, height) = document.size()?;
+                            protocol::write(
+                                &mut out,
+                                &Reply::Resized {
+                                    doc,
+                                    width,
+                                    height,
+                                    pages: pages(document),
+                                },
+                            )?;
+                        }
+                    }
+                    if initial.is_none()
+                        && matches!(
+                            event.kind,
+                            lok::callback::SET_PART | lok::callback::DOCUMENT_SIZE_CHANGED
+                        )
+                        && let Some(reply) = slides.check(doc, document)
+                    {
+                        protocol::write(&mut out, &reply)?;
+                    }
+                    notification(document, doc, event)?
+                }
                 None => None,
             },
         };
         if let Some(reply) = reply {
             let opened = match reply {
-                Reply::Opened { doc, .. } => current(&open, doc).map(|document| (doc, document)),
+                Reply::Opened { doc, kind, .. } => current(&open, doc).map(|document| {
+                    let stage = Instant::now();
+                    edit_mode = document.edit_mode().unwrap_or(0);
+                    trace("edit mode", stage);
+                    presentation = kind == DocKind::Slides;
+                    if kind == DocKind::Slides {
+                        initial = Some(doc);
+                    }
+                    (doc, document, kind)
+                }),
                 _ => None,
             };
+            if let Some(copied) = copied_reply(&reply) {
+                protocol::write(&mut out, &copied)?;
+            }
             protocol::write(&mut out, &reply)?;
-            if let Some((doc, document)) = opened
-                && let Ok(json) = document.command_values(c".uno:CharFontName")
-            {
-                protocol::write(&mut out, &Reply::Fonts { doc, json })?;
+            if let Some((doc, document, DocKind::Text)) = opened {
+                for reply in initial_metadata(document, doc, &mut slides) {
+                    protocol::write(&mut out, &reply)?;
+                }
             }
         }
     }
@@ -281,6 +644,15 @@ fn run() -> Result<(), Box<dyn Error>> {
     drop(work);
     drop(office);
     Ok(())
+}
+
+fn lok_area(area: protocol::Area) -> lok::Area {
+    lok::Area {
+        x: area.x,
+        y: area.y,
+        width: area.width,
+        height: area.height,
+    }
 }
 
 /// The open document, if the request is meant for it.
@@ -293,6 +665,18 @@ fn current<'a, 'office>(
         .map(|(_, document)| document)
 }
 
+/// Fonts and slide metadata that were deferred while the first slide paints.
+fn initial_metadata(document: &lok::Document, doc: u32, slides: &mut Slides) -> Vec<Reply> {
+    let mut replies = Vec::with_capacity(2);
+    if let Ok(json) = document.command_values(c".uno:CharFontName") {
+        replies.push(Reply::Fonts { doc, json });
+    }
+    if let Some(reply) = slides.check(doc, document) {
+        replies.push(reply);
+    }
+    replies
+}
+
 fn load<'office>(
     office: &'office lok::Office,
     file: io::Result<PathBuf>,
@@ -300,19 +684,45 @@ fn load<'office>(
     options: &str,
     sender: &Sender<Input>,
     open: &mut Option<(u32, lok::Document<'office>)>,
+    copy_generation: &mut Option<(u32, lok::CopyGeneration)>,
 ) -> Reply {
+    let stage = Instant::now();
     let result = file
         .map_err(|e| e.to_string())
         .and_then(|file| start(office, &file, doc, options, sender).map_err(|e| e.to_string()));
+    trace("start through size", stage);
     match result {
-        Ok((document, width, height)) => {
-            let pages = pages(&document);
+        Ok((document, width, height, generation)) => {
+            let stage = Instant::now();
+            let kind = match document.is_presentation() {
+                Ok(true) => DocKind::Slides,
+                _ => DocKind::Text,
+            };
+            trace("document kind", stage);
+            // Normal slides use the document rectangle directly. Enumerating
+            // every page before the first tile only delays that paint; special
+            // view changes supply their own rectangles later.
+            let pages = if kind == DocKind::Text {
+                pages(&document)
+            } else {
+                Vec::new()
+            };
+            let stage = Instant::now();
+            let part = if kind == DocKind::Slides {
+                document.part().unwrap_or(0).max(0) as u32
+            } else {
+                0
+            };
+            trace("document part", stage);
+            *copy_generation = (kind == DocKind::Slides).then_some((doc, generation));
             *open = Some((doc, document));
             Reply::Opened {
                 doc,
+                kind,
                 width,
                 height,
                 pages,
+                part,
             }
         }
         Err(message) => Reply::Failed { doc, message },
@@ -324,21 +734,148 @@ fn query(document: &lok::Document, work: &WorkDir, doc: u32) -> Option<Reply> {
     Some(Reply::Info { doc, json })
 }
 
+fn clipboard_formats(
+    document: &lok::Document,
+    doc: u32,
+    cache: &mut Option<(u32, Vec<lok::ClipboardData>)>,
+) -> Reply {
+    match document.clipboard(None) {
+        Ok(data) => {
+            let formats = data
+                .iter()
+                .map(|format| protocol::ClipboardFormat {
+                    mime: format.mime.clone(),
+                    size: format.bytes.len(),
+                })
+                .collect();
+            *cache = Some((doc, data));
+            Reply::ClipboardFormats {
+                doc,
+                formats,
+                error: None,
+            }
+        }
+        Err(error) => {
+            *cache = None;
+            Reply::ClipboardFormats {
+                doc,
+                formats: Vec::new(),
+                error: Some(error.to_string()),
+            }
+        }
+    }
+}
+
+fn paste_contents(
+    document: &lok::Document,
+    doc: u32,
+    mime: &str,
+    cache: &mut Option<(u32, Vec<lok::ClipboardData>)>,
+) -> Reply {
+    let mut attempted = false;
+    let result = (|| {
+        let Some((cached_doc, cached)) = cache.as_ref() else {
+            return Err("query the clipboard before pasting".to_owned());
+        };
+        if *cached_doc != doc {
+            return Err("clipboard query belongs to another document".to_owned());
+        }
+        let expected = cached
+            .iter()
+            .find(|format| format.mime == mime)
+            .ok_or_else(|| "clipboard format was not queried".to_owned())?;
+        let requested = vec![mime.to_owned()];
+        let actual = document
+            .clipboard(Some(&requested))
+            .map_err(|error| error.to_string())?;
+        let actual = actual
+            .first()
+            .filter(|format| format.mime == mime)
+            .ok_or_else(|| "clipboard format is unavailable".to_owned())?;
+        if actual.bytes != expected.bytes {
+            return Err("clipboard changed after the query".to_owned());
+        }
+        attempted = true;
+        document
+            .paste_bytes(mime, &actual.bytes)
+            .map_err(|error| error.to_string())
+    })();
+    *cache = None;
+    Reply::PasteContents {
+        doc,
+        error: result.err(),
+        attempted,
+    }
+}
+
 /// Asks the helper extension, which answers through a file.
 fn ask(document: &lok::Document, work: &WorkDir, command: &std::ffi::CStr) -> Option<String> {
+    ask_with(document, work, command, "{}")
+}
+
+/// Asks with additional UNO arguments and a unique answer file.
+pub(crate) fn ask_with(
+    document: &lok::Document,
+    work: &WorkDir,
+    command: &std::ffi::CStr,
+    arguments: &str,
+) -> Option<String> {
     let file = work.query_file();
     let _ = std::fs::remove_file(&file);
-    let name = json_string(&file.to_string_lossy());
-    let arguments = format!(r#"{{"File":{{"type":"string","value":{name}}}}}"#);
-    document.post_command_with(command, &arguments).ok()?;
+    let mut values = serde_json::from_str::<serde_json::Value>(arguments)
+        .ok()
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
+    values.insert(
+        "File".into(),
+        serde_json::json!({"type": "string", "value": file.to_string_lossy()}),
+    );
+    document
+        .post_command_with(command, &serde_json::Value::Object(values).to_string())
+        .ok()?;
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(5) {
         if let Ok(json) = std::fs::read_to_string(&file) {
+            let _ = std::fs::remove_file(&file);
             return Some(json);
         }
         thread::sleep(Duration::from_millis(5));
     }
     None
+}
+
+/// Runs a mutating helper command and waits for its separate answer.
+/// Unlike `ask_with`, this uses `Result`, not `File`, so the helper retains its
+/// normal undo context for the mutation.
+fn helper_mutation(
+    document: &lok::Document,
+    work: &WorkDir,
+    command: &std::ffi::CStr,
+    arguments: &str,
+) -> Result<String, String> {
+    let file = work.query_file();
+    let _ = std::fs::remove_file(&file);
+    let mut values =
+        serde_json::from_str::<serde_json::Value>(arguments).map_err(|error| error.to_string())?;
+    let object = values
+        .as_object_mut()
+        .ok_or_else(|| "formula arguments are not an object".to_owned())?;
+    object.insert(
+        "Result".into(),
+        serde_json::json!({"type": "string", "value": file.to_string_lossy()}),
+    );
+    document
+        .post_command_with(command, &values.to_string())
+        .map_err(|error| error.to_string())?;
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(5) {
+        if let Ok(json) = std::fs::read_to_string(&file) {
+            let _ = std::fs::remove_file(&file);
+            return Ok(json);
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    Err("the helper did not answer".to_owned())
 }
 
 fn json_string(text: &str) -> String {
@@ -368,12 +905,18 @@ fn start<'office>(
     doc: u32,
     options: &str,
     sender: &Sender<Input>,
-) -> Result<(lok::Document<'office>, i32, i32), lok::Error> {
+) -> Result<(lok::Document<'office>, i32, i32, lok::CopyGeneration), lok::Error> {
+    let stage = Instant::now();
     let document = office.load(path)?;
+    trace("documentLoad", stage);
     // Subscribe first: initialising makes LibreOffice report the states of the
     // commands, from its own thread, and what nobody hears is not repeated.
-    let events = document.subscribe()?;
+    let stage = Instant::now();
+    let (events, generation) = document.subscribe_with_copy_generation()?;
+    trace("subscribe", stage);
+    let stage = Instant::now();
     document.initialize_for_rendering(options)?;
+    trace("initializeForRendering", stage);
     let sender = sender.clone();
     thread::spawn(move || {
         for event in events {
@@ -382,11 +925,174 @@ fn start<'office>(
             }
         }
     });
+    let stage = Instant::now();
     let (width, height) = document.size()?;
-    Ok((document, width, height))
+    trace("document size", stage);
+    Ok((document, width, height, generation))
 }
 
-fn apply(document: &lok::Document, doc: u32, edit: Edit) -> Result<Option<Reply>, lok::Error> {
+fn flush(document: &lok::Document, work: &WorkDir) -> Result<(), String> {
+    ask(document, work, c"libregui:flush")
+        .map(|_| ())
+        .ok_or_else(|| "the flush helper did not answer".to_owned())
+}
+
+/// Reads or restores XModifiable without creating an undo step.
+fn modified(
+    document: &lok::Document,
+    work: &WorkDir,
+    restore: Option<bool>,
+) -> Result<bool, String> {
+    let arguments = match restore {
+        Some(value) => serde_json::json!({
+            "Modified": {"type": "boolean", "value": value},
+        })
+        .to_string(),
+        None => "{}".to_owned(),
+    };
+    let json = ask_with(document, work, c"libregui:modified", &arguments)
+        .ok_or_else(|| "the modified helper did not answer".to_owned())?;
+    let value: serde_json::Value =
+        serde_json::from_str(&json).map_err(|error| error.to_string())?;
+    value["Modified"]
+        .as_bool()
+        .ok_or_else(|| "the modified helper answer has no Modified flag".to_owned())
+}
+
+fn first_error(slot: &mut Option<String>, result: Result<(), String>) {
+    if slot.is_none() {
+        *slot = result.err();
+    }
+}
+
+/// Copy is read-only, but some LibreOffice versions emit spurious ModifiedStatus
+/// transitions. Tag their callbacks at entry, restore XModifiable, and report the
+/// authoritative pre-Copy state only after the transaction has ended.
+fn copy_presentation(
+    document: &lok::Document,
+    doc: u32,
+    work: &WorkDir,
+    generation: Option<&lok::CopyGeneration>,
+    text: Option<String>,
+) -> Reply {
+    let mut prior_modified = None;
+    let mut dispatched = false;
+    let mut error = None;
+
+    // Quiesce earlier asynchronous work before capturing the state to restore.
+    first_error(&mut error, flush(document, work));
+    if error.is_none() {
+        match modified(document, work, None) {
+            Ok(modified) => prior_modified = Some(modified),
+            Err(failure) => error = Some(failure),
+        }
+    }
+    let Some(generation) = generation else {
+        if error.is_none() {
+            error = Some("the Copy callback generation is unavailable".to_owned());
+        }
+        return Reply::CopyFinished {
+            doc,
+            prior_modified,
+            dispatched,
+            error,
+            text,
+        };
+    };
+
+    if error.is_none() {
+        dispatched = true;
+        let transaction = {
+            // The guard ends the generation on every return path. Callback entry,
+            // not this thread's later queue delivery, determines the tag.
+            let _active = generation.begin();
+            let mut failure = None;
+            first_error(
+                &mut failure,
+                document
+                    .post_command(c".uno:Copy")
+                    .map_err(|error| error.to_string()),
+            );
+            first_error(&mut failure, flush(document, work));
+            if let Some(prior) = prior_modified {
+                first_error(
+                    &mut failure,
+                    modified(document, work, Some(prior)).map(|_| ()),
+                );
+            }
+            first_error(&mut failure, flush(document, work));
+            match failure {
+                Some(error) => Err(error),
+                None => Ok(()),
+            }
+        };
+        first_error(&mut error, transaction);
+    }
+
+    Reply::CopyFinished {
+        doc,
+        prior_modified,
+        dispatched,
+        error,
+        text,
+    }
+}
+
+fn paste_and_position(
+    document: &lok::Document,
+    work: &WorkDir,
+    area: protocol::Area,
+) -> Result<(), String> {
+    document
+        .post_command(c".uno:Paste")
+        .map_err(|error| error.to_string())?;
+    flush(document, work)?;
+    let arguments = format!(
+        r#"{{"TransformPosX":{{"type":"long","value":{}}},"TransformPosY":{{"type":"long","value":{}}}}}"#,
+        area.x, area.y
+    );
+    document
+        .post_command_with(c".uno:TransformDialog", &arguments)
+        .map_err(|error| error.to_string())?;
+    flush(document, work)
+}
+
+fn duplicate_presentation(
+    document: &lok::Document,
+    doc: u32,
+    work: &WorkDir,
+    generation: Option<&lok::CopyGeneration>,
+    area: protocol::Area,
+    text: Option<String>,
+) -> Reply {
+    let mut reply = copy_presentation(document, doc, work, generation, text);
+    let copied = matches!(
+        &reply,
+        Reply::CopyFinished {
+            dispatched: true,
+            error: None,
+            ..
+        }
+    );
+    if copied
+        && let Err(failure) = paste_and_position(document, work, area)
+        && let Reply::CopyFinished {
+            dispatched, error, ..
+        } = &mut reply
+    {
+        *dispatched = true;
+        *error = Some(failure);
+    }
+    reply
+}
+
+fn apply(
+    document: &lok::Document,
+    doc: u32,
+    edit: Edit,
+    work: &WorkDir,
+    copy_generation: Option<&lok::CopyGeneration>,
+) -> Result<Option<Reply>, lok::Error> {
     use lok::{key_event, mouse_event, text_input};
     let command = |name: &str| match std::ffi::CString::new(name) {
         Ok(name) => document.post_command(&name),
@@ -432,7 +1138,36 @@ fn apply(document: &lok::Document, doc: u32, edit: Edit) -> Result<Option<Reply>
             let arguments = format!(r#"{{"FileName":{{"type":"string","value":{name}}}}}"#);
             document.post_command_with(c".uno:InsertGraphic", &arguments)?;
         }
+        Edit::Command(name) if name == ".uno:Copy" && copy_generation.is_some() => {
+            return Ok(Some(copy_presentation(
+                document,
+                doc,
+                work,
+                copy_generation,
+                None,
+            )));
+        }
         Edit::Command(name) => command(&name)?,
+        Edit::CommandWith { name, arguments }
+            if matches!(
+                name.as_str(),
+                "libregui:pasteformat" | "libregui:pasteanimation"
+            ) =>
+        {
+            let command = std::ffi::CString::new(name).map_err(|_| lok::Error::InvalidText)?;
+            let result = helper_mutation(document, work, &command, &arguments).and_then(|json| {
+                let value: serde_json::Value =
+                    serde_json::from_str(&json).map_err(|error| error.to_string())?;
+                value["Changed"]
+                    .as_bool()
+                    .ok_or_else(|| "the helper answer has no Changed flag".to_owned())
+            });
+            return Ok(Some(Reply::HelperMutated {
+                doc,
+                changed: result.as_ref().ok().copied().unwrap_or(false),
+                error: result.err(),
+            }));
+        }
         Edit::CommandWith { name, arguments } => match std::ffi::CString::new(name) {
             Ok(name) => document.post_command_with(&name, &arguments)?,
             Err(_) => return Err(lok::Error::InvalidText),
@@ -444,19 +1179,91 @@ fn apply(document: &lok::Document, doc: u32, edit: Edit) -> Result<Option<Reply>
             };
             document.set_graphic_selection(kind, (x, y))?;
         }
-        Edit::Copy | Edit::Cut => {
-            let Some(text) = document.selected_text()?.filter(|text| !text.is_empty()) else {
-                return Ok(None);
-            };
-            // LibreOffice's own clipboard keeps the formatting.
-            command(match edit {
-                Edit::Cut => ".uno:Cut",
-                _ => ".uno:Copy",
-            })?;
-            return Ok(Some(Reply::Copied { doc, text }));
+        Edit::ShowSlide(part) => document.set_part(part as i32)?,
+        Edit::SelectSlides(chosen) => {
+            for part in 0..document.parts()? {
+                document.select_part(part, chosen.contains(&(part as u32)))?;
+            }
+        }
+        Edit::MoveSlides(after) => document.move_selected_parts(after)?,
+        Edit::Duplicate(area) => {
+            let text = document
+                .selected_text()
+                .ok()
+                .flatten()
+                .filter(|text| !text.is_empty());
+            return Ok(Some(duplicate_presentation(
+                document,
+                doc,
+                work,
+                copy_generation,
+                area,
+                text,
+            )));
+        }
+        Edit::Copy => {
+            let text = document
+                .selected_text()
+                .ok()
+                .flatten()
+                .filter(|text| !text.is_empty());
+            if copy_generation.is_some() {
+                return Ok(Some(copy_presentation(
+                    document,
+                    doc,
+                    work,
+                    copy_generation,
+                    text,
+                )));
+            }
+            command(".uno:Copy")?;
+            return Ok(text.map(|text| Reply::Copied { doc, text }));
+        }
+        Edit::Cut => {
+            let text = document
+                .selected_text()
+                .ok()
+                .flatten()
+                .filter(|text| !text.is_empty());
+            // Cut is a real mutation and never enters the Copy transaction.
+            command(".uno:Cut")?;
+            return Ok(text.map(|text| Reply::Copied { doc, text }));
         }
     }
     Ok(None)
+}
+
+fn copied_reply(reply: &Reply) -> Option<Reply> {
+    match reply {
+        Reply::CopyFinished {
+            doc,
+            dispatched: true,
+            error: None,
+            text: Some(text),
+            ..
+        } => Some(Reply::Copied {
+            doc: *doc,
+            text: text.clone(),
+        }),
+        _ => None,
+    }
+}
+
+fn state_reply(doc: u32, command: String, value: String, copy_generation: u64) -> Option<Reply> {
+    if command == "ModifiedStatus" && copy_generation != 0 {
+        return None;
+    }
+    Some(match command.as_str() {
+        "ModifiedStatus" => Reply::Modified {
+            doc,
+            modified: value == "true",
+        },
+        _ => Reply::State {
+            doc,
+            command,
+            value,
+        },
+    })
 }
 
 fn notification(
@@ -469,6 +1276,7 @@ fn notification(
     Ok(match event.kind {
         callback::INVALIDATE_TILES => Some(Reply::Invalidated {
             doc,
+            part: payload::part(text),
             area: payload::area(text),
         }),
         callback::DOCUMENT_SIZE_CHANGED => {
@@ -492,19 +1300,8 @@ fn notification(
             doc,
             areas: payload::areas(text),
         }),
-        callback::STATE_CHANGED => {
-            payload::state(text).map(|(command, value)| match command.as_str() {
-                "ModifiedStatus" => Reply::Modified {
-                    doc,
-                    modified: value == "true",
-                },
-                _ => Reply::State {
-                    doc,
-                    command,
-                    value,
-                },
-            })
-        }
+        callback::STATE_CHANGED => payload::state(text)
+            .and_then(|(command, value)| state_reply(doc, command, value, event.copy_generation)),
         callback::CONTEXT_CHANGED => text
             .split_whitespace()
             .last()
@@ -515,6 +1312,7 @@ fn notification(
         callback::GRAPHIC_SELECTION => Some(Reply::Graphic {
             doc,
             area: payload::area(text),
+            object: payload::object(text),
         }),
         callback::SEARCH_NOT_FOUND => Some(Reply::SearchNotFound { doc }),
         callback::CONTEXT_MENU => Some(Reply::Menu {
@@ -523,4 +1321,50 @@ fn notification(
         }),
         _ => None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_copy_tagged_modified_status_is_filtered() {
+        assert!(
+            state_reply(3, "ModifiedStatus".into(), "true".into(), 9).is_none(),
+            "a late Copy callback remains tagged"
+        );
+        assert!(matches!(
+            state_reply(3, "ModifiedStatus".into(), "true".into(), 0),
+            Some(Reply::Modified {
+                doc: 3,
+                modified: true
+            })
+        ));
+        assert!(matches!(
+            state_reply(3, ".uno:Copy".into(), "true".into(), 9),
+            Some(Reply::State { doc: 3, command, .. }) if command == ".uno:Copy"
+        ));
+    }
+
+    #[test]
+    fn copied_text_requires_successful_dispatch() {
+        let finished = |dispatched, error: Option<String>| Reply::CopyFinished {
+            doc: 3,
+            prior_modified: Some(false),
+            dispatched,
+            error,
+            text: Some("new clipboard".into()),
+        };
+        assert!(matches!(
+            copied_reply(&finished(true, None)),
+            Some(Reply::Copied { doc: 3, text }) if text == "new clipboard"
+        ));
+        for reply in [
+            finished(false, None),
+            finished(false, Some("before dispatch".into())),
+            finished(true, Some("after dispatch".into())),
+        ] {
+            assert!(copied_reply(&reply).is_none());
+        }
+    }
 }

@@ -2,8 +2,9 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Builds and tests on the three supported platforms. Tests that need
-# LibreOffice use the version the platform's package manager offers.
+# Builds and tests on three target platforms. Only Windows has been verified
+# locally; remote results are required before claiming Linux/macOS support.
+# LibreOffice tests use the version the platform's package manager offers.
 name: CI
 on: [push, pull_request]
 
@@ -28,7 +29,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libreoffice-writer libxkbcommon-x11-0 mesa-vulkan-drivers
+          sudo apt-get install -y libreoffice-writer libreoffice-impress python3-uno libxkbcommon-x11-0 mesa-vulkan-drivers
       - name: Install LibreOffice (macOS)
         if: runner.os == 'macOS'
         run: brew install --cask libreoffice

@@ -1,0 +1,177 @@
+diff --git a/crates/lok/src/lib.rs b/crates/lok/src/lib.rs
+index d3558c5..11be3d5 100644
+--- a/crates/lok/src/lib.rs
++++ b/crates/lok/src/lib.rs
+@@ -18,6 +18,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
+ use lok_sys::{DocumentClass, OfficeClass};
+ use url::Url;
+ 
++#[cfg(windows)]
++mod virtual_device;
++
+ pub use lok_sys::{callback, graphic_selection, key_event, mouse_event, text_input, window_action};
+ 
+ #[derive(Debug)]
+@@ -92,12 +95,12 @@ pub fn exit_process(code: i32) -> ! {
+     std::process::exit(code)
+ }
+ 
+-/// How much larger than requested LibreOffice draws.
++/// How much larger than requested LibreOffice draws: the system's DPI / 96.
+ ///
+ /// Writer assumes that its off-screen devices have 96 DPI, but on Windows they
+ /// have the system DPI. With display scaling every tile would be enlarged by
+ /// that ratio, leaving gaps between neighbouring tiles.
+-fn render_scale() -> f64 {
++pub fn density() -> f64 {
+     #[cfg(windows)]
+     {
+         use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
+@@ -139,6 +142,10 @@ impl Office {
+         if !ui_thread::attach() {
+             eprintln!("lok: LibreOffice's window thread was not found");
+         }
++        #[cfg(windows)]
++        if let Err(missing) = virtual_device::redirect() {
++            eprintln!("spreadsheets will stay black: {missing}");
++        }
+         Ok(office)
+     }
+ 
+@@ -176,9 +183,24 @@ impl Office {
+     }
+ 
+     pub fn load(&self, path: &Path) -> Result<Document<'_>, Error> {
++        self.load_in(path, "")
++    }
++
++    /// Loads with the numbers, dates and messages of `language`, such as
++    /// "de-DE". It then holds for all of LibreOffice.
++    pub fn load_in(&self, path: &Path, language: &str) -> Result<Document<'_>, Error> {
+         let url = file_url(path)?;
+-        let load = entry!(self.raw, OfficeClass, documentLoad)?;
+-        let raw = ui_thread::run(|| unsafe { load(self.raw.as_ptr(), url.as_ptr()) });
++        let raw = if language.is_empty() {
++            let load = entry!(self.raw, OfficeClass, documentLoad)?;
++            ui_thread::run(|| unsafe { load(self.raw.as_ptr(), url.as_ptr()) })
++        } else {
++            let options = CString::new(format!("Language={language}"));
++            let options = options.map_err(|_| Error::InvalidText)?;
++            let load = entry!(self.raw, OfficeClass, documentLoadWithOptions)?;
++            ui_thread::run(|| unsafe {
++                load(self.raw.as_ptr(), url.as_ptr(), options.as_ptr())
++            })
++        };
+         match NonNull::new(raw) {
+             Some(raw) => Ok(Document {
+                 raw,
+@@ -389,6 +411,22 @@ impl Document<'_> {
+             .ok_or_else(|| self.office.last_error())
+     }
+ 
++    /// Whether this is a spreadsheet, whose parts are its sheets.
++    pub fn is_spreadsheet(&self) -> bool {
++        const SPREADSHEET: c_int = 1;
++        entry!(self.raw, DocumentClass, getDocumentType)
++            .is_ok_and(|get| ui_thread::run(|| unsafe { get(self.raw.as_ptr()) }) == SPREADSHEET)
++    }
++
++    /// Tells LibreOffice what is on screen; Page Down moves by that much.
++    pub fn set_visible_area(&self, area: Area) -> Result<(), Error> {
++        let set = entry!(self.raw, DocumentClass, setClientVisibleArea)?;
++        ui_thread::run(|| unsafe {
++            set(self.raw.as_ptr(), area.x, area.y, area.width, area.height)
++        });
++        Ok(())
++    }
++
+     /// Width and height in twips.
+     pub fn size(&self) -> Result<(i32, i32), Error> {
+         let get = entry!(self.raw, DocumentClass, getDocumentSize)?;
+@@ -401,6 +439,22 @@ impl Document<'_> {
+ 
+     /// Renders `area` into a `width` x `height` image and returns RGBA bytes.
+     pub fn paint_tile(&self, width: u32, height: u32, area: Area) -> Result<Vec<u8>, Error> {
++        // Ask for a correspondingly larger region; see [`density`].
++        let enlarge = density();
++        let size = (
++            (f64::from(area.width) * enlarge).round() as i32,
++            (f64::from(area.height) * enlarge).round() as i32,
++        );
++        self.paint(width, height, (area.x, area.y), size)
++    }
++
++    fn paint(
++        &self,
++        width: u32,
++        height: u32,
++        position: (i32, i32),
++        size: (i32, i32),
++    ) -> Result<Vec<u8>, Error> {
+         assert!(
+             (1..=MAX_CANVAS).contains(&width) && (1..=MAX_CANVAS).contains(&height),
+             "canvas size out of range"
+@@ -408,10 +462,6 @@ impl Document<'_> {
+         let paint = entry!(self.raw, DocumentClass, paintTile)?;
+         let mode = entry!(self.raw, DocumentClass, getTileMode)?;
+         let mut pixels = vec![0u8; width as usize * height as usize * 4];
+-        // Ask for a correspondingly larger region; see `render_scale`.
+-        let enlarge = render_scale();
+-        let tile_width = (f64::from(area.width) * enlarge).round() as i32;
+-        let tile_height = (f64::from(area.height) * enlarge).round() as i32;
+         // SAFETY: the buffer holds width * height * 4 bytes as paintTile requires.
+         ui_thread::run(|| unsafe {
+             paint(
+@@ -419,10 +469,10 @@ impl Document<'_> {
+                 pixels.as_mut_ptr(),
+                 width as i32,
+                 height as i32,
+-                area.x,
+-                area.y,
+-                tile_width,
+-                tile_height,
++                position.0,
++                position.1,
++                size.0,
++                size.1,
+             );
+         });
+         if ui_thread::run(|| unsafe { mode(self.raw.as_ptr()) }) == lok_sys::TILEMODE_BGRA {
+@@ -512,7 +562,7 @@ impl Document<'_> {
+         let mode = entry!(self.raw, DocumentClass, getTileMode)?;
+         let mut pixels = vec![0u8; width as usize * height as usize * 4];
+         // As in `paint_tile`.
+-        let enlarge = render_scale();
++        let enlarge = density();
+         let tile_width = (f64::from(area.width) * enlarge).round() as i32;
+         let tile_height = (f64::from(area.height) * enlarge).round() as i32;
+         // SAFETY: the buffer holds width * height * 4 bytes as required.
+@@ -539,6 +589,28 @@ impl Document<'_> {
+         Ok(pixels)
+     }
+ 
++    /// Like [`Document::paint_tile`] for a square tile of a spreadsheet. `edge`
++    /// is its size in LibreOffice's units, see `protocol::tile_edge`. Calc
++    /// enlarges the position as well, so tiles are counted instead of measured.
++    pub fn paint_sheet_tile(
++        &self,
++        pixels: u32,
++        edge: i32,
++        (column, row): (u32, u32),
++    ) -> Result<Vec<u8>, Error> {
++        let (x, y) = (column as i32 * edge, row as i32 * edge);
++        self.paint(pixels, pixels, (x, y), (edge, edge))
++    }
++
++    /// The scale in which positions of the cursor are reported.
++    pub fn set_client_zoom(&self, pixels: u32, edge: i32) -> Result<(), Error> {
++        let set = entry!(self.raw, DocumentClass, setClientZoom)?;
++        ui_thread::run(|| unsafe {
++            set(self.raw.as_ptr(), pixels as i32, pixels as i32, edge, edge)
++        });
++        Ok(())
++    }
++
+     /// Renders a dialog or popup announced by [`callback::WINDOW`] as RGBA.
+     pub fn paint_window(&self, window: u32, width: u32, height: u32) -> Result<Vec<u8>, Error> {
+         assert!(

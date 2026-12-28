@@ -1,0 +1,13 @@
+diff --git a/crates/app/src/commands.rs b/crates/app/src/commands.rs
+index 57b378b..6aee07a 100644
+--- a/crates/app/src/commands.rs
++++ b/crates/app/src/commands.rs
+@@ -616,7 +616,7 @@ pub struct Shortcut {
+ }
+ 
+ /// "Ctrl+Shift+F", as written in the language files.
+-fn parse(text: &str) -> Option<(Modifiers, Key)> {
++pub fn parse(text: &str) -> Option<(Modifiers, Key)> {
+     let mut modifiers = Modifiers::NONE;
+     let mut parts: Vec<&str> = text.split('+').collect();
+     let key = parts.pop()?;

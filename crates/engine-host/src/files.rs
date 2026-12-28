@@ -5,9 +5,13 @@
 //! Files the engine reads and writes. LibreOffice keeps its file locked, so it
 //! works on a copy and saving replaces the user's file in one step.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
+#[cfg(not(target_os = "macos"))]
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 /// The directory for this program's per-user data.
@@ -62,6 +66,106 @@ pub struct WorkDir {
     root: PathBuf,
 }
 
+static NEXT_QUERY: AtomicU64 = AtomicU64::new(0);
+
+/// Installed presentation templates, as exact file names rather than paths.
+pub fn presentation_designs() -> io::Result<Vec<String>> {
+    #[cfg(target_os = "macos")]
+    {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        design_names(&design_directory(&crate::program_dir()))
+    }
+}
+
+/// A decoded design preview, ready for an egui texture.
+pub struct DesignThumbnail {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>,
+}
+
+/// Optional preview from an installed OTP, read only after `design_file` has
+/// validated the exact enumerated template name.
+pub fn presentation_design_thumbnail(requested: &str) -> io::Result<Option<DesignThumbnail>> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = requested;
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let path = design_file(&design_directory(&crate::program_dir()), requested)?;
+        let mut archive = zip::ZipArchive::new(fs::File::open(path)?)?;
+        match archive.by_name("Thumbnails/thumbnail.png") {
+            Ok(mut file) => {
+                const MAX_PREVIEW: u64 = 16 * 1024 * 1024;
+                if file.size() > MAX_PREVIEW {
+                    return Err(io::Error::from(io::ErrorKind::InvalidData));
+                }
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes)?;
+                let (width, height, pixels) =
+                    crate::slides::decode_png(&bytes).map_err(|error| {
+                        io::Error::new(io::ErrorKind::InvalidData, error.to_string())
+                    })?;
+                Ok(Some(DesignThumbnail {
+                    width,
+                    height,
+                    pixels,
+                }))
+            }
+            Err(zip::result::ZipError::FileNotFound) => Ok(None),
+            Err(error) => Err(io::Error::new(io::ErrorKind::InvalidData, error)),
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn design_directory(program: &Path) -> PathBuf {
+    program
+        .parent()
+        .unwrap_or(program)
+        .join("share/template/common/presnt")
+}
+
+#[cfg(not(target_os = "macos"))]
+fn design_names(directory: &Path) -> io::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() || entry.path().extension() != Some(OsStr::new("otp")) {
+            continue;
+        }
+        if let Ok(name) = entry.file_name().into_string() {
+            names.push(name);
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn design_file(directory: &Path, requested: &str) -> io::Result<PathBuf> {
+    let invalid = || io::Error::from(io::ErrorKind::InvalidInput);
+    if requested.is_empty() || Path::new(requested).file_name() != Some(OsStr::new(requested)) {
+        return Err(invalid());
+    }
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        if entry.file_name() == OsStr::new(requested)
+            && entry.file_type()?.is_file()
+            && entry.path().extension() == Some(OsStr::new("otp"))
+        {
+            // Use the enumerated path, never `directory.join(requested)`.
+            return Ok(entry.path());
+        }
+    }
+    Err(invalid())
+}
+
 impl WorkDir {
     pub fn create() -> io::Result<Self> {
         let all = std::path::absolute(app_dir().join("work"))?;
@@ -87,10 +191,41 @@ impl WorkDir {
         Ok(copy)
     }
 
+    /// Copies an allowed installed design; the installed file is never opened.
+    pub fn presentation_design(&self, doc: u32, requested: &str) -> io::Result<PathBuf> {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = (doc, requested);
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "the presentation template directory is not known on macOS",
+            ))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let source = design_file(&design_directory(&crate::program_dir()), requested)?;
+            let copy = self.directory(doc)?.join("presentation.otp");
+            io::copy(&mut fs::File::open(source)?, &mut fs::File::create(&copy)?)?;
+            Ok(copy)
+        }
+    }
+
     /// A blank A4 document with Word's defaults.
     pub fn empty_document(&self, doc: u32, language: &str) -> io::Result<PathBuf> {
         let file = self.directory(doc)?.join("document.fodt");
         fs::write(&file, template(language))?;
+        Ok(file)
+    }
+
+    /// An empty title slide, 33.867 x 19.05 cm as in PowerPoint.
+    pub fn empty_presentation(&self, doc: u32, language: &str) -> io::Result<PathBuf> {
+        let file = self.directory(doc)?.join("presentation.fodp");
+        let (language, country) = codes(language);
+        let text = include_str!("../templates/blank.fodp").replace(
+            r#"fo:language="de" fo:country="DE""#,
+            &format!(r#"fo:language="{language}" fo:country="{country}""#),
+        );
+        fs::write(&file, text)?;
         Ok(file)
     }
 
@@ -121,9 +256,16 @@ impl WorkDir {
         Ok((source, directory.join("probe.pdf")))
     }
 
-    /// Where the helper extension writes its answers.
+    /// A new answer file for every question, so a late answer cannot be
+    /// mistaken for the next question's reply.
     pub fn query_file(&self) -> PathBuf {
-        self.root.join("query.json")
+        let id = NEXT_QUERY.fetch_add(1, Ordering::Relaxed);
+        self.root.join(format!("query-{id}.json"))
+    }
+
+    /// A private working file for one document.
+    pub fn file(&self, doc: u32, name: &str) -> io::Result<PathBuf> {
+        Ok(self.directory(doc)?.join(name))
     }
 
     /// Writes a PDF next to the document and puts it in place at `target`.
@@ -191,16 +333,16 @@ fn replace(source: &Path, target: &Path) -> io::Result<()> {
 }
 
 pub fn backup(document: &lok::Document, path: &Path) -> Result<(), String> {
+    let format = path.extension().and_then(|e| e.to_str()).unwrap_or("odt");
     let temporary = temporary(path);
     document
-        .save_copy(&temporary, "odt")
+        .save_copy(&temporary, format)
         .map_err(|e| e.to_string())?;
     fs::rename(&temporary, path).map_err(|e| e.to_string())
 }
 
-/// Page and text defaults of a new Word document. Carlito has the metrics of
-/// Calibri and comes with LibreOffice.
-fn template(language: &str) -> String {
+/// Language and country of a tag such as "de-AT"; never anything but letters.
+fn codes(language: &str) -> (String, String) {
     let mut parts = language.split(['-', '_']);
     let letters = |part: Option<&str>| {
         part.filter(|p| p.len() == 2 && p.chars().all(|c| c.is_ascii_alphabetic()))
@@ -211,6 +353,13 @@ fn template(language: &str) -> String {
         let usual = if language == "de" { "DE" } else { "US" };
         usual.into()
     });
+    (language, country)
+}
+
+/// Page and text defaults of a new Word document. Carlito has the metrics of
+/// Calibri and comes with LibreOffice.
+fn template(language: &str) -> String {
+    let (language, country) = codes(language);
     // Headings and titles as in Word, each followed by normal text.
     let headings: String = [
         ("Heading_20_1", 1, "16pt", "#2f5496", "0.423cm", "0cm"),
@@ -299,5 +448,37 @@ mod tests {
         assert!(template("de-AT").contains(r#"fo:language="de" fo:country="AT""#));
         assert!(template("de").contains(r#"fo:country="DE""#));
         assert!(template("\"><x").contains(r#"fo:language="en" fo:country="US""#));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn designs_are_an_exact_file_allowlist() -> io::Result<()> {
+        let directory =
+            std::env::temp_dir().join(format!("libregui-design-allowlist-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory)?;
+        fs::write(directory.join("Beehive.otp"), "template")?;
+        fs::write(directory.join("notes.txt"), "not a design")?;
+        fs::create_dir(directory.join("Directory.otp"))?;
+
+        assert_eq!(design_names(&directory)?, ["Beehive.otp"]);
+        assert!(design_file(&directory, "Beehive.otp")?.ends_with("Beehive.otp"));
+        let absolute = directory.join("Beehive.otp").to_string_lossy().into_owned();
+        for invalid in [
+            "../Beehive.otp",
+            "..\\Beehive.otp",
+            absolute.as_str(),
+            "beehive.otp",
+            "missing.otp",
+            "notes.txt",
+            "Directory.otp",
+        ] {
+            assert!(
+                design_file(&directory, invalid).is_err(),
+                "accepted {invalid}"
+            );
+        }
+        fs::remove_dir_all(directory)?;
+        Ok(())
     }
 }

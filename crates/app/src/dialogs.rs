@@ -11,6 +11,7 @@ use eframe::egui::{
     self, Color32, CornerRadius, Key, Layout, RichText, Stroke, Ui, Vec2, text::CCursor,
     text::CCursorRange,
 };
+use protocol::{ClipboardFormat, Object};
 use serde::Deserialize;
 
 use crate::commands::{Cmd, SIZES};
@@ -18,6 +19,7 @@ use crate::i18n::Texts;
 use crate::options;
 use crate::ribbon::{COLORS, accent, rgb};
 use crate::settings::Settings;
+use crate::state::{Effect, SlideInfo};
 
 /// The formatting at the cursor, from the helper extension. Lengths are in
 /// 1/100 mm.
@@ -68,6 +70,10 @@ pub struct Info {
     #[serde(rename = "HyperLinkURL")]
     pub hyper_link_url: String,
     pub headings: Vec<String>,
+    pub page_count: i32,
+    pub word_count: i32,
+    pub character_count: i32,
+    pub paragraph_count: i32,
 }
 
 /// The languages offered for spelling, by LibreOffice's names.
@@ -91,6 +97,7 @@ pub enum Kind {
     Margins,
     Paper,
     Link,
+    WordCount,
 }
 
 /// What the buttons of a dialog said.
@@ -123,6 +130,17 @@ enum Body {
         now: Page,
         tab: usize,
     },
+    Place {
+        before: Place,
+        now: Place,
+    },
+    SlideSize {
+        before: SlideSize,
+        now: SlideSize,
+    },
+    SlideFooter(SlideFooter),
+    SlideTiming(SlideTiming),
+    AnimationTiming(AnimationTiming),
     Link(Link),
     Language {
         chosen: &'static str,
@@ -136,12 +154,38 @@ enum Body {
         rows: u32,
         /// Of each column in 1/100 mm; 0 fills the width of the page.
         column_width: i32,
+        /// Writer's helper can set this; Impress has no equivalent command.
+        allow_column_width: bool,
     },
     Options {
         chosen: Box<Settings>,
         category: usize,
     },
+    Bookmark(String),
+    Watermark(String),
+    Caption {
+        /// Of a table rather than of a figure.
+        table: bool,
+        text: String,
+    },
+    Symbol(Option<char>),
+    /// Pages, words, characters with spaces and paragraphs.
+    WordCount([i32; 4]),
+    PasteContents {
+        formats: Vec<PasteFormat>,
+        selected: usize,
+    },
 }
+
+struct PasteFormat {
+    mime: String,
+    label: &'static str,
+    size: usize,
+}
+
+/// Characters a keyboard lacks, as Word's list of recent symbols and more.
+const SYMBOLS: &str =
+    "€£¥¢©®™§¶°±×÷≠≤≥≈∞µΩπΣΔαβγδλφ½¼¾²³‰…–—‚‘’„“”«»‹›•·†‡←↑→↓↔✓✗☐☒★☆♥♦♣♠☺¿¡ÆæŒœØøÅåÇçÑñß";
 
 impl Dialog {
     fn of(body: Body) -> Self {
@@ -164,11 +208,40 @@ impl Dialog {
 
     /// Word's defaults: five columns and two rows.
     pub fn table() -> Self {
+        Self::table_with_column_width(true)
+    }
+
+    /// Impress inserts through UNO and has no supported column-width helper.
+    pub fn slide_table() -> Self {
+        Self::table_with_column_width(false)
+    }
+
+    fn table_with_column_width(allow_column_width: bool) -> Self {
         Self::of(Body::Table {
             columns: 5,
             rows: 2,
             column_width: 0,
+            allow_column_width,
         })
+    }
+
+    pub fn bookmark() -> Self {
+        Self::of(Body::Bookmark(String::new()))
+    }
+
+    pub fn watermark() -> Self {
+        Self::of(Body::Watermark(String::new()))
+    }
+
+    pub fn caption(table: bool) -> Self {
+        Self::of(Body::Caption {
+            table,
+            text: String::new(),
+        })
+    }
+
+    pub fn symbol() -> Self {
+        Self::of(Body::Symbol(None))
     }
 
     pub fn options(settings: &Settings, category: usize) -> Self {
@@ -204,6 +277,79 @@ impl Dialog {
                 }
             }
             Kind::Link => Body::Link(Link::of(info)),
+            Kind::WordCount => Body::WordCount([
+                info.page_count,
+                info.word_count,
+                info.character_count,
+                info.paragraph_count,
+            ]),
+        })
+    }
+
+    /// Size, position and rotation of a selected slide object.
+    pub fn place(object: Object) -> Self {
+        let place = Place::of(object);
+        Self::of(Body::Place {
+            before: place.clone(),
+            now: place,
+        })
+    }
+
+    /// Custom slide size from `State::Open`'s dimensions in twips.
+    pub fn slide_size(size: (i32, i32)) -> Self {
+        let size = SlideSize::of(size);
+        Self::of(Body::SlideSize {
+            before: size.clone(),
+            now: size,
+        })
+    }
+
+    /// Date, slide number and footer of the current slide.
+    pub fn slide_footer(info: &SlideInfo) -> Self {
+        Self::of(Body::SlideFooter(SlideFooter::of(info)))
+    }
+
+    /// Transition duration and automatic advance of the current slide.
+    pub fn slide_timing(info: &SlideInfo) -> Self {
+        Self::of(Body::SlideTiming(SlideTiming {
+            transition: info.transition_duration,
+            automatic: info.change == 1,
+            after: info.duration.max(0),
+        }))
+    }
+
+    /// Duration of one animation effect.
+    pub fn animation_timing(index: usize, effect: &Effect) -> Self {
+        Self::of(Body::AnimationTiming(AnimationTiming {
+            index,
+            duration: effect.duration,
+        }))
+    }
+
+    /// Only formats whose selected-mime paste was proved with `probe`.
+    pub fn paste_contents(formats: Vec<ClipboardFormat>) -> Self {
+        let formats = formats
+            .into_iter()
+            .filter_map(|format| {
+                let label = match format.mime.as_str() {
+                    "application/x-openoffice-drawing;windows_formatname=\"Drawing Format\"" => {
+                        "paste-format-native"
+                    }
+                    "image/png" => "paste-format-png",
+                    "text/rtf" => "paste-format-rtf",
+                    "text/plain;charset=utf-8" => "paste-format-plain",
+                    _ => return None,
+                };
+                Some(PasteFormat {
+                    mime: format.mime,
+                    label,
+                    size: format.size,
+                })
+            })
+            .collect();
+        Self::of(Body::PasteContents {
+            formats,
+            selected: 0,
         })
     }
 
@@ -220,26 +366,50 @@ impl Dialog {
             Body::Font { .. } => ("font-title", 470.0),
             Body::Paragraph { .. } => ("paragraph-title", 420.0),
             Body::Page { .. } => ("page-title", 400.0),
+            Body::Place { .. } => ("object-size", 400.0),
+            Body::SlideSize { .. } => ("slide-size-custom", 360.0),
+            Body::SlideFooter(_) => ("slide-footer", 420.0),
+            Body::SlideTiming(_) => ("transition-timing", 360.0),
+            Body::AnimationTiming(_) => ("animation-timing", 340.0),
             Body::Link(link) if link.editing => ("link-edit-title", 500.0),
             Body::Link(_) => ("link-title", 500.0),
             Body::Language { .. } => ("language-title", 340.0),
             Body::Table { .. } => ("table-title", 300.0),
             Body::Options { .. } => ("options-title", 540.0),
+            Body::Bookmark(_) => ("bookmark-title", 340.0),
+            Body::Watermark(_) => ("watermark-title", 340.0),
+            Body::Caption { .. } => ("caption-title", 380.0),
+            Body::Symbol(_) => ("symbol-title", 400.0),
+            Body::WordCount(_) => ("word-count-title", 280.0),
+            Body::PasteContents { .. } => ("paste-contents", 460.0),
         };
         let mut shape = Shape::new(texts.get(title), width);
         match &self.body {
             Body::Page { now, .. } => shape.ok_enabled = now.fits(),
+            Body::SlideFooter(_) => {
+                shape.ok = Some(texts.get("footer-apply"));
+                shape.extra = Some(texts.get("footer-apply-all"));
+            }
             Body::Link(link) => {
                 shape.ok_enabled = !link.address.trim().is_empty();
                 shape.extra = link.editing.then(|| texts.get("link-remove"));
             }
             Body::Language { .. } => shape.extra = Some(texts.get("set-default")),
+            Body::Bookmark(name) => shape.ok_enabled = !name.trim().is_empty(),
+            Body::Watermark(text) => shape.ok_enabled = !text.trim().is_empty(),
+            Body::Symbol(chosen) => shape.ok_enabled = chosen.is_some(),
+            Body::PasteContents { formats, .. } => shape.ok_enabled = !formats.is_empty(),
             _ => {}
         }
         let answer = modal(ctx, texts, shape, fresh, |ui| match &mut self.body {
             Body::Font { now, .. } => now.show(ui, texts, fonts, fresh),
             Body::Paragraph { now, tab, .. } => now.show(ui, texts, tab, fresh),
             Body::Page { now, tab, .. } => now.show(ui, texts, tab, fresh),
+            Body::Place { now, .. } => now.show(ui, texts, fresh),
+            Body::SlideSize { now, .. } => now.show(ui, texts, fresh),
+            Body::SlideFooter(footer) => footer.show(ui, texts, fresh),
+            Body::SlideTiming(timing) => timing.show(ui, texts, fresh),
+            Body::AnimationTiming(timing) => timing.show(ui, texts, fresh),
             Body::Link(link) => link.show(ui, texts, fresh),
             Body::Language { chosen, none, .. } => {
                 ui.label(texts.get("language-mark"));
@@ -258,24 +428,104 @@ impl Dialog {
                 columns,
                 rows,
                 column_width,
-            } => table(ui, texts, columns, rows, column_width, fresh),
+                allow_column_width,
+            } => table(
+                ui,
+                texts,
+                columns,
+                rows,
+                column_width,
+                *allow_column_width,
+                fresh,
+            ),
             Body::Options { chosen, category } => options::show(ui, texts, chosen, category, fresh),
+            Body::Bookmark(name) => {
+                ui.label(texts.get("bookmark-name"));
+                field(ui, name, 300.0, fresh);
+            }
+            Body::Watermark(text) => {
+                ui.label(texts.get("watermark-text"));
+                field(ui, text, 300.0, fresh);
+            }
+            Body::Caption { table, text } => {
+                ui.label(texts.get("caption-text"));
+                field(ui, text, 340.0, fresh);
+                ui.radio_value(table, false, texts.get("caption-figure"));
+                ui.radio_value(table, true, texts.get("caption-table"));
+            }
+            Body::Symbol(chosen) => {
+                // A grid rather than wrapped text, whose height settles only
+                // after several frames and moves the dialog meanwhile.
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                // A character the fonts lack would end the program.
+                let known: Vec<char> = SYMBOLS
+                    .chars()
+                    .filter(|&c| ui.fonts_mut(|f| f.has_glyph(&font, c)))
+                    .collect();
+                egui::Grid::new("symbols").show(ui, |ui| {
+                    for (i, &symbol) in known.iter().enumerate() {
+                        let button = egui::Button::new(symbol.to_string())
+                            .selected(*chosen == Some(symbol))
+                            .min_size(Vec2::splat(28.0));
+                        if ui.add(button).clicked() {
+                            *chosen = Some(symbol);
+                        }
+                        if i % 10 == 9 {
+                            ui.end_row();
+                        }
+                    }
+                });
+            }
+            Body::WordCount(counts) => {
+                let names = [
+                    "count-pages",
+                    "count-words",
+                    "count-characters",
+                    "count-paragraphs",
+                ];
+                egui::Grid::new("counts").num_columns(2).show(ui, |ui| {
+                    for (name, count) in names.into_iter().zip(counts) {
+                        ui.label(texts.get(name));
+                        ui.label(count.to_string());
+                        ui.end_row();
+                    }
+                });
+            }
+            Body::PasteContents { formats, selected } => {
+                if formats.is_empty() {
+                    ui.label(texts.get("paste-contents-empty"));
+                }
+                for (index, format) in formats.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        let response = ui.radio_value(selected, index, texts.get(format.label));
+                        if fresh && index == *selected {
+                            response.request_focus();
+                        }
+                        ui.label(format.size.to_string());
+                    });
+                }
+            }
         });
         match answer {
             None => true,
             Some(Answer::Cancel) => false,
             Some(answer) => {
-                self.apply(answer, out);
+                self.apply(texts, answer, out);
                 false
             }
         }
     }
 
-    fn apply(&self, answer: Answer, out: &mut Vec<Cmd>) {
+    fn apply(&self, texts: &Texts, answer: Answer, out: &mut Vec<Cmd>) {
         match &self.body {
             Body::Font { before, now } => now.apply(before, out),
             Body::Paragraph { before, now, .. } => now.apply(before, out),
             Body::Page { before, now, .. } => now.apply(before, out),
+            Body::Place { before, now } => now.apply(before, out),
+            Body::SlideSize { before, now } => now.apply(before, out),
+            Body::SlideFooter(footer) => footer.apply(answer, out),
+            Body::SlideTiming(timing) => timing.apply(out),
+            Body::AnimationTiming(timing) => timing.apply(out),
             Body::Link(link) if answer == Answer::Extra => {
                 out.push(Cmd::with("libregui:unlink", &[]));
                 debug_assert!(link.editing);
@@ -302,6 +552,7 @@ impl Dialog {
                 columns,
                 rows,
                 column_width,
+                allow_column_width,
             } => {
                 let mut values = vec![
                     ("Columns", "long", (*columns).into()),
@@ -309,7 +560,7 @@ impl Dialog {
                 ];
                 // With a width the helper inserts, which can then set it: the
                 // table of the plain command is not there yet when it returns.
-                let name = if *column_width > 0 {
+                let name = if *allow_column_width && *column_width > 0 {
                     values.push(("Column", "long", (*column_width).into()));
                     "libregui:table"
                 } else {
@@ -318,6 +569,43 @@ impl Dialog {
                 out.push(Cmd::with(name, &values));
             }
             Body::Options { chosen, .. } => out.push(Cmd::Options(chosen.clone())),
+            Body::Bookmark(name) => out.push(Cmd::with(
+                "libregui:bookmark",
+                &[("Name", "string", name.trim().into())],
+            )),
+            Body::Watermark(text) => out.push(Cmd::with(
+                ".uno:Watermark",
+                &[("Text", "string", text.trim().into())],
+            )),
+            Body::Caption { table, text } => {
+                let key = if *table {
+                    "caption-table"
+                } else {
+                    "caption-figure"
+                };
+                out.push(Cmd::with(
+                    "libregui:caption",
+                    &[
+                        ("Table", "boolean", (*table).into()),
+                        ("Label", "string", texts.get(key).into()),
+                        ("Text", "string", text.as_str().into()),
+                    ],
+                ));
+            }
+            Body::Symbol(chosen) => {
+                if let Some(symbol) = chosen {
+                    out.push(Cmd::with(
+                        "libregui:text",
+                        &[("Text", "string", symbol.to_string().into())],
+                    ));
+                }
+            }
+            Body::WordCount(_) => {}
+            Body::PasteContents { formats, selected } => {
+                if let Some(format) = formats.get(*selected) {
+                    out.push(Cmd::PasteContents(format.mime.clone()));
+                }
+            }
         }
     }
 }
@@ -337,6 +625,9 @@ pub struct Shape {
     pub cancel: Option<String>,
     /// Give OK the keyboard, for a question without fields.
     pub focus_ok: bool,
+    /// Whether Enter outside another button accepts the dialog. Multiline
+    /// editors disable this so Enter remains a newline.
+    pub enter_ok: bool,
 }
 
 impl Shape {
@@ -350,6 +641,7 @@ impl Shape {
             second: None,
             cancel: None,
             focus_ok: false,
+            enter_ok: true,
         }
     }
 }
@@ -373,7 +665,7 @@ pub fn modal(
         && ctx
             .memory(|m| m.focused())
             .is_some_and(|f| others.contains(&f));
-    if !listing && !on_other {
+    if shape.enter_ok && !listing && !on_other {
         let pressed = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
         // Not the Enter that has just opened the dialog.
         if pressed && !fresh && shape.ok_enabled {
@@ -1177,6 +1469,362 @@ impl Page {
     }
 }
 
+fn twips_to_hmm(value: i32) -> i32 {
+    (f64::from(value) * 2540.0 / 1440.0).round() as i32
+}
+
+fn hmm_to_twips(value: i32) -> i32 {
+    (f64::from(value) * 1440.0 / 2540.0).round() as i32
+}
+
+/// A slide object's geometry, with lengths edited in 1/100 mm.
+#[derive(Clone, PartialEq)]
+struct Place {
+    object: Object,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    /// Counterclockwise in 1/100 degree.
+    angle: i32,
+    lock: bool,
+}
+
+impl Place {
+    fn of(object: Object) -> Self {
+        let area = object.area;
+        Self {
+            object,
+            x: twips_to_hmm(area.x),
+            y: twips_to_hmm(area.y),
+            width: twips_to_hmm(area.width),
+            height: twips_to_hmm(area.height),
+            angle: object.angle.rem_euclid(36_000),
+            lock: false,
+        }
+    }
+
+    fn show(&mut self, ui: &mut Ui, texts: &Texts, fresh: bool) {
+        egui::Grid::new("place-size").num_columns(2).show(ui, |ui| {
+            let response = length(ui, texts, "height", &mut self.height, 1..=1_000_000);
+            if fresh {
+                response.request_focus();
+            }
+            if response.changed() {
+                self.keep_ratio(false);
+            }
+            ui.end_row();
+            let response = length(ui, texts, "width", &mut self.width, 1..=1_000_000);
+            if response.changed() {
+                self.keep_ratio(true);
+            }
+            ui.end_row();
+        });
+        ui.horizontal(|ui| {
+            let label = ui.label(texts.get("place-turn"));
+            let mut degrees = self.angle as f32 / 100.0;
+            let field = egui::DragValue::new(&mut degrees)
+                .range(0.0..=360.0)
+                .speed(1.0)
+                .suffix(" °");
+            let response = ui.add(number(field, texts, 2)).labelled_by(label.id);
+            if response.changed() {
+                self.angle = ((degrees * 100.0).round() as i32).rem_euclid(36_000);
+            }
+        });
+        ui.checkbox(&mut self.lock, texts.get("place-lock"));
+        egui::Grid::new("place-position")
+            .num_columns(2)
+            .show(ui, |ui| {
+                length(ui, texts, "place-x", &mut self.x, -1_000_000..=1_000_000);
+                ui.end_row();
+                length(ui, texts, "place-y", &mut self.y, -1_000_000..=1_000_000);
+                ui.end_row();
+            });
+    }
+
+    /// Adjusts the other side after an edit while the aspect ratio is locked.
+    fn keep_ratio(&mut self, width_changed: bool) {
+        if !self.lock {
+            return;
+        }
+        let area = self.object.area;
+        if width_changed && area.width > 0 {
+            self.height = (f64::from(self.width) * f64::from(area.height) / f64::from(area.width))
+                .round() as i32;
+            self.height = self.height.clamp(1, 1_000_000);
+        } else if !width_changed && area.height > 0 {
+            self.width = (f64::from(self.height) * f64::from(area.width) / f64::from(area.height))
+                .round() as i32;
+            self.width = self.width.clamp(1, 1_000_000);
+        }
+    }
+
+    fn apply(&self, before: &Self, out: &mut Vec<Cmd>) {
+        let original = before.object.area;
+        // Keep the exact protocol value for an untouched field. Converting it
+        // to hmm and back could otherwise move it by a twip.
+        let converted = |now: i32, old: i32, original: i32| {
+            if now == old {
+                original
+            } else {
+                hmm_to_twips(now)
+            }
+        };
+        let area = protocol::Area {
+            x: converted(self.x, before.x, original.x),
+            y: converted(self.y, before.y, original.y),
+            width: converted(self.width, before.width, original.width),
+            height: converted(self.height, before.height, original.height),
+        };
+        let mut values: Vec<(&str, &str, serde_json::Value)> = Vec::new();
+        for (name, now, old) in [
+            ("TransformPosX", area.x, original.x),
+            ("TransformPosY", area.y, original.y),
+            ("TransformWidth", area.width, original.width),
+            ("TransformHeight", area.height, original.height),
+        ] {
+            if now != old {
+                values.push((name, "long", now.into()));
+            }
+        }
+        if self.angle != before.angle {
+            values.push(("TransformRotationAngle", "long", self.angle.into()));
+            values.push((
+                "TransformRotationX",
+                "long",
+                (area.x + area.width / 2).into(),
+            ));
+            values.push((
+                "TransformRotationY",
+                "long",
+                (area.y + area.height / 2).into(),
+            ));
+        }
+        if !values.is_empty() {
+            out.push(Cmd::with(".uno:TransformDialog", &values));
+        }
+    }
+}
+
+/// Custom slide dimensions in 1/100 mm.
+#[derive(Clone, PartialEq)]
+struct SlideSize {
+    width: i32,
+    height: i32,
+    landscape: bool,
+}
+
+impl SlideSize {
+    fn of((width, height): (i32, i32)) -> Self {
+        Self {
+            // `getDocumentSize` includes the right and bottom extent, one
+            // twip beyond the slide's width and height.
+            width: twips_to_hmm(width.saturating_sub(1)),
+            height: twips_to_hmm(height.saturating_sub(1)),
+            landscape: width > height,
+        }
+    }
+
+    fn turn(&mut self, landscape: bool) {
+        if self.landscape != landscape {
+            self.landscape = landscape;
+            std::mem::swap(&mut self.width, &mut self.height);
+        }
+    }
+
+    fn show(&mut self, ui: &mut Ui, texts: &Texts, fresh: bool) {
+        egui::Grid::new("slide-size").num_columns(2).show(ui, |ui| {
+            let response = length(ui, texts, "width", &mut self.width, 2_000..=142_000);
+            if fresh {
+                response.request_focus();
+            }
+            ui.end_row();
+            length(ui, texts, "height", &mut self.height, 2_000..=142_000);
+            ui.end_row();
+        });
+        self.landscape = self.width > self.height;
+        section(ui, texts, "orientation");
+        ui.horizontal(|ui| {
+            for (landscape, key) in [(false, "portrait"), (true, "landscape")] {
+                let chosen = self.landscape == landscape;
+                if ui.selectable_label(chosen, texts.get(key)).clicked() {
+                    self.turn(landscape);
+                }
+            }
+        });
+    }
+
+    fn apply(&self, before: &Self, out: &mut Vec<Cmd>) {
+        if self == before {
+            return;
+        }
+        out.push(Cmd::with(
+            ".uno:AttributePageSize",
+            &[
+                ("AttributePageSize.Width", "long", self.width.into()),
+                ("AttributePageSize.Height", "long", self.height.into()),
+            ],
+        ));
+    }
+}
+
+/// Duration of one effect in the animation pane.
+struct AnimationTiming {
+    index: usize,
+    duration: f32,
+}
+
+impl AnimationTiming {
+    fn show(&mut self, ui: &mut Ui, texts: &Texts, fresh: bool) {
+        ui.horizontal(|ui| {
+            let label = ui.label(texts.get("animation-duration"));
+            let field = egui::DragValue::new(&mut self.duration)
+                .range(0.0..=60.0)
+                .speed(0.1)
+                .suffix(" s");
+            let response = ui.add(number(field, texts, 2)).labelled_by(label.id);
+            if fresh {
+                response.request_focus();
+            }
+        });
+    }
+
+    fn apply(&self, out: &mut Vec<Cmd>) {
+        out.push(Cmd::with(
+            "libregui:duration-effect",
+            &[
+                ("Index", "long", self.index.into()),
+                ("Duration", "float", self.duration.max(0.0).into()),
+            ],
+        ));
+    }
+}
+
+/// Transition duration and the choice of manual or automatic advance.
+struct SlideTiming {
+    transition: f32,
+    automatic: bool,
+    after: i32,
+}
+
+impl SlideTiming {
+    fn show(&mut self, ui: &mut Ui, texts: &Texts, fresh: bool) {
+        ui.horizontal(|ui| {
+            let label = ui.label(texts.get("transition-duration"));
+            let field = egui::DragValue::new(&mut self.transition)
+                .range(0.0..=60.0)
+                .speed(0.1)
+                .suffix(" s");
+            let response = ui.add(number(field, texts, 1)).labelled_by(label.id);
+            if fresh {
+                response.request_focus();
+            }
+        });
+        ui.separator();
+        ui.radio_value(&mut self.automatic, false, texts.get("transition-on-click"));
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut self.automatic, true, texts.get("transition-after"));
+            ui.add_enabled_ui(self.automatic, |ui| {
+                let field = egui::DragValue::new(&mut self.after)
+                    .range(0..=3600)
+                    .suffix(" s");
+                ui.add(number(field, texts, 0));
+            });
+        });
+    }
+
+    fn apply(&self, out: &mut Vec<Cmd>) {
+        let change = if self.automatic { 1 } else { 0 };
+        out.push(Cmd::with(
+            "libregui:set-slide",
+            &[
+                (
+                    "TransitionDuration",
+                    "float",
+                    self.transition.max(0.0).into(),
+                ),
+                ("Change", "long", change.into()),
+                ("Duration", "long", self.after.clamp(0, 3600).into()),
+            ],
+        ));
+    }
+}
+
+/// The footer fields supported by `libregui:set-slide`.
+#[derive(Clone, PartialEq)]
+struct SlideFooter {
+    date_time: bool,
+    fixed: bool,
+    date_time_text: String,
+    page_number: bool,
+    footer: bool,
+    footer_text: String,
+}
+
+impl SlideFooter {
+    fn of(info: &SlideInfo) -> Self {
+        Self {
+            date_time: info.is_date_time_visible,
+            fixed: info.is_date_time_fixed,
+            date_time_text: info.date_time_text.clone(),
+            page_number: info.is_page_number_visible,
+            // LibreOffice can report a visible footer whose text is empty.
+            footer: info.is_footer_visible && !info.footer_text.is_empty(),
+            footer_text: info.footer_text.clone(),
+        }
+    }
+
+    fn show(&mut self, ui: &mut Ui, texts: &Texts, fresh: bool) {
+        let response = ui.checkbox(&mut self.date_time, texts.get("date-time-menu"));
+        if fresh {
+            response.request_focus();
+        }
+        let date_time = self.date_time;
+        ui.add_enabled_ui(date_time, |ui| {
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut self.fixed, false, texts.get("footer-date-automatic"));
+                let fixed = ui.radio_value(&mut self.fixed, true, texts.get("footer-date-fixed"));
+                let enabled = self.fixed;
+                ui.add_enabled_ui(enabled, |ui| {
+                    field(ui, &mut self.date_time_text, 180.0, false).labelled_by(fixed.id);
+                });
+            });
+        });
+        ui.checkbox(&mut self.page_number, texts.get("footer-page-number"));
+        ui.horizontal(|ui| {
+            let footer = ui.checkbox(&mut self.footer, texts.get("footer"));
+            let enabled = self.footer;
+            ui.add_enabled_ui(enabled, |ui| {
+                field(ui, &mut self.footer_text, 280.0, false).labelled_by(footer.id);
+            });
+        });
+    }
+
+    fn apply(&self, answer: Answer, out: &mut Vec<Cmd>) {
+        let mut values: Vec<(&str, &str, serde_json::Value)> = vec![
+            ("IsDateTimeVisible", "boolean", self.date_time.into()),
+            ("IsDateTimeFixed", "boolean", self.fixed.into()),
+            (
+                "DateTimeText",
+                "string",
+                self.date_time_text.as_str().into(),
+            ),
+            ("IsPageNumberVisible", "boolean", self.page_number.into()),
+            (
+                "IsFooterVisible",
+                "boolean",
+                (self.footer && !self.footer_text.is_empty()).into(),
+            ),
+            ("FooterText", "string", self.footer_text.as_str().into()),
+        ];
+        if answer == Answer::Extra {
+            values.push(("All", "boolean", true.into()));
+        }
+        out.push(Cmd::with("libregui:set-slide", &values));
+    }
+}
+
 /// Where a link leads, as Word's column "Link to".
 #[derive(Clone, Copy, PartialEq)]
 enum Target {
@@ -1329,6 +1977,7 @@ fn table(
     columns: &mut u32,
     rows: &mut u32,
     column_width: &mut i32,
+    allow_column_width: bool,
     fresh: bool,
 ) {
     section(ui, texts, "table-dimensions");
@@ -1345,30 +1994,32 @@ fn table(
                 ui.end_row();
             }
         });
-    section(ui, texts, "table-autofit");
-    ui.horizontal(|ui| {
-        let label = ui.label(texts.get("table-column-width"));
-        let (per_unit, unit) = unit(texts);
-        let mut shown = *column_width as f32 / per_unit;
-        let automatic = texts.get("table-auto");
-        let comma = texts.decimal_comma();
-        let field = egui::DragValue::new(&mut shown)
-            .range(0.0..=(30_000.0 / per_unit))
-            .speed(0.01)
-            .custom_formatter(move |value, _| {
-                if value <= 0.0 {
-                    return automatic.clone();
-                }
-                let text = format!("{value:.2}{unit}");
-                if comma { text.replace('.', ",") } else { text }
-            })
-            .custom_parser(|text| text.trim().replace(',', ".").parse().ok());
-        let response = ui.add(field);
-        if response.changed() {
-            *column_width = (shown * per_unit).round() as i32;
-        }
-        response.labelled_by(label.id);
-    });
+    if allow_column_width {
+        section(ui, texts, "table-autofit");
+        ui.horizontal(|ui| {
+            let label = ui.label(texts.get("table-column-width"));
+            let (per_unit, unit) = unit(texts);
+            let mut shown = *column_width as f32 / per_unit;
+            let automatic = texts.get("table-auto");
+            let comma = texts.decimal_comma();
+            let field = egui::DragValue::new(&mut shown)
+                .range(0.0..=(30_000.0 / per_unit))
+                .speed(0.01)
+                .custom_formatter(move |value, _| {
+                    if value <= 0.0 {
+                        return automatic.clone();
+                    }
+                    let text = format!("{value:.2}{unit}");
+                    if comma { text.replace('.', ",") } else { text }
+                })
+                .custom_parser(|text| text.trim().replace(',', ".").parse().ok());
+            let response = ui.add(field);
+            if response.changed() {
+                *column_width = (shown * per_unit).round() as i32;
+            }
+            response.labelled_by(label.id);
+        });
+    }
 }
 
 /// Decimal comma where the language uses it.
@@ -1444,7 +2095,33 @@ fn points(ui: &mut Ui, texts: &Texts, name: &str, value: &mut i32) {
 
 #[cfg(test)]
 mod tests {
+    use protocol::Area;
+    use serde_json::{Value, json};
+
     use super::*;
+
+    fn object() -> Object {
+        Object {
+            area: Area {
+                x: 100,
+                y: 200,
+                width: 400,
+                height: 300,
+            },
+            angle: 0,
+            kind: 33,
+        }
+    }
+
+    fn command(command: Cmd) -> (&'static str, Value) {
+        match command {
+            Cmd::With { name, arguments } => (
+                name,
+                serde_json::from_str(&arguments).expect("valid arguments"),
+            ),
+            other => panic!("expected a command with arguments, got {other:?}"),
+        }
+    }
 
     #[test]
     fn start_and_end_are_left_and_right() {
@@ -1455,5 +2132,163 @@ mod tests {
             };
             assert_eq!(Paragraph::of(&info).adjust, offered);
         }
+    }
+
+    #[test]
+    fn slide_lengths_convert_between_twips_and_hmm() {
+        assert_eq!(twips_to_hmm(1_440), 2_540);
+        assert_eq!(twips_to_hmm(19_201), 33_868);
+        assert_eq!(hmm_to_twips(2_540), 1_440);
+        assert_eq!(hmm_to_twips(33_867), 19_200);
+        assert_eq!(hmm_to_twips(10_000), 5_669);
+    }
+
+    #[test]
+    fn place_sends_only_changed_values_and_preserves_untouched_twips() {
+        let before = Place::of(object());
+        let mut out = Vec::new();
+        before.apply(&before, &mut out);
+        assert!(out.is_empty());
+
+        let mut now = before.clone();
+        now.width = 10_000;
+        now.apply(&before, &mut out);
+        assert_eq!(out.len(), 1);
+        let (name, arguments) = command(out.remove(0));
+        assert_eq!(name, ".uno:TransformDialog");
+        assert_eq!(
+            arguments,
+            json!({"TransformWidth": {"type": "long", "value": 5_669}})
+        );
+    }
+
+    #[test]
+    fn place_rotation_includes_its_center() {
+        let before = Place::of(object());
+        let mut now = before.clone();
+        now.angle = 4_500;
+        let mut out = Vec::new();
+        now.apply(&before, &mut out);
+        let (name, arguments) = command(out.remove(0));
+        assert_eq!(name, ".uno:TransformDialog");
+        assert_eq!(
+            arguments,
+            json!({
+                "TransformRotationAngle": {"type": "long", "value": 4_500},
+                "TransformRotationX": {"type": "long", "value": 300},
+                "TransformRotationY": {"type": "long", "value": 350}
+            })
+        );
+    }
+
+    #[test]
+    fn place_lock_adjusts_the_other_dimension() {
+        let mut place = Place::of(object());
+        place.lock = true;
+        place.width = 1_000;
+        place.keep_ratio(true);
+        assert_eq!(place.height, 750);
+        place.height = 1_000;
+        place.keep_ratio(false);
+        assert_eq!(place.width, 1_333);
+    }
+
+    #[test]
+    fn custom_slide_size_uses_hmm_and_orientation_swaps_dimensions() {
+        let standard = SlideSize::of((14_401, 10_801));
+        assert_eq!((standard.width, standard.height), (25_400, 19_050));
+        let before = SlideSize::of((19_201, 10_801));
+        assert_eq!((before.width, before.height), (33_867, 19_050));
+        assert!(before.landscape);
+        let mut out = Vec::new();
+        before.apply(&before, &mut out);
+        assert!(out.is_empty());
+
+        let mut now = before.clone();
+        now.turn(false);
+        assert_eq!((now.width, now.height), (19_050, 33_867));
+        assert!(!now.landscape);
+        now.apply(&before, &mut out);
+        let (name, arguments) = command(out.remove(0));
+        assert_eq!(name, ".uno:AttributePageSize");
+        assert_eq!(
+            arguments,
+            json!({
+                "AttributePageSize.Width": {"type": "long", "value": 19_050},
+                "AttributePageSize.Height": {"type": "long", "value": 33_867}
+            })
+        );
+        assert!(out.is_empty());
+
+        let mut resized = before.clone();
+        resized.width = 30_000;
+        resized.apply(&before, &mut out);
+        assert_eq!(out.len(), 1, "size alone needs no orientation command");
+    }
+
+    #[test]
+    fn slide_table_never_uses_the_writer_column_width_helper() {
+        for (allow_column_width, expected) in
+            [(true, "libregui:table"), (false, ".uno:InsertTable")]
+        {
+            let dialog = Dialog::of(Body::Table {
+                columns: 3,
+                rows: 2,
+                column_width: 1_000,
+                allow_column_width,
+            });
+            let mut out = Vec::new();
+            dialog.apply(&Texts::new("en"), Answer::Ok, &mut out);
+            let (name, _) = command(out.remove(0));
+            assert_eq!(name, expected);
+        }
+    }
+
+    #[test]
+    fn footer_requires_text_and_all_is_only_for_extra() {
+        let info = SlideInfo {
+            is_date_time_visible: true,
+            is_date_time_fixed: true,
+            date_time_text: "today".into(),
+            is_page_number_visible: true,
+            is_footer_visible: true,
+            footer_text: "Test".into(),
+            ..SlideInfo::default()
+        };
+        let footer = SlideFooter::of(&info);
+        assert!(footer.footer);
+        let mut out = Vec::new();
+        footer.apply(Answer::Ok, &mut out);
+        let (name, arguments) = command(out.remove(0));
+        assert_eq!(name, "libregui:set-slide");
+        assert_eq!(
+            arguments,
+            json!({
+                "IsDateTimeVisible": {"type": "boolean", "value": true},
+                "IsDateTimeFixed": {"type": "boolean", "value": true},
+                "DateTimeText": {"type": "string", "value": "today"},
+                "IsPageNumberVisible": {"type": "boolean", "value": true},
+                "IsFooterVisible": {"type": "boolean", "value": true},
+                "FooterText": {"type": "string", "value": "Test"}
+            })
+        );
+
+        footer.apply(Answer::Extra, &mut out);
+        let (_, arguments) = command(out.remove(0));
+        assert_eq!(arguments["All"], json!({"type": "boolean", "value": true}));
+
+        let empty = SlideFooter::of(&SlideInfo {
+            is_footer_visible: true,
+            ..SlideInfo::default()
+        });
+        assert!(!empty.footer);
+        let mut checked = empty.clone();
+        checked.footer = true;
+        checked.apply(Answer::Ok, &mut out);
+        let (_, arguments) = command(out.remove(0));
+        assert_eq!(
+            arguments["IsFooterVisible"],
+            json!({"type": "boolean", "value": false})
+        );
     }
 }

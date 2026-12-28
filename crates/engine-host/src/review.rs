@@ -44,7 +44,8 @@ impl Review {
             self.comments.clone_from(&json);
             replies.push(Reply::Comments { doc, json });
         }
-        if let Ok(json) = document.command_values(c".uno:AcceptTrackedChanges")
+        if document.is_presentation().ok() != Some(true)
+            && let Ok(json) = document.command_values(c".uno:AcceptTrackedChanges")
             && json != self.changes
         {
             self.changes.clone_from(&json);

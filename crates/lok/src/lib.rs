@@ -4,13 +4,16 @@
 
 //! Safe wrapper around LibreOfficeKit.
 
+mod ui_thread;
+
 use std::ffi::{CStr, CString, c_char, c_int, c_long, c_void};
 use std::fmt;
 use std::marker::PhantomData;
 use std::mem::offset_of;
 use std::path::Path;
 use std::ptr::{self, NonNull};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use lok_sys::{DocumentClass, OfficeClass};
@@ -26,6 +29,14 @@ pub enum Error {
     InvalidText,
     Load(String),
     InitFailed,
+    /// LibreOffice's Windows window thread could not be attached or disappeared.
+    WindowThreadUnavailable,
+    /// A call could not be posted to LibreOffice's Windows window thread.
+    WindowThreadPostFailed,
+    /// The window thread dropped a job without returning its result.
+    WindowThreadDisconnected,
+    /// A posted job did not return before the controlled deadline.
+    WindowThreadTimeout,
     /// This LibreOffice version lacks the function.
     Unsupported(&'static str),
     LibreOffice(String),
@@ -43,6 +54,24 @@ impl fmt::Display for Error {
             }
             Error::Load(e) => write!(f, "could not load LibreOffice: {e}"),
             Error::InitFailed => write!(f, "LibreOfficeKit initialisation returned null"),
+            Error::WindowThreadUnavailable => {
+                write!(f, "LibreOffice's window thread is unavailable")
+            }
+            Error::WindowThreadPostFailed => {
+                write!(f, "could not post a call to LibreOffice's window thread")
+            }
+            Error::WindowThreadDisconnected => {
+                write!(
+                    f,
+                    "LibreOffice's window thread dropped a call without a result"
+                )
+            }
+            Error::WindowThreadTimeout => {
+                write!(
+                    f,
+                    "LibreOffice's window thread did not answer a call in time"
+                )
+            }
             Error::Unsupported(name) => write!(f, "this LibreOffice does not provide {name}"),
             Error::LibreOffice(e) => write!(f, "LibreOffice: {e}"),
         }
@@ -123,61 +152,91 @@ impl Office {
         let install = program_dir.to_str().ok_or(Error::InvalidPath)?;
         let install = CString::new(install).map_err(|_| Error::InvalidPath)?;
         let profile = file_url(profile_dir)?;
+        let boot = std::time::Instant::now();
+        let trace = |stage: &str, since: std::time::Instant| {
+            if std::env::var_os("LIBREGUI_TRACE").is_some() {
+                eprintln!("TRACE {stage}: {:?}", since.elapsed());
+            }
+        };
 
         // SAFETY: guarded to run once; the caller chooses the installation.
+        // This hook is the unavoidable bootstrap exception on Windows: it
+        // creates the window thread that `attach` discovers below. It is the
+        // only call before attachment; failed attachment is followed only by
+        // the ADR-approved `Office::drop` cleanup.
         let raw = unsafe { lok_sys::init(program_dir, &install, &profile) }
             .map_err(|e| Error::Load(e.to_string()))?;
+        trace("lok_sys::init", boot);
         let raw = NonNull::new(raw).ok_or(Error::InitFailed)?;
         let office = Self { raw };
+        let stage = std::time::Instant::now();
+        ui_thread::attach()?;
+        trace("window thread attach", stage);
         // Without this feature LibreOffice tags repaint requests with an
         // invalid part number and then discards all of them.
         let set = entry!(office.raw, OfficeClass, setOptionalFeatures)?;
         let features = lok_sys::FEATURE_PART_IN_INVALIDATION_CALLBACK;
-        unsafe { set(office.raw.as_ptr(), features) };
+        let stage = std::time::Instant::now();
+        ui_thread::run(|| unsafe { set(office.raw.as_ptr(), features) })?;
+        trace("optional features", stage);
         Ok(office)
     }
 
     /// Takes a string allocated by LibreOffice and frees it there.
-    fn take_string(&self, raw: *mut c_char) -> Option<String> {
+    fn take_string(&self, raw: *mut c_char) -> Result<Option<String>, Error> {
         if raw.is_null() {
-            return None;
+            return Ok(None);
         }
-        // SAFETY: non-null, NUL-terminated string owned by us until freed.
-        let text = unsafe { CStr::from_ptr(raw) }
-            .to_string_lossy()
-            .into_owned();
-        if let Ok(free) = entry!(self.raw, OfficeClass, freeError) {
-            unsafe { free(raw) };
-        }
-        Some(text)
+        // Keep the old behavior for a LibreOffice without `freeError`.
+        let free = entry!(self.raw, OfficeClass, freeError).ok();
+        let text = ui_thread::run(|| unsafe {
+            // SAFETY: non-null, NUL-terminated string owned by us until freed.
+            let text = CStr::from_ptr(raw).to_string_lossy().into_owned();
+            if let Some(free) = free {
+                free(raw);
+            }
+            text
+        })?;
+        Ok(Some(text))
     }
 
-    fn error_message(&self) -> Option<String> {
-        let get = entry!(self.raw, OfficeClass, getError).ok()?;
-        self.take_string(unsafe { get(self.raw.as_ptr()) })
-            .filter(|message| !message.is_empty())
+    fn error_message(&self) -> Result<Option<String>, Error> {
+        let get = match entry!(self.raw, OfficeClass, getError) {
+            Ok(get) => get,
+            Err(Error::Unsupported(_)) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let raw = ui_thread::run(|| unsafe { get(self.raw.as_ptr()) })?;
+        Ok(self.take_string(raw)?.filter(|message| !message.is_empty()))
     }
 
     fn last_error(&self) -> Error {
-        let message = self.error_message();
-        Error::LibreOffice(message.unwrap_or_else(|| "unknown error".into()))
+        match self.error_message() {
+            Ok(message) => Error::LibreOffice(message.unwrap_or_else(|| "unknown error".into())),
+            Err(error) => error,
+        }
     }
 
     /// JSON describing the LibreOffice version.
     pub fn version_info(&self) -> Result<String, Error> {
         let get = entry!(self.raw, OfficeClass, getVersionInfo)?;
-        self.take_string(unsafe { get(self.raw.as_ptr()) })
-            .ok_or_else(|| self.last_error())
+        let raw = ui_thread::run(|| unsafe { get(self.raw.as_ptr()) })?;
+        self.take_string(raw)?.ok_or_else(|| self.last_error())
     }
 
     pub fn load(&self, path: &Path) -> Result<Document<'_>, Error> {
         let url = file_url(path)?;
         let load = entry!(self.raw, OfficeClass, documentLoad)?;
-        let raw = unsafe { load(self.raw.as_ptr(), url.as_ptr()) };
+        let raw = ui_thread::run(|| unsafe { load(self.raw.as_ptr(), url.as_ptr()) })?;
+        self.finish_load(raw)
+    }
+
+    fn finish_load(&self, raw: *mut lok_sys::Document) -> Result<Document<'_>, Error> {
         match NonNull::new(raw) {
             Some(raw) => Ok(Document {
                 raw,
                 office: self,
+                activated: AtomicBool::new(false),
                 _not_send: PhantomData,
             }),
             None => Err(self.last_error()),
@@ -188,6 +247,7 @@ impl Office {
 impl Drop for Office {
     fn drop(&mut self) {
         if let Ok(destroy) = entry!(self.raw, OfficeClass, destroy) {
+            // Not on LibreOffice's thread, whose end this waits for.
             unsafe { destroy(self.raw.as_ptr()) };
         }
     }
@@ -196,6 +256,7 @@ impl Drop for Office {
 pub struct Document<'office> {
     raw: NonNull<lok_sys::Document>,
     office: &'office Office,
+    activated: AtomicBool,
     _not_send: PhantomData<*mut ()>,
 }
 
@@ -208,17 +269,66 @@ pub struct Area {
     pub height: i32,
 }
 
+/// One non-empty clipboard flavor. Binary data stays inside the engine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipboardData {
+    pub mime: String,
+    pub bytes: Vec<u8>,
+}
+
 /// A notification from LibreOffice; `kind` is one of [`callback`].
 #[derive(Debug, Clone)]
 pub struct Event {
     pub kind: c_int,
     pub payload: String,
+    /// The Copy transaction active when LibreOffice entered this callback.
+    /// Zero identifies an ordinary, non-Copy notification.
+    pub copy_generation: u64,
+}
+
+#[derive(Debug, Default)]
+struct CopyState {
+    next: AtomicU64,
+    active: AtomicU64,
+}
+
+/// Tags callbacks which belong to one engine Copy transaction.
+#[derive(Clone, Debug, Default)]
+pub struct CopyGeneration {
+    state: Arc<CopyState>,
+}
+
+/// Ends the Copy generation even when a command or helper answer fails.
+pub struct ActiveCopy<'a> {
+    generation: &'a CopyGeneration,
+}
+
+impl CopyGeneration {
+    /// Starts one Copy transaction. Only the engine's run loop calls this.
+    pub fn begin(&self) -> ActiveCopy<'_> {
+        let generation = self.state.next.fetch_add(1, Ordering::SeqCst) + 1;
+        self.state.active.store(generation, Ordering::SeqCst);
+        ActiveCopy { generation: self }
+    }
+}
+
+impl Drop for ActiveCopy<'_> {
+    fn drop(&mut self) {
+        self.generation.state.active.store(0, Ordering::SeqCst);
+    }
+}
+
+struct Callback {
+    sender: Sender<Event>,
+    copies: CopyGeneration,
 }
 
 /// Runs on LibreOffice's threads.
 unsafe extern "C" fn forward_event(kind: c_int, payload: *const c_char, data: *mut c_void) {
-    // SAFETY: `data` is the sender leaked in `subscribe`; payload is NUL-terminated or null.
-    let sender = unsafe { &*data.cast::<Sender<Event>>() };
+    // SAFETY: `data` is the callback leaked in `subscribe`; payload is NUL-terminated or null.
+    let callback = unsafe { &*data.cast::<Callback>() };
+    // Sample before any allocation or conversion: this is the callback-entry tag.
+    let copy_generation = callback.copies.state.active.load(Ordering::SeqCst);
     let payload = if payload.is_null() {
         String::new()
     } else {
@@ -227,7 +337,11 @@ unsafe extern "C" fn forward_event(kind: c_int, payload: *const c_char, data: *m
             .into_owned()
     };
     // The receiver may be gone already; then nobody is interested.
-    let _ = sender.send(Event { kind, payload });
+    let _ = callback.sender.send(Event {
+        kind,
+        payload,
+        copy_generation,
+    });
 }
 
 /// Largest canvas edge in pixels that `paint_tile` accepts.
@@ -235,30 +349,43 @@ pub const MAX_CANVAS: u32 = 8192;
 
 impl Document<'_> {
     /// Must be called once before the first `paint_tile`. `options` is a JSON
-    /// object of view settings such as ".uno:Author", or "{}".
+    /// object of view settings such as ".uno:Author", or "{}". UNO commands
+    /// activate the view lazily, so painting need not create a temporary view.
     pub fn initialize_for_rendering(&self, options: &str) -> Result<(), Error> {
         let init = entry!(self.raw, DocumentClass, initializeForRendering)?;
         let options = CString::new(options).map_err(|_| Error::InvalidText)?;
-        unsafe { init(self.raw.as_ptr(), options.as_ptr()) };
-        self.activate_view()
+        ui_thread::run(|| unsafe { init(self.raw.as_ptr(), options.as_ptr()) })?;
+        Ok(())
     }
 
     /// Delivers LibreOffice's notifications for this document. A second call
     /// replaces the first subscription.
     pub fn subscribe(&self) -> Result<Receiver<Event>, Error> {
+        self.subscribe_with_copy_generation()
+            .map(|(events, _)| events)
+    }
+
+    /// Also returns the handle used to tag one Copy transaction at callback entry.
+    pub fn subscribe_with_copy_generation(
+        &self,
+    ) -> Result<(Receiver<Event>, CopyGeneration), Error> {
         let register = entry!(self.raw, DocumentClass, registerCallback)?;
         let (sender, receiver) = mpsc::channel();
+        let copies = CopyGeneration::default();
         // Leaked on purpose: LibreOffice's threads may still hold the pointer.
-        let data = Box::into_raw(Box::new(sender));
-        unsafe { register(self.raw.as_ptr(), forward_event, data.cast()) };
-        Ok(receiver)
+        let data = Box::into_raw(Box::new(Callback {
+            sender,
+            copies: copies.clone(),
+        }));
+        ui_thread::run(|| unsafe { register(self.raw.as_ptr(), forward_event, data.cast()) })?;
+        Ok((receiver, copies))
     }
 
     /// Queues a key event; `kind` is one of [`key_event`]. Pass the Unicode code
     /// point for text, or a `com.sun.star.awt.Key` code for other keys.
     pub fn post_key(&self, kind: c_int, char_code: c_int, key_code: c_int) -> Result<(), Error> {
         let post = entry!(self.raw, DocumentClass, postKeyEvent)?;
-        unsafe { post(self.raw.as_ptr(), kind, char_code, key_code) };
+        ui_thread::run(|| unsafe { post(self.raw.as_ptr(), kind, char_code, key_code) })?;
         Ok(())
     }
 
@@ -269,22 +396,27 @@ impl Document<'_> {
         let post = entry!(self.raw, DocumentClass, postWindowExtTextInputEvent)?;
         let text = CString::new(text).map_err(|_| Error::InvalidText)?;
         // Window 0 is the document itself.
-        unsafe { post(self.raw.as_ptr(), 0, kind, text.as_ptr()) };
+        ui_thread::run(|| unsafe { post(self.raw.as_ptr(), 0, kind, text.as_ptr()) })?;
         Ok(())
     }
 
     /// Replaces the selection with UTF-8 plain text.
     pub fn paste_text(&self, text: &str) -> Result<(), Error> {
+        self.paste_bytes("text/plain;charset=utf-8", text.as_bytes())
+    }
+
+    /// Replaces the selection with one binary clipboard flavor.
+    pub fn paste_bytes(&self, mime: &str, data: &[u8]) -> Result<(), Error> {
         let paste = entry!(self.raw, DocumentClass, paste)?;
-        let mime = c"text/plain;charset=utf-8";
-        let ok = unsafe {
+        let mime = CString::new(mime).map_err(|_| Error::InvalidText)?;
+        let ok = ui_thread::run(|| unsafe {
             paste(
                 self.raw.as_ptr(),
                 mime.as_ptr(),
-                text.as_ptr().cast(),
-                text.len(),
+                data.as_ptr().cast(),
+                data.len(),
             )
-        };
+        })?;
         if ok {
             Ok(())
         } else {
@@ -292,12 +424,133 @@ impl Document<'_> {
         }
     }
 
+    /// Reads non-empty clipboard flavors, or only `mimes` when supplied.
+    /// LibreOffice allocates every returned array and string; `freeError`
+    /// releases all of them in its own C runtime, including on failures.
+    pub fn clipboard(&self, mimes: Option<&[String]>) -> Result<Vec<ClipboardData>, Error> {
+        const MAX_FORMATS: usize = 256;
+        const MAX_BYTES: usize = 64 * 1024 * 1024;
+
+        self.activate_view()?;
+        let get = entry!(self.raw, DocumentClass, getClipboard)?;
+        let free = entry!(self.office.raw, OfficeClass, freeError)?;
+        let owned: Vec<CString> = mimes
+            .unwrap_or_default()
+            .iter()
+            .map(|mime| CString::new(mime.as_str()).map_err(|_| Error::InvalidText))
+            .collect::<Result<_, _>>()?;
+        let mut pointers: Vec<*const c_char> = owned.iter().map(|mime| mime.as_ptr()).collect();
+        pointers.push(ptr::null());
+        // A null list means every flavor; a list containing only null means
+        // none. These are different inputs in the C API.
+        let requested = if mimes.is_some() {
+            pointers.as_ptr()
+        } else {
+            ptr::null()
+        };
+
+        struct Allocation {
+            count: usize,
+            mimes: *mut *mut c_char,
+            sizes: *mut usize,
+            streams: *mut *mut c_char,
+            free: unsafe extern "C" fn(*mut c_char),
+        }
+        impl Drop for Allocation {
+            fn drop(&mut self) {
+                // SAFETY: these are the arrays returned by getClipboard. Each
+                // element and array is released exactly once in LO's runtime.
+                unsafe {
+                    for index in 0..self.count {
+                        let mime = *self.mimes.add(index);
+                        if !mime.is_null() {
+                            (self.free)(mime);
+                        }
+                        let stream = *self.streams.add(index);
+                        if !stream.is_null() {
+                            (self.free)(stream);
+                        }
+                    }
+                    if !self.sizes.is_null() {
+                        (self.free)(self.sizes.cast());
+                    }
+                    if !self.mimes.is_null() {
+                        (self.free)(self.mimes.cast());
+                    }
+                    if !self.streams.is_null() {
+                        (self.free)(self.streams.cast());
+                    }
+                }
+            }
+        }
+        enum Read {
+            Data(Vec<ClipboardData>),
+            Failed,
+            Invalid(&'static str),
+        }
+
+        let read = ui_thread::run(|| unsafe {
+            let mut count = 0;
+            let mut out_mimes = ptr::null_mut();
+            let mut out_sizes = ptr::null_mut();
+            let mut out_streams = ptr::null_mut();
+            let ok = get(
+                self.raw.as_ptr(),
+                requested,
+                &mut count,
+                &mut out_mimes,
+                &mut out_sizes,
+                &mut out_streams,
+            );
+            let _allocation = Allocation {
+                count,
+                mimes: out_mimes,
+                sizes: out_sizes,
+                streams: out_streams,
+                free,
+            };
+            if ok == 0 {
+                return Read::Failed;
+            }
+            if count > MAX_FORMATS {
+                return Read::Invalid("too many clipboard formats");
+            }
+            let mut formats = Vec::new();
+            let mut total = 0usize;
+            for index in 0..count {
+                let mime = *out_mimes.add(index);
+                if mime.is_null() {
+                    return Read::Invalid("missing clipboard MIME type");
+                }
+                let mime = CStr::from_ptr(mime).to_string_lossy().into_owned();
+                let size = *out_sizes.add(index);
+                let stream = *out_streams.add(index);
+                if size == 0 || stream.is_null() {
+                    continue;
+                }
+                total = total.saturating_add(size);
+                if total > MAX_BYTES {
+                    return Read::Invalid("clipboard data is too large");
+                }
+                let bytes = std::slice::from_raw_parts(stream.cast::<u8>(), size).to_vec();
+                formats.push(ClipboardData { mime, bytes });
+            }
+            Read::Data(formats)
+        })?;
+        match read {
+            Read::Data(formats) => Ok(formats),
+            Read::Failed => Err(self.office.last_error()),
+            Read::Invalid(message) => Err(Error::LibreOffice(message.into())),
+        }
+    }
+
     /// The possible values of a command such as ".uno:CharFontName", as JSON.
     pub fn command_values(&self, command: &CStr) -> Result<String, Error> {
+        self.activate_view()?;
         let get = entry!(self.raw, DocumentClass, getCommandValues)?;
-        let values = unsafe { get(self.raw.as_ptr(), command.as_ptr()) };
+        let values = ui_thread::run(|| unsafe { get(self.raw.as_ptr(), command.as_ptr()) })?;
         self.office
-            .take_string(values)
+            .take_string(values)?
             .ok_or_else(|| self.office.last_error())
     }
 
@@ -311,7 +564,9 @@ impl Document<'_> {
         modifiers: c_int,
     ) -> Result<(), Error> {
         let post = entry!(self.raw, DocumentClass, postMouseEvent)?;
-        unsafe { post(self.raw.as_ptr(), kind, x, y, clicks, buttons, modifiers) };
+        ui_thread::run(|| unsafe {
+            post(self.raw.as_ptr(), kind, x, y, clicks, buttons, modifiers)
+        })?;
         Ok(())
     }
 
@@ -331,14 +586,15 @@ impl Document<'_> {
     /// and `kind` is one of [`graphic_selection`].
     pub fn set_graphic_selection(&self, kind: c_int, (x, y): (i32, i32)) -> Result<(), Error> {
         let set = entry!(self.raw, DocumentClass, setGraphicSelection)?;
-        unsafe { set(self.raw.as_ptr(), kind, x, y) };
+        ui_thread::run(|| unsafe { set(self.raw.as_ptr(), kind, x, y) })?;
         Ok(())
     }
 
     fn post(&self, command: &CStr, arguments: *const c_char) -> Result<(), Error> {
+        self.activate_view()?;
         let post = entry!(self.raw, DocumentClass, postUnoCommand)?;
-        unsafe { post(self.raw.as_ptr(), command.as_ptr(), arguments, false) };
-        match self.office.error_message() {
+        ui_thread::run(|| unsafe { post(self.raw.as_ptr(), command.as_ptr(), arguments, false) })?;
+        match self.office.error_message()? {
             Some(message) => Err(Error::LibreOffice(message)),
             None => Ok(()),
         }
@@ -348,8 +604,9 @@ impl Document<'_> {
     pub fn selected_text(&self) -> Result<Option<String>, Error> {
         let get = entry!(self.raw, DocumentClass, getTextSelection)?;
         let mime = c"text/plain;charset=utf-8";
-        let text = unsafe { get(self.raw.as_ptr(), mime.as_ptr(), ptr::null_mut()) };
-        Ok(self.office.take_string(text))
+        let text =
+            ui_thread::run(|| unsafe { get(self.raw.as_ptr(), mime.as_ptr(), ptr::null_mut()) })?;
+        self.office.take_string(text)
     }
 
     /// Makes this document's view the active frame, which UNO commands need.
@@ -358,25 +615,29 @@ impl Document<'_> {
     /// [`Document::post_command`] fails. LibreOffice only activates a frame when
     /// the view *changes*, hence the short-lived second view.
     pub fn activate_view(&self) -> Result<(), Error> {
+        if self.activated.load(Ordering::Acquire) {
+            return Ok(());
+        }
         let get = entry!(self.raw, DocumentClass, getView)?;
         let set = entry!(self.raw, DocumentClass, setView)?;
         let create = entry!(self.raw, DocumentClass, createView)?;
         let destroy = entry!(self.raw, DocumentClass, destroyView)?;
-        unsafe {
+        ui_thread::run(|| unsafe {
             let view = get(self.raw.as_ptr());
             let temporary = create(self.raw.as_ptr());
             set(self.raw.as_ptr(), view);
             destroy(self.raw.as_ptr(), temporary);
-        }
+        })?;
+        self.activated.store(true, Ordering::Release);
         Ok(())
     }
 
     /// The pages of a text document as "x, y, width, height; ..." in twips.
     pub fn page_rectangles(&self) -> Result<String, Error> {
         let get = entry!(self.raw, DocumentClass, getPartPageRectangles)?;
-        let pages = unsafe { get(self.raw.as_ptr()) };
+        let pages = ui_thread::run(|| unsafe { get(self.raw.as_ptr()) })?;
         self.office
-            .take_string(pages)
+            .take_string(pages)?
             .ok_or_else(|| self.office.last_error())
     }
 
@@ -384,7 +645,7 @@ impl Document<'_> {
     pub fn size(&self) -> Result<(i32, i32), Error> {
         let get = entry!(self.raw, DocumentClass, getDocumentSize)?;
         let (mut width, mut height): (c_long, c_long) = (0, 0);
-        unsafe { get(self.raw.as_ptr(), &mut width, &mut height) };
+        ui_thread::run(|| unsafe { get(self.raw.as_ptr(), &mut width, &mut height) })?;
         // c_long is 32 bits on Windows but 64 bits on Linux and macOS.
         #[allow(clippy::unnecessary_cast)]
         Ok((width as i32, height as i32))
@@ -404,7 +665,7 @@ impl Document<'_> {
         let tile_width = (f64::from(area.width) * enlarge).round() as i32;
         let tile_height = (f64::from(area.height) * enlarge).round() as i32;
         // SAFETY: the buffer holds width * height * 4 bytes as paintTile requires.
-        unsafe {
+        let tile_mode = ui_thread::run(|| unsafe {
             paint(
                 self.raw.as_ptr(),
                 pixels.as_mut_ptr(),
@@ -415,13 +676,140 @@ impl Document<'_> {
                 tile_width,
                 tile_height,
             );
-        }
-        if unsafe { mode(self.raw.as_ptr()) } == lok_sys::TILEMODE_BGRA {
+            mode(self.raw.as_ptr())
+        })?;
+        if tile_mode == lok_sys::TILEMODE_BGRA {
             for pixel in pixels.as_chunks_mut::<4>().0 {
                 pixel.swap(0, 2);
             }
         }
         Ok(pixels)
+    }
+
+    /// Whether this is a presentation rather than a text document.
+    pub fn is_presentation(&self) -> Result<bool, Error> {
+        let get = entry!(self.raw, DocumentClass, getDocumentType)?;
+        Ok(ui_thread::run(|| unsafe { get(self.raw.as_ptr()) })? == lok_sys::DOCTYPE_PRESENTATION)
+    }
+
+    /// How many slides there are.
+    pub fn parts(&self) -> Result<i32, Error> {
+        let get = entry!(self.raw, DocumentClass, getParts)?;
+        ui_thread::run(|| unsafe { get(self.raw.as_ptr()) })
+    }
+
+    /// The slide being edited, counted from 0.
+    pub fn part(&self) -> Result<i32, Error> {
+        let get = entry!(self.raw, DocumentClass, getPart)?;
+        ui_thread::run(|| unsafe { get(self.raw.as_ptr()) })
+    }
+
+    pub fn set_part(&self, part: i32) -> Result<(), Error> {
+        let set = entry!(self.raw, DocumentClass, setPart)?;
+        ui_thread::run(|| unsafe { set(self.raw.as_ptr(), part) })?;
+        Ok(())
+    }
+
+    /// 0 for slides; other values for the notes and the masters.
+    pub fn edit_mode(&self) -> Result<i32, Error> {
+        let get = entry!(self.raw, DocumentClass, getEditMode)?;
+        ui_thread::run(|| unsafe { get(self.raw.as_ptr()) })
+    }
+
+    pub fn part_name(&self, part: i32) -> Result<String, Error> {
+        let get = entry!(self.raw, DocumentClass, getPartName)?;
+        let name = ui_thread::run(|| unsafe { get(self.raw.as_ptr(), part) })?;
+        self.office
+            .take_string(name)?
+            .ok_or_else(|| self.office.last_error())
+    }
+
+    /// JSON with "visible", "selected", "width", "height" and more.
+    pub fn part_info(&self, part: i32) -> Result<String, Error> {
+        let get = entry!(self.raw, DocumentClass, getPartInfo)?;
+        let info = ui_thread::run(|| unsafe { get(self.raw.as_ptr(), part) })?;
+        self.office
+            .take_string(info)?
+            .ok_or_else(|| self.office.last_error())
+    }
+
+    pub fn select_part(&self, part: i32, selected: bool) -> Result<(), Error> {
+        let select = entry!(self.raw, DocumentClass, selectPart)?;
+        ui_thread::run(|| unsafe { select(self.raw.as_ptr(), part, selected.into()) })?;
+        Ok(())
+    }
+
+    /// Moves the selected slides behind the slide `after`; -1 is the start.
+    /// LibreOffice ends the process for a slide that does not exist.
+    pub fn move_selected_parts(&self, after: i32) -> Result<(), Error> {
+        let count = self.parts()?;
+        let after = after.clamp(-1, count - 1);
+        let r#move = entry!(self.raw, DocumentClass, moveSelectedParts)?;
+        ui_thread::run(|| unsafe { r#move(self.raw.as_ptr(), after, false) })?;
+        Ok(())
+    }
+
+    /// Like [`Document::paint_tile`], for any slide.
+    pub fn paint_part_tile(
+        &self,
+        part: i32,
+        width: u32,
+        height: u32,
+        area: Area,
+    ) -> Result<Vec<u8>, Error> {
+        let mut pixels = self.paint_part_tiles(&[(part, area)], width, height)?;
+        Ok(pixels.remove(0))
+    }
+
+    /// Paints several slide areas in one window-thread job. Apart from saving
+    /// dispatch latency, this keeps the order of a batch submitted by the GUI.
+    pub fn paint_part_tiles(
+        &self,
+        requests: &[(i32, Area)],
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<Vec<u8>>, Error> {
+        assert!(
+            (1..=MAX_CANVAS).contains(&width) && (1..=MAX_CANVAS).contains(&height),
+            "canvas size out of range"
+        );
+        let paint = entry!(self.raw, DocumentClass, paintPartTile)?;
+        let mode = entry!(self.raw, DocumentClass, getTileMode)?;
+        let mut images: Vec<Vec<u8>> = requests
+            .iter()
+            .map(|_| vec![0u8; width as usize * height as usize * 4])
+            .collect();
+        // As in `paint_tile`.
+        let enlarge = render_scale();
+        // SAFETY: every buffer holds width * height * 4 bytes as required.
+        let tile_mode = ui_thread::run(|| unsafe {
+            for ((part, area), pixels) in requests.iter().zip(images.iter_mut()) {
+                let tile_width = (f64::from(area.width) * enlarge).round() as i32;
+                let tile_height = (f64::from(area.height) * enlarge).round() as i32;
+                paint(
+                    self.raw.as_ptr(),
+                    pixels.as_mut_ptr(),
+                    *part,
+                    // The slides themselves, not their notes.
+                    0,
+                    width as i32,
+                    height as i32,
+                    area.x,
+                    area.y,
+                    tile_width,
+                    tile_height,
+                );
+            }
+            mode(self.raw.as_ptr())
+        })?;
+        if tile_mode == lok_sys::TILEMODE_BGRA {
+            for pixels in &mut images {
+                for pixel in pixels.as_chunks_mut::<4>().0 {
+                    pixel.swap(0, 2);
+                }
+            }
+        }
+        Ok(images)
     }
 
     /// Renders a dialog or popup announced by [`callback::WINDOW`] as RGBA.
@@ -434,7 +822,7 @@ impl Document<'_> {
         let mode = entry!(self.raw, DocumentClass, getTileMode)?;
         let mut pixels = vec![0u8; width as usize * height as usize * 4];
         // SAFETY: the buffer holds width * height * 4 bytes as paintWindow requires.
-        unsafe {
+        let tile_mode = ui_thread::run(|| unsafe {
             paint(
                 self.raw.as_ptr(),
                 window,
@@ -444,8 +832,9 @@ impl Document<'_> {
                 width as i32,
                 height as i32,
             );
-        }
-        if unsafe { mode(self.raw.as_ptr()) } == lok_sys::TILEMODE_BGRA {
+            mode(self.raw.as_ptr())
+        })?;
+        if tile_mode == lok_sys::TILEMODE_BGRA {
             for pixel in pixels.as_chunks_mut::<4>().0 {
                 pixel.swap(0, 2);
             }
@@ -462,13 +851,15 @@ impl Document<'_> {
         buttons: c_int,
     ) -> Result<(), Error> {
         let post = entry!(self.raw, DocumentClass, postWindowMouseEvent)?;
-        unsafe { post(self.raw.as_ptr(), window, kind, x, y, 1, buttons, 0) };
+        ui_thread::run(|| unsafe { post(self.raw.as_ptr(), window, kind, x, y, 1, buttons, 0) })?;
         Ok(())
     }
 
     pub fn close_window(&self, window: u32) -> Result<(), Error> {
         let post = entry!(self.raw, DocumentClass, postWindow)?;
-        unsafe { post(self.raw.as_ptr(), window, window_action::CLOSE, ptr::null()) };
+        ui_thread::run(|| unsafe {
+            post(self.raw.as_ptr(), window, window_action::CLOSE, ptr::null())
+        })?;
         Ok(())
     }
 
@@ -488,14 +879,14 @@ impl Document<'_> {
         let url = file_url(path)?;
         let format = CString::new(format).map_err(|_| Error::InvalidPath)?;
         let save = entry!(self.raw, DocumentClass, saveAs)?;
-        let ok = unsafe {
+        let ok = ui_thread::run(|| unsafe {
             save(
                 self.raw.as_ptr(),
                 url.as_ptr(),
                 format.as_ptr(),
                 options.as_ptr(),
             )
-        };
+        })?;
         if ok != 0 {
             Ok(())
         } else {
@@ -506,8 +897,53 @@ impl Document<'_> {
 
 impl Drop for Document<'_> {
     fn drop(&mut self) {
-        if let Ok(destroy) = entry!(self.raw, DocumentClass, destroy) {
-            unsafe { destroy(self.raw.as_ptr()) };
+        if let Ok(destroy) = entry!(self.raw, DocumentClass, destroy)
+            && let Err(error) = ui_thread::run(|| unsafe { destroy(self.raw.as_ptr()) })
+        {
+            // `Drop` cannot return the error. Report it and never retry the
+            // destruction on the caller's thread.
+            eprintln!("lok: could not destroy document on LibreOffice's window thread: {error}");
         }
+    }
+}
+
+#[cfg(test)]
+mod copy_tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn callback_generation_is_monotonic_and_ends_with_the_guard() {
+        let (sender, receiver) = mpsc::channel();
+        let copies = CopyGeneration::default();
+        let mut callback = Box::new(Callback {
+            sender,
+            copies: copies.clone(),
+        });
+        let payload = CString::new("ModifiedStatus=true").expect("static payload");
+        let mut forward = || unsafe {
+            forward_event(
+                callback::STATE_CHANGED,
+                payload.as_ptr(),
+                (&mut *callback as *mut Callback).cast(),
+            );
+            receiver
+                .recv_timeout(Duration::from_secs(1))
+                .expect("forwarded event")
+                .copy_generation
+        };
+
+        assert_eq!(forward(), 0);
+        {
+            let _active = copies.begin();
+            assert_eq!(forward(), 1);
+        }
+        assert_eq!(forward(), 0);
+        {
+            let _active = copies.begin();
+            assert_eq!(forward(), 2);
+        }
+        assert_eq!(forward(), 0);
     }
 }

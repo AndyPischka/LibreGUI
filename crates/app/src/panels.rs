@@ -6,11 +6,12 @@
 //! pane, status bar and context menu.
 
 use eframe::egui::{self, Key, Modifiers, RichText, Ui, WidgetInfo, vec2};
+use protocol::DocKind;
 
 use crate::commands::{self, Cmd};
 use crate::find::{Query, Search};
 use crate::i18n::Texts;
-use crate::ribbon::{focus_ring, icon_button};
+use crate::ribbon::{LAYOUTS, focus_ring, icon_button, needs_slide_helper, slide_background_menu};
 use crate::settings::QUICK;
 use crate::state::Formatting;
 use crate::view::{ZOOM_MAX, ZOOM_MIN};
@@ -22,6 +23,11 @@ pub struct Palette {
     selected: usize,
     /// Take the keyboard in the next frame.
     pub focus: bool,
+}
+
+/// The stable search-field ID used by pane traversal.
+pub(crate) fn navigation_focus_id() -> egui::Id {
+    egui::Id::unique("navigation-search")
 }
 
 /// The navigation pane with the search field.
@@ -48,6 +54,7 @@ impl Navigation {
         });
         let mut search = None;
         let field = egui::TextEdit::singleline(&mut self.query.text)
+            .id(navigation_focus_id())
             .hint_text(texts.get("search-field"))
             .desired_width(f32::INFINITY);
         let field = ui.add(field);
@@ -111,10 +118,12 @@ fn name(ui: &Ui, response: &egui::Response, name: String) {
 }
 
 /// Quick access, document name and command search.
+#[allow(clippy::too_many_arguments)]
 pub fn title(
     ui: &mut Ui,
     texts: &Texts,
     format: &Formatting,
+    kind: DocKind,
     document: Option<(&str, &str)>,
     quick: &[String],
     palette: &mut Palette,
@@ -130,15 +139,16 @@ pub fn title(
                 }
                 let command = commands::command(id);
                 // New and open need no document.
-                let possible = matches!(id, "new" | "open")
-                    || document.is_some()
-                        && command
-                            .state_name()
-                            .is_none_or(|state| format.is_possible(state));
+                let possible = command.fits(kind)
+                    && (matches!(id, "new" | "new-presentation" | "open")
+                        || document.is_some()
+                            && command
+                                .state_name()
+                                .is_none_or(|state| format.is_possible(state)));
                 ui.add_enabled_ui(possible, |ui| {
                     let label = texts.get(id);
                     let button =
-                        icon_button(ui, texts, command.icon, &label, false, vec2(24.0, 22.0))
+                        icon_button(ui, texts, command.id, &label, false, vec2(24.0, 22.0))
                             .on_hover_text(commands::hint(texts, id));
                     focus_ring(ui, &button);
                     if button.clicked() {
@@ -153,16 +163,16 @@ pub fn title(
             ui.label(RichText::new(format!("– {status}")).weak());
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            palette.show(ui, texts, out);
+            palette.show(ui, texts, kind, out);
         });
     });
 }
 
 impl Palette {
-    fn show(&mut self, ui: &mut Ui, texts: &Texts, out: &mut Vec<Cmd>) {
-        let results = commands::search(texts, &self.query);
+    fn show(&mut self, ui: &mut Ui, texts: &Texts, kind: DocKind, out: &mut Vec<Cmd>) {
+        let results = commands::search(texts, &self.query, kind);
         let results = &results[..results.len().min(8)];
-        let missing = commands::missing(texts, &self.query);
+        let missing = commands::missing(texts, &self.query, kind);
         let missing = &missing[..missing.len().min(3)];
         self.selected = self.selected.min(results.len().saturating_sub(1));
         // Before the field sees them.
@@ -248,20 +258,34 @@ fn numbers(text: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Page, words and language on the left, zoom on the right.
-pub fn status(ui: &mut Ui, texts: &Texts, format: &Formatting, zoom: &mut f32, out: &mut Vec<Cmd>) {
+/// Page or slide, words and language on the left, zoom on the right.
+pub fn status(
+    ui: &mut Ui,
+    texts: &Texts,
+    format: &Formatting,
+    slides: Option<(u32, usize)>,
+    helper_missing: bool,
+    zoom: &mut f32,
+    out: &mut Vec<Cmd>,
+) {
     ui.horizontal(|ui| {
-        let pages = numbers(format.value("StatePageNumber"));
-        if let [page, total, ..] = pages[..] {
-            let label = texts.with_all("status-page", &[("page", page), ("pages", total)]);
-            if ui.button(label).clicked() {
-                out.push(Cmd::id("navigation"));
+        if let Some((current, count)) = slides {
+            let number = (current + 1).to_string();
+            let count = count.to_string();
+            ui.label(texts.with_all("slide-of", &[("number", &number), ("count", &count)]));
+        } else {
+            let pages = numbers(format.value("StatePageNumber"));
+            if let [page, total, ..] = pages[..] {
+                let label = texts.with_all("status-page", &[("page", page), ("pages", total)]);
+                if ui.button(label).clicked() {
+                    out.push(Cmd::id("navigation"));
+                }
             }
-        }
-        let words = numbers(format.value("StateWordCount"));
-        if let [words, characters, ..] = words[..] {
-            ui.label(texts.with("status-words", "count", words))
-                .on_hover_text(texts.with("status-characters", "count", characters));
+            let words = numbers(format.value("StateWordCount"));
+            if let [words, characters, ..] = words[..] {
+                ui.label(texts.with("status-words", "count", words))
+                    .on_hover_text(texts.with("status-characters", "count", characters));
+            }
         }
         let language = format.value("LanguageStatus");
         if let Some((name, tag)) = language.split_once(';') {
@@ -282,15 +306,25 @@ pub fn status(ui: &mut Ui, texts: &Texts, format: &Formatting, zoom: &mut f32, o
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let kind = if slides.is_some() {
+                DocKind::Slides
+            } else {
+                DocKind::Text
+            };
             let mut button = |ui: &mut Ui, label: String, id: &str| {
                 let button = ui
                     .small_button(label)
-                    .on_hover_text(commands::hint(texts, id));
+                    .on_hover_text(commands::hint_for(texts, id, kind));
                 if button.clicked() {
                     out.push(Cmd::id(id));
                 }
             };
-            button(ui, texts.get("fit-width"), "fit-width");
+            let (label, id) = if slides.is_some() {
+                (texts.get("fit-slide"), "fit-slide")
+            } else {
+                (texts.get("fit-width"), "fit-width")
+            };
+            button(ui, label, id);
             let percent = format!("{:.0}", *zoom * 100.0);
             button(
                 ui,
@@ -310,8 +344,58 @@ pub fn status(ui: &mut Ui, texts: &Texts, format: &Formatting, zoom: &mut f32, o
             if minus.clicked() {
                 out.push(Cmd::id("zoom-out"));
             }
+            if slides.is_some() {
+                let mut view = |ui: &mut Ui, id: &str| {
+                    let label = texts.get(id);
+                    let enabled = !helper_missing || !needs_slide_helper(commands::command(id));
+                    let button = ui
+                        .add_enabled_ui(enabled, |ui| {
+                            icon_button(ui, texts, id, &label, false, vec2(24.0, 22.0))
+                                .on_hover_text(commands::hint_for(texts, id, DocKind::Slides))
+                        })
+                        .inner;
+                    focus_ring(ui, &button);
+                    if button.clicked() {
+                        out.push(Cmd::id(id));
+                    }
+                };
+                // Right-to-left layout: these appear as Notes, Normal, Sorter,
+                // Slide Show from left to right, immediately before the zoom.
+                view(ui, "show-start");
+                view(ui, "view-sorter");
+                view(ui, "view-normal");
+                view(ui, "view-notes");
+            }
         });
     });
+}
+
+/// Opens the existing response menu from a keyboard anchor as well as from a
+/// secondary click. The anchor is remembered while egui owns the open popup.
+pub fn popup_context_menu(
+    response: &egui::Response,
+    open_at: Option<egui::Pos2>,
+    remembered: &mut Option<egui::Pos2>,
+    menu: impl FnOnce(&mut egui::Ui),
+) {
+    let requested = open_at.is_some();
+    if response.secondary_clicked() {
+        *remembered = None;
+    }
+    let at = open_at.or(*remembered);
+    if let Some(at) = at {
+        *remembered = Some(at);
+        let open = requested.then_some(egui::SetOpenCommand::Bool(true));
+        let shown = egui::Popup::menu(response)
+            .open_memory(open)
+            .at_position(at)
+            .show(menu);
+        if shown.is_none() && !requested {
+            *remembered = None;
+        }
+    } else {
+        response.context_menu(menu);
+    }
 }
 
 /// The menu of a right click in the document.
@@ -319,6 +403,7 @@ pub fn context_menu(
     ui: &mut Ui,
     texts: &Texts,
     format: &Formatting,
+    kind: DocKind,
     spelling: &[(String, Cmd)],
     at_change: bool,
     out: &mut Vec<Cmd>,
@@ -332,40 +417,172 @@ pub fn context_menu(
     if !spelling.is_empty() {
         ui.separator();
     }
-    let mut ids = vec!["cut", "copy", "paste", "paste-plain", ""];
-    if format.at_image() {
-        ids.extend(["wrap-top-bottom", "wrap-square", "wrap-behind"]);
+    let mut ids = if kind == DocKind::Slides && format.object.is_none() && !format.cursor {
+        vec!["paste", "paste-plain", ""]
     } else {
-        ids.extend(["font-dialog", "paragraph-dialog", "link", "comment"]);
+        vec!["cut", "copy", "paste", "paste-plain", ""]
+    };
+    if kind == DocKind::Slides {
+        match format.context.as_str() {
+            "Table" => ids.extend([
+                "rows-above",
+                "rows-below",
+                "columns-left",
+                "columns-right",
+                "delete-rows",
+                "delete-columns",
+                "delete-table",
+                "select-row",
+                "merge-cells",
+                "distribute-columns",
+            ]),
+            "Draw" | "MultiObject" => ids.extend([
+                "object-edit-text",
+                "object-duplicate",
+                "object-size",
+                "",
+                "object-front",
+                "object-back",
+                "object-group",
+                "object-ungroup",
+            ]),
+            "Graphic" => ids.extend([
+                "object-duplicate",
+                "object-size",
+                "",
+                "object-front",
+                "object-back",
+                "object-group",
+                "object-ungroup",
+            ]),
+            "DrawText" | "TextObject" => ids.extend([
+                "bold",
+                "italic",
+                "underline",
+                "bullets",
+                "numbering",
+                "object-size",
+            ]),
+            _ => ids.extend([
+                "slide-new",
+                "slide-duplicate",
+                "slide-delete",
+                "slide-hide",
+                "slide-reset",
+                "ruler",
+            ]),
+        }
+        ids.extend(["", "link", "comment"]);
+    } else {
+        if format.at_image() {
+            ids.extend(["wrap-top-bottom", "wrap-square", "wrap-behind"]);
+        } else {
+            ids.extend(["font-dialog", "paragraph-dialog", "link", "comment"]);
+        }
+        if at_change {
+            ids.extend(["", "accept", "reject"]);
+        }
+        if format.in_table() {
+            ids.extend([
+                "",
+                "rows-above",
+                "rows-below",
+                "columns-left",
+                "columns-right",
+                "delete-rows",
+                "delete-columns",
+                "delete-table",
+            ]);
+        }
     }
-    if at_change {
-        ids.extend(["", "accept", "reject"]);
+    menu_entries(ui, texts, kind, &ids, format.cursor, out);
+    if kind == DocKind::Slides {
+        ui.menu_button(texts.get("slide-layout"), |ui| {
+            menu_entries(ui, texts, kind, LAYOUTS, format.cursor, out);
+        });
+        let background = format.value("SlideBackground").parse().unwrap_or(-1);
+        ui.menu_button(texts.get("slide-background"), |ui| {
+            if let Some(color) = slide_background_menu(ui, texts, background) {
+                out.push(Cmd::with(
+                    "libregui:slide-background",
+                    &[("Color", "long", color.into())],
+                ));
+            }
+        });
     }
-    if format.in_table() {
-        ids.extend([
-            "",
-            "rows-above",
-            "rows-below",
-            "columns-left",
-            "columns-right",
-            "delete-rows",
-            "delete-columns",
-            "delete-table",
-        ]);
-    }
-    for id in ids {
+}
+
+/// Shared menu entries for the document, thumbnails and slide sorter.
+pub fn menu_entries(
+    ui: &mut Ui,
+    texts: &Texts,
+    kind: DocKind,
+    ids: &[&str],
+    cursor: bool,
+    out: &mut Vec<Cmd>,
+) {
+    for &id in ids {
         if id.is_empty() {
             ui.separator();
             continue;
         }
         let command = commands::command(id);
+        if !command.fits(kind) {
+            continue;
+        }
         let mut button = egui::Button::new(texts.get(id));
-        if let Some(keys) = commands::key_text(texts, id) {
+        if let Some(keys) = commands::key_text_for(texts, id, kind) {
             button = button.shortcut_text(keys);
         }
-        if ui.add(button).clicked() {
+        let enabled =
+            kind != DocKind::Slides || !matches!(id, "delete-rows" | "delete-columns") || cursor;
+        if ui.add_enabled(enabled, button).clicked() {
             out.push(Cmd::Run(command));
             ui.close();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::Role;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+
+    use super::*;
+
+    #[test]
+    fn missing_helper_disables_only_helper_dependent_slide_status_buttons() {
+        let texts = Texts::new("en");
+        let format = Formatting::default();
+        let mut zoom = 1.0;
+        let mut out = Vec::new();
+        let labels =
+            ["show-start", "view-sorter", "view-normal", "view-notes"].map(|id| texts.get(id));
+        let mut harness = Harness::builder()
+            .with_context_setup(crate::icons::install)
+            .build_ui(|ui| {
+                status(ui, &texts, &format, Some((0, 1)), true, &mut zoom, &mut out);
+            });
+        harness.step();
+
+        for (label, disabled) in labels.into_iter().zip([true, false, false, true]) {
+            let node = harness
+                .query_all_by(|node| {
+                    node.role() == Role::Button && node.label().as_deref() == Some(&label)
+                })
+                .last()
+                .unwrap_or_else(|| panic!("missing status button {label}"));
+            assert_eq!(
+                node.accesskit_node().is_disabled(),
+                disabled,
+                "unexpected enabled state for {label}"
+            );
+        }
+        drop(harness);
+        assert!(
+            out.is_empty(),
+            "merely painting status must not run commands"
+        );
     }
 }

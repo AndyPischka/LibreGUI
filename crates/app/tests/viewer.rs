@@ -27,7 +27,7 @@ fn harness<'a>() -> Harness<'a, Option<Editor>> {
                     .get_or_insert_with(|| {
                         Editor::new(
                             ui.ctx(),
-                            env!("CARGO_BIN_EXE_libregui").into(),
+                            env!("CARGO_BIN_EXE_libregui-engine").into(),
                             Texts::new("en"),
                             Path::new(env!("CARGO_TARGET_TMPDIR")).join("viewer-backups"),
                         )

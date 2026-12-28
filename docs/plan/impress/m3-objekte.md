@@ -95,9 +95,15 @@ fn turned(p: Pos2, center: Pos2, angle: i32) -> Pos2 {
 Beim Schreiben im Objekt (`self.view.cursor.is_some()`) nur einen gestrichelten Rahmen ohne
 Griffe zeichnen.
 
-**Falle:** Ob `x, y, w, h` bei gedrehten Formen das ungedrehte Rechteck oder dessen Hülle ist,
-ist **nicht geprüft**. Mit dem Probierprogramm eine Form 8 × 5 cm um 30° drehen und `event 6`
-vergleichen: Bleiben Breite und Höhe 4535 × 2834, ist es das ungedrehte.
+**Geprüfter Sonderfall:** `event 6` liefert bei gedrehten Formen die achsenparallele Hülle, nicht
+den ungedrehten Rahmen. Eine Form mit 4535 × 2834 Twips meldete nach 30° genau 5345 × 4722
+Twips, während das FODP weiterhin 4535 × 2834 speicherte. `payload::object` rekonstruiert den
+Rahmen deshalb aus den Griffpunkten 1, 3, 6 und 8; gegenüberliegende Kanten werden gemittelt,
+um LibreOffices Rundung auf ganze Twips auszugleichen. Das funktioniert auch bei 45°, wo die
+Hülle allein Breite und Höhe nicht unterscheiden könnte. Fehlen verwertbare Griffe, bleibt der
+bisherige Fallback. Der Unit-Test nutzt die echten 30°-Messwerte; `impress_objects` prüft Mausdrehung,
+Rotate Left einschließlich vollem Winkel und Auswahl nach dem erneuten Öffnen. `out/impress-rotated-object.png`
+wurde mit acht Griffen und gedrehtem Drehgriff angesehen.
 
 **Fertig, wenn** ein Bild aus dem Test Rahmen, 8 Griffe und Drehgriff zeigt.
 
@@ -291,3 +297,17 @@ Noch fehlende Befehle weglassen. `object-edit-text` sendet Eingabe
 gibt es für Folien nicht. Bis Aufgabe 4.3 beide Einträge weglassen.
 
 **Fertig, wenn** je Lage ein Test das Menü öffnet und die Einträge findet.
+
+**Aktuelle Nachweise:** `target/impress-objects-final-14.log` bestand mit **14/14 Tests**.
+Darin sind Auswahl und Geometrie, Mausrahmen, Drehung und Textdurchreichung, Duplizieren,
+Gruppieren/Wiederherstellen, Formatübertragung, Tabellen-Cursor-Schutz, Miniatur- und
+Sorter-Identität sowie die späteren Objektbefehle gegen echte LibreOffice-Dateien geprüft.
+Der zusätzliche Tastaturtest liest nach jeder der vier 15-Twip-Bewegungen, vier 5-%-Größenänderungen
+und beiden 15°-Drehungen den realen LibreOffice-Rahmen beziehungsweise Winkel aus; `Ctrl+D` und
+`Ctrl+C`/`Ctrl+V` werden anhand der gespeicherten ODP-Objektzahlen bestätigt.
+`target/impress-context-final-8.log` bestand mit **8/8 Tests** für leere Seite, Form, Text,
+Bild, Tabelle, Tastaturfokus und das Auslösen jeder sicheren Miniaturaktion. Darin wählt der
+Rechtschreibtest das falsch geschriebene Wort über die echte Textauswahl aus, öffnet dessen
+Kontextmenü, wendet den Vorschlag „Fehlerhaft“ an und prüft den korrigierten Text in der
+gespeicherten ODP-Datei. Die reinen Geometrie- und Rahmenrechnungen sind zusätzlich in den
+**146/146** Unit-Tests aus `target/app-lib-current.log` enthalten.

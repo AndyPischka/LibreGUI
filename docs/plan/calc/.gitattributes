@@ -1,0 +1,2 @@
+# Keeps the line endings, so that the patches fit on Windows too.
+vorlagen/** -text

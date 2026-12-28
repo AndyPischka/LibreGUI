@@ -15,12 +15,13 @@ fn main() -> eframe::Result {
         engine_host::serve();
     }
     let program = std::env::current_exe().map_err(|e| eframe::Error::AppCreation(e.into()))?;
+    let engine = program.with_file_name(format!("libregui-engine{}", std::env::consts::EXE_SUFFIX));
     eframe::run_native(
         "LibreGui",
         eframe::NativeOptions::default(),
         Box::new(move |cc| {
             let texts = app::Texts::from_system();
-            let mut editor = app::Editor::new(&cc.egui_ctx, program, texts, app::backup_dir());
+            let mut editor = app::Editor::new(&cc.egui_ctx, engine, texts, app::backup_dir());
             match argument {
                 Some(path) => editor.open(PathBuf::from(path)),
                 // Like Word, but recovery is asked about first.

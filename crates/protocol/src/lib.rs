@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 pub const TILE_PX: u32 = 256;
 
 /// Largest frame accepted; pasted text is the biggest message.
-const MAX_FRAME: usize = 16 * 1024 * 1024;
+const MAX_FRAME: usize = 64 * 1024 * 1024;
 
 /// A region of the document in twips (1/1440 inch).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +29,16 @@ pub struct Area {
     pub height: i32,
 }
 
+/// What is selected on a slide, if it is not text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Object {
+    pub area: Area,
+    /// Counterclockwise in 1/100 degree.
+    pub angle: i32,
+    /// LibreOffice's number for its kind: 22 is an image, 33 a shape.
+    pub kind: i32,
+}
+
 /// A tile in the grid of one scale. `scale` is pixels per point times zoom,
 /// in thousandths.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -36,6 +46,40 @@ pub struct TileId {
     pub scale: u32,
     pub col: u32,
     pub row: u32,
+    /// The slide, counted from 0; always 0 in a text document.
+    pub part: u32,
+}
+
+/// What kind of document it is; the user interface depends on it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DocKind {
+    #[default]
+    Text,
+    Slides,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Slide {
+    pub name: String,
+    /// Stable identity used by comments and asynchronous pictures.
+    pub hash: String,
+    /// Shown in the slide show.
+    pub visible: bool,
+    pub selected: bool,
+}
+
+/// Metadata only; clipboard bytes never cross the app protocol.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipboardFormat {
+    pub mime: String,
+    pub size: usize,
+}
+
+/// One app-owned presentation pane whose data comes from the slide helper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PaneKind {
+    Outline,
+    Objects,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -48,7 +92,10 @@ pub enum Request {
     /// An empty document; `language` is a tag such as "de-DE".
     New {
         doc: u32,
+        kind: DocKind,
         language: String,
+        /// Exact filename of an installed presentation template, never a path.
+        design: Option<String>,
     },
     Tile {
         doc: u32,
@@ -59,6 +106,28 @@ pub enum Request {
         doc: u32,
         edit: Edit,
     },
+    /// A small picture of a slide, answered by [`Reply::Thumbnail`].
+    Thumbnail {
+        doc: u32,
+        part: u32,
+        width: u32,
+        height: u32,
+    },
+    /// A clean picture for the slide show, without editing placeholders.
+    Picture {
+        doc: u32,
+        part: u32,
+        width: u32,
+        height: u32,
+    },
+    /// Properties of the current slide, answered by [`Reply::SlideInfo`].
+    SlideInfo {
+        doc: u32,
+    },
+    /// Properties of every slide for the slide show and sorter.
+    ShowInfo {
+        doc: u32,
+    },
     /// Writes the document to `path`, in the format of its extension.
     Save {
         doc: u32,
@@ -68,10 +137,21 @@ pub enum Request {
     Backup {
         doc: u32,
         path: PathBuf,
+        /// App change generation included when this request was sent.
+        generation: u64,
     },
     /// Asks for the formatting at the cursor, answered by [`Reply::Info`].
     Query {
         doc: u32,
+    },
+    /// Lists clipboard flavors, answered by [`Reply::ClipboardFormats`].
+    ClipboardFormats {
+        doc: u32,
+    },
+    /// Pastes one queried flavor, answered by [`Reply::PasteContents`].
+    PasteContents {
+        doc: u32,
+        mime: String,
     },
     /// Looks for fonts that are missing, answered by [`Reply::Inspected`].
     Inspect {
@@ -85,6 +165,23 @@ pub enum Request {
     Export {
         doc: u32,
         path: PathBuf,
+    },
+    /// Outline rows or object rows for one generation of one slide.
+    PaneData {
+        doc: u32,
+        pane: PaneKind,
+        part: u32,
+        generation: u64,
+    },
+    /// Reads the selected Math object's identity and StarMath source.
+    FormulaSource {
+        doc: u32,
+    },
+    /// Inserts a Math object (`id = None`) or edits the identified object.
+    Formula {
+        doc: u32,
+        id: Option<String>,
+        source: String,
     },
 }
 
@@ -139,8 +236,17 @@ pub enum Edit {
         x: i32,
         y: i32,
     },
+    /// Goes to a slide.
+    ShowSlide(u32),
+    /// Selects exactly these slides.
+    SelectSlides(Vec<u32>),
+    /// Moves the selected slides behind this one; -1 is the start.
+    MoveSlides(i32),
     /// Copies the selection; answered by [`Reply::Copied`].
     Copy,
+    /// Duplicate the selection at `area` in one atomic engine transaction.
+    /// Paste and positioning run only after Copy succeeds.
+    Duplicate(Area),
     Cut,
 }
 
@@ -162,12 +268,16 @@ pub enum Reply {
     Fatal {
         message: String,
     },
-    /// Size and pages in twips.
+    /// Size and pages in twips. `part` is the current slide for presentations
+    /// and zero for text documents, so the first tile need not wait for the
+    /// complete slide metadata.
     Opened {
         doc: u32,
+        kind: DocKind,
         width: i32,
         height: i32,
         pages: Vec<Area>,
+        part: u32,
     },
     Failed {
         doc: u32,
@@ -203,9 +313,45 @@ pub enum Reply {
         #[serde(with = "serde_bytes")]
         pixels: Vec<u8>,
     },
+    /// `width` x `height` premultiplied RGBA.
+    Thumbnail {
+        doc: u32,
+        part: u32,
+        width: u32,
+        height: u32,
+        #[serde(with = "serde_bytes")]
+        pixels: Vec<u8>,
+    },
+    /// `width` x `height` RGBA, exported without editor artifacts.
+    Picture {
+        doc: u32,
+        part: u32,
+        width: u32,
+        height: u32,
+        #[serde(with = "serde_bytes")]
+        pixels: Vec<u8>,
+    },
+    SlideInfo {
+        doc: u32,
+        /// The slide that was current when the helper was asked.
+        part: u32,
+        json: String,
+    },
+    ShowInfo {
+        doc: u32,
+        json: String,
+    },
+    /// All slides and the one being edited, whenever they changed.
+    Slides {
+        doc: u32,
+        current: u32,
+        slides: Vec<Slide>,
+    },
     /// The content of `area` changed; `None` means everything.
     Invalidated {
         doc: u32,
+        /// Only on this slide; `None` means on all.
+        part: Option<u32>,
         area: Option<Area>,
     },
     Resized {
@@ -233,10 +379,28 @@ pub enum Reply {
         doc: u32,
         modified: bool,
     },
+    /// A slide helper reported whether its mutation actually happened.
+    HelperMutated {
+        doc: u32,
+        changed: bool,
+        error: Option<String>,
+    },
     /// The selected text, after [`Edit::Copy`] or [`Edit::Cut`].
     Copied {
         doc: u32,
         text: String,
+    },
+    /// One presentation Copy transaction has ended. Copy-tagged ModifiedStatus
+    /// callbacks are filtered by the engine, including late deliveries.
+    CopyFinished {
+        doc: u32,
+        prior_modified: Option<bool>,
+        /// Whether dispatch was attempted and an error is therefore uncertain.
+        dispatched: bool,
+        error: Option<String>,
+        /// The engine emits the usual Copied reply immediately before this one.
+        #[doc(hidden)]
+        text: Option<String>,
     },
     Saved {
         doc: u32,
@@ -254,6 +418,11 @@ pub enum Reply {
     BackedUp {
         doc: u32,
         error: Option<String>,
+        /// Generation echoed from Request::Backup, not the latest app counter.
+        generation: u64,
+        /// Whether all input sent before the request had been worked off, so
+        /// that the file really holds that generation.
+        flushed: bool,
     },
     /// The state of a command, such as "true", "disabled" or a font name.
     State {
@@ -266,10 +435,11 @@ pub enum Reply {
         doc: u32,
         context: String,
     },
-    /// The frame of the selected image, in twips.
+    /// The frame of the selected image or slide object, in twips.
     Graphic {
         doc: u32,
         area: Option<Area>,
+        object: Option<Object>,
     },
     SearchNotFound {
         doc: u32,
@@ -279,9 +449,41 @@ pub enum Reply {
         doc: u32,
         json: String,
     },
+    ClipboardFormats {
+        doc: u32,
+        formats: Vec<ClipboardFormat>,
+        error: Option<String>,
+    },
+    PasteContents {
+        doc: u32,
+        error: Option<String>,
+        /// Whether paste_bytes was attempted and an error may follow a mutation.
+        attempted: bool,
+    },
     Exported {
         doc: u32,
         path: PathBuf,
+        error: Option<String>,
+    },
+    /// A helper answer is accepted only for the same pane, slide and generation.
+    /// `part` is the slide that was current in the engine, not just the request echo.
+    PaneData {
+        doc: u32,
+        pane: PaneKind,
+        part: u32,
+        generation: u64,
+        json: String,
+    },
+    FormulaSource {
+        doc: u32,
+        json: String,
+        error: Option<String>,
+    },
+    /// The helper's read-back identity and source, or the mutation error.
+    Formula {
+        doc: u32,
+        id: Option<String>,
+        json: String,
         error: Option<String>,
     },
 }
@@ -326,6 +528,7 @@ mod tests {
             scale: 1000,
             col: 1,
             row: 2,
+            part: 0,
         };
         let mut stream = Vec::new();
         write(

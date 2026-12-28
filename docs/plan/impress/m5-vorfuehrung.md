@@ -84,6 +84,10 @@ mit `SlideInfo`). In den Miniaturen unter der Nummer einen Stern ★ zeigen, wen
 füllt. Zurückstellen, wenn das zu viel wird.
 
 **Test:** je Übergang setzen, speichern, neu laden, `ask-slide` → dieselben Zahlen.
+Der Roundtrip mit allen 18 Übergängen bestätigt Typ, Untertyp und Richtung sowie die Dauern
+aller 17 echten Übergänge und die schwarze Fade-Farbe. Bei „Ohne“ enthält ODP kein
+`transitionFilter`; LibreOffice setzt deshalb nur diese wirkungslose Dauer nach dem Öffnen
+von 1,2 auf seinen Standard von 1,0 s zurück. Das ist im Test ausdrücklich ausgenommen.
 
 ## 5.3 Notizenbereich
 
@@ -138,6 +142,11 @@ Protokollweg ist vorzuziehen, weil die Engine das Verzeichnis selbst aufräumt.
 
 **Test:** Bild anfordern, Größe stimmt, mindestens ein Pixel ist nicht weiß, und eine Folie mit
 leerem Platzhalter ist weiß.
+
+**Nachweis:** `picture_exports_clean_blank_and_rectangle` prüft genau diese Fälle einschließlich
+Abmessungen und aufgeräumter Exportdatei. Der Test bestand im seriellen Gesamtlauf
+`target/workspace-final-retry.log` innerhalb der **12/12 Engine-Host-Unit-Tests**; die realen
+PNG-Antworten werden zusätzlich in der Show-Suite tatsächlich gezeichnet.
 
 ## 5.5 Bildschirmpräsentation
 
@@ -285,3 +294,21 @@ nicht, öffnet sich die Referentenansicht als normales Fenster, das der Nutzer v
 Befehl `show-presenter`, `.keys = Alt+F5`: „Referentenansicht“ / „Presenter view“.
 
 **Fertig, wenn** `out/presenter.png` beide Folien und die Notizen zeigt und die Zeit läuft.
+
+**Umsetzungsstand:** Die Referentenansicht nutzt den erlaubten Fallback als verschiebbares
+normales Fenster; eine native Platzierung auf einem zweiten Bildschirm wird nicht behauptet.
+`target/impress-show-full-current.log` bestand mit **5/5 Tests**. Darin sind der
+Endzustands-Fallback ohne Animation, verborgene Folien, Engine-Neustart, Referentenuhr und
+Notizen sowie die echte automatische Weiterschaltung nach Dialog und Neuöffnen nachgewiesen.
+Dirty Notizen werden vor Folienbefehlen, Speichern, Schließen und Show geflusht;
+`target/impress-notes-current.log` bestand mit **1/1 Test**.
+
+**Erweiterte Gesamtnachweise:** `target/impress-show-final-7.log` bestand mit **7/7 Tests**.
+Der Eingabetest treibt die laufende Show über echte `egui`-Events und bestätigt Ziffernsprung
+mit Eingabe, alle Weiter-/Zurück-Tasten, Pos1/Ende, beide Schwarz- und Weiß-Tasten, alle drei
+Zeigermodi, primären Mausklick, beide Mausrad-Richtungen und Escape. Der Übergangstest setzt
+„Schieben“ an der zweiten Folie über den realen LibreOffice-Helfer, wartet auf beide echten
+Folien-PNGs und misst bei t = 0,250 s zwei gleichzeitig gezeichnete Texturen mit entgegengesetzten
+horizontalen Versätzen sowie einem teilweisen Clip des eingehenden Bilds. Damit ist das Zeichnen
+eines nicht standardmäßigen Übergangs nachgewiesen, nicht nur seine gespeicherte Metadaten.
+Der Zwischenframe liegt als `out/impress-transition-push.png` vor.
