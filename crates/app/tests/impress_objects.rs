@@ -415,8 +415,14 @@ fn thumbnail_multiselect_and_sorter_drag_preserve_slide_identity() {
 
     // Delete two selected thumbnail slides in reverse part order.
     click_label(&mut harness, "Folie 2", Modifiers::NONE);
+    // Ctrl-click adds to the selection last reported, so wait for it too.
     run_until(&mut harness, "first deletion selection", |editor| {
+        let slides = editor.slides();
         editor.current_slide() == 1
+            && slides
+                .iter()
+                .enumerate()
+                .all(|(part, slide)| slide.selected == (part == 1))
     });
     click_label(&mut harness, "Folie 3", Modifiers::COMMAND);
     run_until(&mut harness, "two deletion selections", |editor| {

@@ -149,7 +149,9 @@ fn paragraphs_pages_and_inserted_things() {
     let both = format!("{body}{styles}");
     let mut failed = Vec::new();
     let f = &mut failed;
-    let place = |word: &str| plain.find(word).unwrap_or(usize::MAX);
+    // AutoCorrect may capitalize the first word, and the second is upper case.
+    let lower = plain.to_lowercase();
+    let place = |word: &str| lower.find(word).unwrap_or(usize::MAX);
     check(f, "sort", place("apfel") < place("banane"));
     check(f, "case-upper", plain.contains("LAUT"));
     check(f, "text-shadow", body.contains("fo:text-shadow"));
