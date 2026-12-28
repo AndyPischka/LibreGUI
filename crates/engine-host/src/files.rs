@@ -5,6 +5,7 @@
 //! Files the engine reads and writes. LibreOffice keeps its file locked, so it
 //! works on a copy and saving replaces the user's file in one step.
 
+#[cfg(not(target_os = "macos"))]
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
