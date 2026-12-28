@@ -6,7 +6,10 @@
 # locally; remote results are required before claiming Linux/macOS support.
 # LibreOffice tests use the version the platform's package manager offers.
 name: CI
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 
 jobs:
   test:
@@ -18,14 +21,10 @@ jobs:
     timeout-minutes: 90
     env:
       CARGO_TERM_COLOR: always
-      # The tests drive a real LibreOffice. Several at once on a small runner
-      # run into time limits, its own for spelling suggestions among them.
-      RUST_TEST_THREADS: 1
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
+      # Version and components come from rust-toolchain.toml.
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
 
       - name: Install LibreOffice (Linux)
@@ -42,6 +41,4 @@ jobs:
         # language; the spelling tests need the German one.
         run: choco install libreoffice-fresh -y --no-progress --install-arguments="'ADDLOCAL=ALL'"
 
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace --no-fail-fast
+      - run: cargo xtask check

@@ -1,0 +1,4 @@
+# Pinned so that new lints do not turn CI red on their own. Raise deliberately.
+[toolchain]
+channel = "1.99.1"
+components = ["clippy", "rustfmt"]
