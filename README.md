@@ -49,7 +49,8 @@ These are goals, not features that exist today.
 
 ### Join in
 
-More people are more than welcome to join the project.
+More people are more than welcome to join the project. See
+[CONTRIBUTING](CONTRIBUTING.md) and the [roadmap](ROADMAP.md).
 
 ### How it is built
 

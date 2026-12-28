@@ -51,7 +51,8 @@ Das sind Ziele, keine Funktionen, die es heute schon gibt.
 
 ### Mitmachen
 
-Weitere Personen, die dem Projekt beitreten, sind mehr als erwünscht.
+Weitere Personen, die dem Projekt beitreten, sind mehr als erwünscht. Siehe
+[CONTRIBUTING](CONTRIBUTING.md) und die [Roadmap](ROADMAP.md) (beide englisch).
 
 ### Aufbau
 

@@ -1,0 +1,49 @@
+# Architecture
+
+## Two processes
+
+```
+GUI process (crates/app)                  Engine process (crates/engine-host)
+egui: ribbon, dialogs, tiles   <-pipes->  LibreOfficeKit (crates/lok, lok-sys)
+                             (protocol)     + Python helper extension
+```
+
+LibreOffice renders tiles and takes input and UNO commands; it shows no interface
+of its own ([ADR 0001](docs/adr/0001-lok-frontend.md)). The same program starts
+itself again as the engine; `libregui-engine` is a lightweight binary for that
+role.
+
+## Crates
+
+Dependencies point downwards only.
+
+| Crate | Role |
+|---|---|
+| `app` | Everything the user sees. Talks to the engine through `engine.rs`. |
+| `engine-host` | Runs LibreOffice, answers requests, owns files on disk. |
+| `protocol` | The message types and their framing. No LibreOffice, no egui. |
+| `lok` | Safe API over LibreOfficeKit; thread and process quirks live here. |
+| `lok-sys` | FFI bindings mirroring the LibreOfficeKit headers. |
+| `xtask` | Development tasks. Not part of the product. |
+
+`app` also depends on `engine-host`, to be able to start as the engine.
+
+## Inside `app`
+
+- `commands.rs` is the single table of commands. Ribbon, keyboard, menus and
+  command search read it.
+- `i18n.rs` and `locales/` hold all texts.
+- Views that only paint (`sorter.rs`, `show.rs`) stay free of engine calls.
+
+## Invariants
+
+- The GUI process never calls LibreOffice itself.
+- The engine works on a copy of the document; saving replaces the user's file in
+  one step.
+- Each engine has its own LibreOffice profile. The user's profile is not touched.
+- Replies carry the document number, so late ones for an earlier document are
+  dropped.
+- What UNO commands cannot do goes into the helper extension
+  ([ADR 0003](docs/adr/0003-helper-extension.md)).
+- The order of the `lok-sys` table entries matches the header;
+  `tests/layout.rs` checks it.
