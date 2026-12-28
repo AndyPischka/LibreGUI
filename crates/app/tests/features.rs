@@ -214,15 +214,13 @@ fn what_tables_can_do() {
     }
     settle(&mut harness);
     run(&mut harness, "table-sum");
-    for id in [
-        "repeat-header",
-        "tablestyle-blue",
-        "cell-middle",
-        "table-borders-outer",
-    ] {
+    for id in ["tablestyle-blue", "cell-middle", "table-borders-outer"] {
         run(&mut harness, id);
     }
     run(&mut harness, "split-cells");
+    // Last: before 26.8, splitting a cell takes the header row away again.
+    settle(&mut harness);
+    run(&mut harness, "repeat-header");
     screenshot(&mut harness, "feature-table.png");
     let odt = files.join("table.odt");
     save(&mut harness, &odt);

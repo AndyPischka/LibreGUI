@@ -9,8 +9,12 @@
 //! defined by the order of the entries; `tests/layout.rs` checks that order
 //! against the header. Entries we do not call yet are typed as [`Unused`];
 //! give one its real signature before calling it.
+//!
+//! 26.8 also removed entries from the middle of both tables. In older versions
+//! the entries after them sit further back, see [`old_offset`].
 
 use std::ffi::{c_char, c_int, c_long, c_uchar, c_void};
+use std::mem::{offset_of, size_of};
 use std::path::Path;
 
 /// A table entry without a transcribed signature. Never call it.
@@ -25,6 +29,8 @@ pub const DOCTYPE_PRESENTATION: c_int = 2;
 
 /// `LOK_FEATURE_PART_IN_INVALIDATION_CALLBACK` in `LibreOfficeKitEnums.h`.
 pub const FEATURE_PART_IN_INVALIDATION_CALLBACK: u64 = 1 << 2;
+/// `LOK_FEATURE_NO_TILED_ANNOTATIONS`.
+pub const FEATURE_NO_TILED_ANNOTATIONS: u64 = 1 << 3;
 
 macro_rules! enum_values {
     ($module:ident, $enum_name:literal, $prefix:literal { $($name:ident = $value:literal,)* }) => {
@@ -221,6 +227,29 @@ class!(DocumentClass {
     setViewOption: Unused,
     setColorPreviewState: Unused,
 });
+
+impl OfficeClass {
+    /// Our entries that had a removed one before them: `sendDialogEvent`.
+    pub const REMOVED_BEFORE: &[usize] = &[offset_of!(OfficeClass, setOption)];
+}
+
+impl DocumentClass {
+    /// Our entries that had a removed one before them: `sendDialogEvent` and
+    /// `setAllowChangeComments`.
+    pub const REMOVED_BEFORE: &[usize] = &[
+        offset_of!(DocumentClass, renderFontOrientation),
+        offset_of!(DocumentClass, getPresentationInfo),
+    ];
+}
+
+/// Where a LibreOffice older than 26.8 keeps the table entry that 26.8 has at
+/// `offset`. `removed_before` is the class's `REMOVED_BEFORE`.
+///
+/// The result is past the older table's `nSize` for an entry it does not have.
+pub fn old_offset(offset: usize, removed_before: &[usize]) -> usize {
+    let removed = removed_before.iter().filter(|&&next| offset >= next);
+    offset + removed.count() * size_of::<Unused>()
+}
 
 type Hook =
     unsafe extern "C" fn(install_path: *const c_char, profile_url: *const c_char) -> *mut Office;

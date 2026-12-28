@@ -196,11 +196,13 @@ fn formula_shortcut_insert_edit_save_and_reopen_real_math() {
         .area;
     // Math's natural a-over-b visual area is 178 × 569 Twips at 5 cm / 5 cm.
     // These values catch both the old non-uniform scaling and an empty 8 × 3 cm
-    // frame, while allowing serialization rounding.
+    // frame, while allowing serialization rounding. The size follows the fonts
+    // of the system: on Linux it is 239 × 599.
+    let (dx, dy) = if cfg!(windows) { (3, 3) } else { (80, 50) };
     assert!((area.x - 2835).abs() <= 2, "{area:?}");
     assert!((area.y - 2835).abs() <= 2, "{area:?}");
-    assert!((area.width - 178).abs() <= 3, "{area:?}");
-    assert!((area.height - 569).abs() <= 3, "{area:?}");
+    assert!((area.width - 178).abs() <= dx, "{area:?}");
+    assert!((area.height - 569).abs() <= dy, "{area:?}");
     open_formula(&mut harness, second);
     harness.get_by_label("Abbrechen").click();
     harness.step();

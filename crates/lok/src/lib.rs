@@ -80,14 +80,38 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Returns a table entry if the running LibreOffice is new enough to have it.
+/// Whether the loaded LibreOffice is older than 26.8, which moved entries of its
+/// function tables. There is one LibreOffice per process.
+static OLD_TABLES: AtomicBool = AtomicBool::new(false);
+
+/// Reads from `getVersionInfo`'s JSON whether the version precedes 26.8.
+fn has_old_tables(version_info: &str) -> Option<bool> {
+    let (_, rest) = version_info.split_once("\"ProductVersion\"")?;
+    let mut numbers = rest.split('"').nth(1)?.split('.');
+    let major: u32 = numbers.next()?.parse().ok()?;
+    let minor: u32 = numbers.next()?.parse().ok()?;
+    Some((major, minor) < (26, 8))
+}
+
+/// Returns a table entry if the running LibreOffice has it.
 macro_rules! entry {
     ($object:expr, $class:ident, $field:ident) => {{
         // SAFETY: the object pointer and its table are valid while the wrapper lives.
         let class: *const $class = unsafe { (*$object.as_ptr()).class };
         let size = unsafe { ptr::addr_of!((*class).nSize).read() };
-        let function = if offset_of!($class, $field) < size {
-            unsafe { ptr::addr_of!((*class).$field).read() }
+        let ours = offset_of!($class, $field);
+        let offset = if OLD_TABLES.load(Ordering::Relaxed) {
+            lok_sys::old_offset(ours, $class::REMOVED_BEFORE)
+        } else {
+            ours
+        };
+        let function = if offset < size {
+            // SAFETY: the entry lies within the table's `nSize`.
+            unsafe {
+                ptr::addr_of!((*class).$field)
+                    .byte_add(offset - ours)
+                    .read()
+            }
         } else {
             None
         };
@@ -172,10 +196,20 @@ impl Office {
         let stage = std::time::Instant::now();
         ui_thread::attach()?;
         trace("window thread attach", stage);
+        // `getVersionInfo` sits before every entry that ever moved, so it can
+        // be called to find out where the others are.
+        let version = office.version_info()?;
+        let old = has_old_tables(&version).ok_or(Error::Unsupported("a readable version"))?;
+        OLD_TABLES.store(old, Ordering::Relaxed);
         // Without this feature LibreOffice tags repaint requests with an
         // invalid part number and then discards all of them.
         let set = entry!(office.raw, OfficeClass, setOptionalFeatures)?;
-        let features = lok_sys::FEATURE_PART_IN_INVALIDATION_CALLBACK;
+        let mut features = lok_sys::FEATURE_PART_IN_INVALIDATION_CALLBACK;
+        if old {
+            // Otherwise these versions put a quotation of the comment into
+            // every reply to it.
+            features |= lok_sys::FEATURE_NO_TILED_ANNOTATIONS;
+        }
         let stage = std::time::Instant::now();
         ui_thread::run(|| unsafe { set(office.raw.as_ptr(), features) })?;
         trace("optional features", stage);
@@ -904,6 +938,23 @@ impl Drop for Document<'_> {
             // destruction on the caller's thread.
             eprintln!("lok: could not destroy document on LibreOffice's window thread: {error}");
         }
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::has_old_tables;
+
+    #[test]
+    fn the_version_decides_the_table_layout() {
+        let info = |version: &str| {
+            format!(r#"{{ "ProductName": "LibreOffice", "ProductVersion": "{version}" }}"#)
+        };
+        assert_eq!(has_old_tables(&info("26.2")), Some(true));
+        assert_eq!(has_old_tables(&info("7.6")), Some(true));
+        assert_eq!(has_old_tables(&info("26.8")), Some(false));
+        assert_eq!(has_old_tables(&info("27.2")), Some(false));
+        assert_eq!(has_old_tables("{}"), None);
     }
 }
 

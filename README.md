@@ -62,8 +62,11 @@ built and tested on Windows.**
 - LibreOffice 26.8 in `C:\Program Files\LibreOffice`
   (for another location, set `LOK_PROGRAM_PATH` to the folder containing the
   LibreOffice libraries)
-- on Linux, additionally LibreOffice's Python bridge (`python3-uno`), see
-  [ADR 0003](docs/adr/0003-helper-extension.md)
+- on Linux, LibreOffice 26.2 as shipped with Ubuntu 26.04 works as well
+- on Linux, additionally LibreOffice's Python bridge (`python3-uno`, see
+  [ADR 0003](docs/adr/0003-helper-extension.md), and
+  `libreoffice-script-provider-python`), `libreoffice-math` for formulas and the
+  dictionaries (such as `hunspell-en-us`)
 
 ## Getting started
 
@@ -242,7 +245,9 @@ LibreOffice's callbacks. The document is not saved.
 | `app` | Editor; launches itself a second time as the engine |
 
 The headers under `crates/lok-sys/include` come from `libreoffice-26.8.4.1` and
-are licensed under the MPL 2.0.
+are licensed under the MPL 2.0. 26.8 removed entries from the middle of the
+function tables, so `lok` chooses the layout by version, and a test checks this
+against the header of 26.2.
 
 ## License
 

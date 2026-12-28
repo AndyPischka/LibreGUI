@@ -29,13 +29,15 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libreoffice-writer libreoffice-impress python3-uno libxkbcommon-x11-0 mesa-vulkan-drivers
+          sudo apt-get install -y libreoffice-writer libreoffice-impress libreoffice-math python3-uno libreoffice-script-provider-python hunspell-de-de hunspell-en-us libxkbcommon-x11-0 mesa-vulkan-drivers
       - name: Install LibreOffice (macOS)
         if: runner.os == 'macOS'
         run: brew install --cask libreoffice
       - name: Install LibreOffice (Windows)
         if: runner.os == 'Windows'
-        run: choco install libreoffice-fresh -y --no-progress
+        # The installer would take only the dictionaries of the runner's
+        # language; the spelling tests need the German one.
+        run: choco install libreoffice-fresh -y --no-progress --install-arguments="'ADDLOCAL=ALL'"
 
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings

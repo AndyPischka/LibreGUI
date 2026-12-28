@@ -1605,6 +1605,12 @@ impl Editor {
                     pages,
                 });
                 if kind == DocKind::Slides {
+                    // LibreOffice reports the context only when it changes, and
+                    // the first report may come before anyone listens. Nothing
+                    // is selected in a presentation just opened.
+                    if self.format.context.is_empty() {
+                        self.format.context = "DrawPage".to_owned();
+                    }
                     let target = self.resume_part.take().unwrap_or(part);
                     self.view.set_part(target);
                     self.thumbnails.current = target;

@@ -5,15 +5,20 @@
 //! The bindings must match the header: table order and enum values.
 
 use lok_sys::{
-    DocumentClass, OfficeClass, callback, graphic_selection, key_event, mouse_event, text_input,
-    window_action,
+    DocumentClass, OfficeClass, callback, graphic_selection, key_event, mouse_event, old_offset,
+    text_input, window_action,
 };
 
 const HEADER: &str = include_str!("../include/LibreOfficeKit/LibreOfficeKit.h");
+/// The header of libreoffice-26.2.7.3, whose tables still have the entries that
+/// 26.8 removed.
+const OLDER_HEADER: &str = include_str!("older/LibreOfficeKit-26.2.h");
 
-fn header_fields(struct_name: &str) -> Vec<String> {
+fn header_fields(header: &str, struct_name: &str) -> Vec<String> {
+    // A Windows checkout ends lines with CR LF.
+    let header = header.replace("\r\n", "\n");
     let start = format!("struct {struct_name}\n{{");
-    let body = HEADER.split_once(&start).expect("struct in header").1;
+    let body = header.split_once(&start).expect("struct in header").1;
     let body = body.split_once("\n};").expect("end of struct").0;
 
     let code: String = body
@@ -40,7 +45,7 @@ fn header_fields(struct_name: &str) -> Vec<String> {
 #[test]
 fn office_table_matches_header() {
     assert_eq!(
-        header_fields("LibreOfficeKitClassStruct"),
+        header_fields(HEADER, "LibreOfficeKitClassStruct"),
         OfficeClass::FIELDS
     );
 }
@@ -48,8 +53,36 @@ fn office_table_matches_header() {
 #[test]
 fn document_table_matches_header() {
     assert_eq!(
-        header_fields("LibreOfficeKitDocumentClassStruct"),
+        header_fields(HEADER, "LibreOfficeKitDocumentClassStruct"),
         DocumentClass::FIELDS
+    );
+}
+
+/// Every entry of ours must be found in an older table where `old_offset` says,
+/// or lie past its end if that table lacks it.
+fn check_older(ours: &[&str], older: &[String], removed_before: &[usize]) {
+    // `nSize` and the entries all have the size of a pointer.
+    let width = std::mem::size_of::<usize>();
+    for (index, name) in ours.iter().enumerate() {
+        let offset = old_offset((index + 1) * width, removed_before);
+        match older.get(offset / width - 1) {
+            Some(found) => assert_eq!(found, name),
+            None => assert!(!older.iter().any(|n| n == name), "{name} is in the table"),
+        }
+    }
+}
+
+#[test]
+fn older_tables_are_reached_by_shifting() {
+    check_older(
+        OfficeClass::FIELDS,
+        &header_fields(OLDER_HEADER, "_LibreOfficeKitClass"),
+        OfficeClass::REMOVED_BEFORE,
+    );
+    check_older(
+        DocumentClass::FIELDS,
+        &header_fields(OLDER_HEADER, "_LibreOfficeKitDocumentClass"),
+        DocumentClass::REMOVED_BEFORE,
     );
 }
 

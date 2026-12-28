@@ -64,13 +64,18 @@ fn alt_and_f10_show_slide_tabs_and_the_active_tab_has_unique_command_tips() {
     screenshot(&mut harness, "impress-keytips.png");
 
     key(&mut harness, Modifiers::NONE, Key::Escape);
-    // A tap is Alt down in one frame and Alt up in the next.
-    for modifiers in [Modifiers::ALT, Modifiers::NONE] {
-        harness.event(Event::ModifiersChanged(modifiers));
+    // A tap is Alt down in one frame and Alt up in the next. Not on macOS,
+    // where Option types characters; F10 is the only way there.
+    let alt_tabs = if cfg!(target_os = "macos") {
+        f10_tabs.clone()
+    } else {
+        for modifiers in [Modifiers::ALT, Modifiers::NONE] {
+            harness.event(Event::ModifiersChanged(modifiers));
+            harness.step();
+        }
         harness.step();
-    }
-    harness.step();
-    let alt_tabs = editor(&mut harness).key_tips();
+        editor(&mut harness).key_tips()
+    };
     println!("Alt Impress tab tips: {alt_tabs:?}");
 
     key(&mut harness, Modifiers::NONE, Key::Escape);
@@ -193,7 +198,8 @@ fn umlaut_text_after_f10_selects_uebergaenge() {
 
 #[test]
 fn direct_alt_plus_umlaut_text_selects_uebergaenge() {
-    if !installed() {
+    // macOS has no Alt access keys.
+    if cfg!(target_os = "macos") || !installed() {
         return;
     }
     let (_files, mut harness) = presentation("impress-comfort-direct-alt-text");

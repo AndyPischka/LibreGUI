@@ -79,16 +79,19 @@ fn access_keys_reach_the_ribbon_and_the_file_menu() {
     state_is(&mut harness, "Bold", "true");
 
     // Alt on its own does what F10 does; Escape leaves again.
-    for modifiers in [Modifiers::ALT, Modifiers::NONE] {
-        harness.event(Event::ModifiersChanged(modifiers));
-        harness.step();
-    }
-    keys(&mut harness, &[Key::F, Key::Escape, Key::Escape]);
+    // Not on macOS, where Option types characters; F10 is the way there.
+    if cfg!(not(target_os = "macos")) {
+        for modifiers in [Modifiers::ALT, Modifiers::NONE] {
+            harness.event(Event::ModifiersChanged(modifiers));
+            harness.step();
+        }
+        keys(&mut harness, &[Key::F, Key::Escape, Key::Escape]);
 
-    // Alt and a tab's letter together.
-    press(&mut harness, Modifiers::ALT, Key::C);
-    harness.step();
-    appears(&mut harness, "Inhaltsverzeichnis");
+        // Alt and a tab's letter together.
+        press(&mut harness, Modifiers::ALT, Key::C);
+        harness.step();
+        appears(&mut harness, "Inhaltsverzeichnis");
+    }
 
     // D opens the File menu, N makes a new document.
     keys(&mut harness, &[Key::F10, Key::D]);

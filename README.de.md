@@ -181,8 +181,11 @@ Bildschirmfotos landen in `out/`.
 - LibreOffice 26.8 unter `C:\Program Files\LibreOffice`
   (anderer Ort: `LOK_PROGRAM_PATH` auf den Ordner mit den LibreOffice-Bibliotheken
   setzen)
-- unter Linux zusätzlich LibreOffices Python-Anbindung (`python3-uno`), siehe
-  [ADR 0003](docs/adr/0003-helper-extension.md)
+- unter Linux genügt auch LibreOffice 26.2, wie es Ubuntu 26.04 mitbringt
+- unter Linux zusätzlich LibreOffices Python-Anbindung (`python3-uno`, siehe
+  [ADR 0003](docs/adr/0003-helper-extension.md), und
+  `libreoffice-script-provider-python`), `libreoffice-math` für Formeln und die
+  Wörterbücher (etwa `hunspell-de-de`)
 
 ## Machbarkeitstest
 
@@ -243,7 +246,9 @@ Rückmeldungen von LibreOffice. Das Dokument wird nicht gespeichert.
 | `app` | Editor; startet sich selbst ein zweites Mal als Engine |
 
 Die Header unter `crates/lok-sys/include` stammen aus
-`libreoffice-26.8.4.1` und stehen unter der MPL 2.0.
+`libreoffice-26.8.4.1` und stehen unter der MPL 2.0. 26.8 hat Einträge aus der
+Mitte der Funktionstabellen entfernt; `lok` richtet sich deshalb nach der
+Version, und ein Test prüft das gegen den Header von 26.2.
 
 ## Lizenz
 

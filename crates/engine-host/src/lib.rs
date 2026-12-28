@@ -179,8 +179,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut presentation = false;
     // A presentation's fonts and slide list wait until its first tile is done.
     let mut initial = None;
-    // Keys or clicks are in LibreOffice's queue.
-    let mut typed = false;
+    // Keys, clicks or commands may still be in LibreOffice's queue.
+    let mut queued = false;
     // View settings for every document loaded.
     let mut options = String::from("{}");
     // A non-tile request encountered while collecting a batch keeps its place.
@@ -217,59 +217,72 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     // Hiding a slide, for one, is not announced. Initial
                     // metadata must not overtake the first visible tile.
-                    if initial.is_none()
-                        && let Some(reply) = slides.check(*doc, document)
-                    {
-                        protocol::write(&mut out, &reply)?;
+                    if initial.is_none() {
+                        if let Some(reply) = slides.check(*doc, document) {
+                            protocol::write(&mut out, &reply)?;
+                        }
+                        if let Some((width, height)) = slides.resized(document) {
+                            let reply = Reply::Resized {
+                                doc: *doc,
+                                width,
+                                height,
+                                pages: pages(document),
+                            };
+                            protocol::write(&mut out, &reply)?;
+                        }
                     }
                 }
                 None => review = Review::default(),
             }
             continue;
         };
-        // Commands and saving must not overtake what was typed before them.
-        match &input {
+        // LibreOffice runs keys, clicks and commands later, from a queue of
+        // its own. Commands, saving and what else looks at the document must
+        // not overtake them.
+        let types = matches!(
+            &input,
             Input::Request(Request::Edit {
-                edit:
-                    Edit::Key { .. }
+                edit: Edit::Key { .. }
                     | Edit::Compose(_)
                     | Edit::Commit(_)
                     | Edit::Mouse { .. }
                     | Edit::Duplicate(_),
                 ..
-            }) => typed = true,
-            Input::Request(Request::Edit {
-                edit: Edit::Command(name),
-                ..
-            }) if matches!(
-                name.as_str(),
-                ".uno:CloseMasterView"
-                    | ".uno:NormalMultiPaneGUI"
-                    | ".uno:NotesMode"
-                    | ".uno:SlideMasterPage"
-            ) =>
-            {
-                // Saving must not overtake the asynchronous return to Normal.
-                typed = true;
-            }
-            Input::Request(
-                Request::Edit { .. }
-                | Request::Save { .. }
-                | Request::Backup { .. }
-                | Request::Query { .. }
-                | Request::ClipboardFormats { .. }
-                | Request::PasteContents { .. }
-                | Request::Export { .. }
-                | Request::FormulaSource { .. }
-                | Request::Formula { .. }
-                | Request::PaneData { .. },
-            ) if typed => {
-                if let Some((_, document)) = &open {
-                    typed = ask(document, &work, c"libregui:flush").is_none();
-                }
-            }
-            _ => {}
+            })
+        );
+        let waits = !types
+            && matches!(
+                &input,
+                Input::Request(
+                    Request::Edit { .. }
+                        | Request::Save { .. }
+                        | Request::Backup { .. }
+                        | Request::Query { .. }
+                        | Request::ClipboardFormats { .. }
+                        | Request::PasteContents { .. }
+                        | Request::Export { .. }
+                        | Request::FormulaSource { .. }
+                        | Request::Formula { .. }
+                        | Request::PaneData { .. }
+                )
+            );
+        if waits
+            && queued
+            && let Some((_, document)) = &open
+        {
+            queued = ask(document, &work, c"libregui:flush").is_none();
         }
+        queued |= types
+            || matches!(
+                &input,
+                Input::Request(Request::Edit {
+                    edit: Edit::Command(_)
+                        | Edit::CommandWith { .. }
+                        | Edit::Cut
+                        | Edit::InsertImage(_),
+                    ..
+                })
+            );
         match &input {
             Input::Request(Request::Open { .. } | Request::New { .. }) => {
                 review = Review::default();
@@ -507,7 +520,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     error,
                     generation,
                     // Still set when the flush helper did not answer.
-                    flushed: !typed,
+                    flushed: !queued,
                 }
             }),
             Input::Request(Request::Query { doc }) => {
@@ -674,6 +687,8 @@ fn initial_metadata(document: &lok::Document, doc: u32, slides: &mut Slides) -> 
     if let Some(reply) = slides.check(doc, document) {
         replies.push(reply);
     }
+    // Only remembers the size the document was opened with.
+    slides.resized(document);
     replies
 }
 

@@ -12,13 +12,27 @@ use protocol::{Reply, Slide, TILE_PX};
 
 use crate::{WorkDir, ask_with};
 
-/// The slides last sent to the GUI.
+/// What was last known about the presentation.
 #[derive(Default)]
 pub struct Slides {
+    /// The slides last sent to the GUI.
     sent: Option<(u32, Vec<Slide>)>,
+    /// The slide size at the last look.
+    size: Option<(i32, i32)>,
 }
 
 impl Slides {
+    /// Whether the slide size differs from that at the last call. Before 26.8,
+    /// LibreOffice does not announce a changed slide size.
+    pub fn resized(&mut self, document: &lok::Document) -> Option<(i32, i32)> {
+        if !document.is_presentation().ok()? || document.edit_mode().ok()? != 0 {
+            return None;
+        }
+        let now = document.size().ok()?;
+        let before = self.size.replace(now);
+        before.is_some_and(|before| before != now).then_some(now)
+    }
+
     /// The slides, if they differ from those sent before.
     pub fn check(&mut self, doc: u32, document: &lok::Document) -> Option<Reply> {
         if !document.is_presentation().ok()? || document.edit_mode().ok()? != 0 {

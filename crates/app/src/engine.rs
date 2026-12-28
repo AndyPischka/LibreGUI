@@ -32,7 +32,15 @@ impl Engine {
         } else {
             Stdio::null()
         };
-        let mut child = Command::new(program)
+        let mut command = Command::new(program);
+        // Without this variable LibreOffice before 26.8 turns spell checking
+        // off. It takes the beginnings of language tags: these allow them all,
+        // as later versions do by themselves.
+        if std::env::var_os("LOK_ALLOWLIST_LANGUAGES").is_none() {
+            let all: Vec<String> = ('a'..='z').map(String::from).collect();
+            command.env("LOK_ALLOWLIST_LANGUAGES", all.join(" "));
+        }
+        let mut child = command
             .arg(ENGINE_FLAG)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
