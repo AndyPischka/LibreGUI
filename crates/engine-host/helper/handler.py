@@ -99,6 +99,28 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
         return [self.queryDispatch(r.FeatureURL, r.FrameName, r.SearchFlags)
                 for r in requests]
 
+    def front(self):
+        """The controller of the document, whose frame commands go to.
+
+        LibreOffice sends them to the active frame. On a busy computer its
+        start-up can make an empty frame the active one after the document has
+        been loaded, and every command would then fail."""
+        context = uno.getComponentContext()
+        desktop = context.ServiceManager.createInstanceWithContext(
+            "com.sun.star.frame.Desktop", context)
+        active = desktop.getActiveFrame()
+        controller = active and active.getController()
+        if controller is not None and controller.getModel() is not None:
+            return controller
+        components = desktop.getComponents().createEnumeration()
+        while components.hasMoreElements():
+            component = components.nextElement()
+            controller = getattr(component, "getCurrentController", lambda: None)()
+            if controller is not None:
+                desktop.setActiveFrame(controller.getFrame())
+                return controller
+        return self.frame.getController()
+
     def dispatch(self, url, arguments):
         try:
             values = {a.Name: a.Value for a in arguments}
@@ -108,9 +130,11 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
                 context = uno.getComponentContext()
                 context.ServiceManager.createInstanceWithContext(
                     "com.sun.star.awt.Toolkit", context).processEventsToIdle()
+                self.front()
                 self.answer(values["File"], {})
                 return
-            controller = self.frame.getController()
+            controller = self.front()
+            self.frame = controller.getFrame()
             document = controller.getModel()
             if url.Path == "modified":
                 # Read or restore XModifiable without an undo context. Copy uses

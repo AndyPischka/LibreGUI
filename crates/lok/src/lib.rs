@@ -204,12 +204,11 @@ impl Office {
         // Without this feature LibreOffice tags repaint requests with an
         // invalid part number and then discards all of them.
         let set = entry!(office.raw, OfficeClass, setOptionalFeatures)?;
-        let mut features = lok_sys::FEATURE_PART_IN_INVALIDATION_CALLBACK;
-        if old {
-            // Otherwise these versions put a quotation of the comment into
-            // every reply to it.
-            features |= lok_sys::FEATURE_NO_TILED_ANNOTATIONS;
-        }
+        // We show comments ourselves. Left to draw them, LibreOffice also puts
+        // a quotation of the comment into every reply to it, at least before
+        // 26.8 and on macOS.
+        let features =
+            lok_sys::FEATURE_PART_IN_INVALIDATION_CALLBACK | lok_sys::FEATURE_NO_TILED_ANNOTATIONS;
         let stage = std::time::Instant::now();
         ui_thread::run(|| unsafe { set(office.raw.as_ptr(), features) })?;
         trace("optional features", stage);

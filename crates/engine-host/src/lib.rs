@@ -272,16 +272,22 @@ fn run() -> Result<(), Box<dyn Error>> {
         {
             queued = ask(document, &work, c"libregui:flush").is_none();
         }
+        // Waiting before the first command of a document also makes sure that
+        // commands reach it, see the helper.
         queued |= types
             || matches!(
                 &input,
-                Input::Request(Request::Edit {
-                    edit: Edit::Command(_)
-                        | Edit::CommandWith { .. }
-                        | Edit::Cut
-                        | Edit::InsertImage(_),
-                    ..
-                })
+                Input::Request(
+                    Request::Open { .. }
+                        | Request::New { .. }
+                        | Request::Edit {
+                            edit: Edit::Command(_)
+                                | Edit::CommandWith { .. }
+                                | Edit::Cut
+                                | Edit::InsertImage(_),
+                            ..
+                        }
+                )
             );
         match &input {
             Input::Request(Request::Open { .. } | Request::New { .. }) => {
