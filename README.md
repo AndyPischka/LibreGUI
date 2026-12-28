@@ -30,6 +30,27 @@ the long term.
 That is also why the project has no brand name of its own: LibreGUI simply says
 what it is, a GUI for LibreOffice.
 
+### Long-term goals
+
+These are goals, not features that exist today.
+
+- **Switching without training:** anyone who knows Microsoft Office gets everyday
+  tasks done without help.
+- **The whole suite** on Windows, Linux and macOS, in this order: Writer and
+  Impress, then Calc, then Draw and Math. Base is a far long-term goal.
+- **Faithful files:** opening and saving loses nothing without telling you.
+- **Accessibility:** screen readers can also read the document content.
+- **An optional AI assistant**, similar to Copilot in Microsoft 365. Using it is
+  voluntary.
+- **A data importer similar to Power Query**, with the aim of running existing
+  queries from Excel files.
+- **New features for LibreOffice**, such as structured tables, also submitted to
+  LibreOffice as contributions.
+
+### Join in
+
+More people are more than welcome to join the project.
+
 ### How it is built
 
 LibreGUI does not reimplement office features: LibreOffice runs as an engine
@@ -41,6 +62,9 @@ without its own interface and is driven through LibreOfficeKit (LOK), see
 | Writer (word processing) | Word | usable, user testing still pending |
 | Impress (presentations) | PowerPoint | available, with [known limitations](#presentations) |
 | Calc (spreadsheets) | Excel | [planned](docs/plan/calc/README.md) |
+| Draw (drawings) | Visio | long-term |
+| Math (formulas) | Word's equation editor | long-term |
+| Base (databases) | Access | far long-term |
 
 The design documents linked from this page are written in German.
 

@@ -30,6 +30,29 @@ sie reif genug sind.
 Deshalb hat das Projekt auch keinen eigenen Markennamen: LibreGUI sagt schlicht,
 was es ist, eine GUI für LibreOffice.
 
+### Langfristige Ziele
+
+Das sind Ziele, keine Funktionen, die es heute schon gibt.
+
+- **Umstieg ohne Schulung:** Wer Microsoft Office kennt, erledigt die
+  alltäglichen Aufgaben ohne Hilfe.
+- **Die ganze Suite** unter Windows, Linux und macOS, in dieser Reihenfolge:
+  Writer und Impress, dann Calc, dann Draw und Math. Base ist ein sehr fernes
+  Ziel.
+- **Treue Dateien:** Beim Öffnen und Speichern geht nichts verloren, ohne dass du
+  es erfährst.
+- **Barrierefreiheit:** Screenreader können auch den Dokumentinhalt vorlesen.
+- **Ein optionaler KI-Assistent**, ähnlich wie Copilot in Microsoft 365. Die
+  Nutzung ist freiwillig.
+- **Ein Datenimporteur ähnlich Power Query**, mit dem Ziel, vorhandene Abfragen
+  aus Excel-Dateien auszuführen.
+- **Neue Funktionen für LibreOffice**, etwa strukturierte Tabellen, die auch bei
+  LibreOffice als Beitrag eingereicht werden.
+
+### Mitmachen
+
+Weitere Personen, die dem Projekt beitreten, sind mehr als erwünscht.
+
 ### Aufbau
 
 LibreGUI baut die Office-Funktionen nicht neu: LibreOffice läuft als Engine ohne
@@ -41,6 +64,9 @@ eigene Oberfläche und wird über LibreOfficeKit (LOK) angesteuert, siehe
 | Writer (Textverarbeitung) | Word | nutzbar, Nutzertest steht aus |
 | Impress (Präsentationen) | PowerPoint | vorhanden, mit [bekannten Grenzen](#präsentationen) |
 | Calc (Tabellenkalkulation) | Excel | [geplant](docs/plan/calc/README.md) |
+| Draw (Zeichnungen) | Visio | langfristig |
+| Math (Formeln) | Formeleditor in Word | langfristig |
+| Base (Datenbanken) | Access | sehr fernes Ziel |
 
 ## Stand
 
