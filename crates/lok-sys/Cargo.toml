@@ -7,4 +7,4 @@ publish.workspace = true
 license = "MPL-2.0"
 
 [dependencies]
-libloading = "0.8"
+libloading = "0.9"
