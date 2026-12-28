@@ -1,0 +1,28 @@
+# Roadmap
+
+The vision and the long-term goals are in the [README](README.md). Single tasks
+belong in the issue tracker.
+
+## Next milestone: Calc
+
+A spreadsheet that looks and works like Excel and calculates with LibreOffice
+Calc.
+
+1. Check the [Calc plan](docs/plan/calc/README.md) against today's code. It was
+   written before later changes, and it has not been verified that its steps
+   still apply.
+2. Build it.
+
+Before the first pull request: CI is green on all three platforms, and `main`
+requires it.
+
+## Also open
+
+- [User test](docs/test/nutzertest.md) of Writer with Word users.
+- The known limitations of Writer and Impress, listed in the README.
+- Verification on Linux and macOS by hand.
+
+## Not goals
+
+- **No engine of our own.** File formats, layout and calculation stay with
+  LibreOffice. Improvements to them belong in LibreOffice.
