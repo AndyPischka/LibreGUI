@@ -34,7 +34,7 @@ index 992216a..a736f43 100644
 +            if name in libregui_calc.READS:
 +                result = function(document, controller, arguments)
 +            else:
-+                undo.enterUndoContext("LibreGui")
++                undo.enterUndoContext("LibreGUI")
 +                try:
 +                    result = function(document, controller, arguments)
 +                finally:

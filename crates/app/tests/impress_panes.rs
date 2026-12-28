@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-// This file is part of LibreGui. You may use it under the terms of the
+// This file is part of LibreGUI. You may use it under the terms of the
 // MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
 //! Real Outline and Selection pane integration with LibreOffice.
@@ -299,7 +299,7 @@ fn selection_pane_preserves_ids_visibility_zorder_and_reopen() {
     screenshot(&mut harness, "impress-selection.png");
     save(&mut harness, &path);
     let saved = xml(&path, "content.xml");
-    assert!(saved.contains("LibreGuiHidden:"), "{saved}");
+    assert!(saved.contains("LibreGUIHidden:"), "{saved}");
     assert!(
         saved.matches("drawooo:display=\"none\"").count() >= 2,
         "{saved}"

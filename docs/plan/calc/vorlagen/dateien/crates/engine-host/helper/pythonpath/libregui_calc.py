@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-# This file is part of LibreGui. You may use it under the terms of the
+# This file is part of LibreGUI. You may use it under the terms of the
 # MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
 """What UNO commands cannot do in Calc, or only through a dialog.
@@ -367,13 +367,13 @@ def filter_toggle(document, controller, arguments):
         if area.DataArea.Sheet == address.Sheet and area.AutoFilter:
             apply_filter(area, [])
             area.AutoFilter = False
-            if name.startswith("LibreGuiFilter"):
+            if name.startswith("LibreGUIFilter"):
                 ranges.removeByName(name)
             return
     number = 1
-    while ranges.hasByName("LibreGuiFilter" + str(number)):
+    while ranges.hasByName("LibreGUIFilter" + str(number)):
         number += 1
-    name = "LibreGuiFilter" + str(number)
+    name = "LibreGUIFilter" + str(number)
     ranges.addNewByName(name, address)
     area = ranges.getByName(name)
     area.ContainsHeader = True

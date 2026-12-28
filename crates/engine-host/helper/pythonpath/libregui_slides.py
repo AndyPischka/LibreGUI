@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-# This file is part of LibreGui. You may use it under the terms of the
+# This file is part of LibreGUI. You may use it under the terms of the
 # MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
 # What UNO commands cannot do with slides. LibreOffice finds this module
@@ -443,7 +443,9 @@ def select_object(context, controller, document, values):
         controller.select(shape)
 
 
-HIDDEN_LAYER_PREFIX = "LibreGuiHidden:"
+HIDDEN_LAYER_PREFIX = "LibreGUIHidden:"
+# Documents saved before the project was renamed carry this spelling.
+HIDDEN_LAYER_PREFIXES = (HIDDEN_LAYER_PREFIX, "LibreGui" + "Hidden:")
 
 
 def layer(layers, name, visible=None, printable=None):
@@ -479,12 +481,12 @@ def set_object_visibility(context, controller, document, values):
             # showing the object still works after save and reopen.
             layers = document.LayerManager
             current = shape.LayerName
-            if visible and current.startswith(HIDDEN_LAYER_PREFIX):
-                saved = current[len(HIDDEN_LAYER_PREFIX):]
+            if visible and current.startswith(HIDDEN_LAYER_PREFIXES):
+                saved = current.split(":", 1)[1]
                 flags, original = saved.split(":", 1)
                 target = layer(layers, original, flags[0] == "1", flags[1] == "1")
                 layers.attachShapeToLayer(shape, target)
-            elif not visible and not current.startswith(HIDDEN_LAYER_PREFIX):
+            elif not visible and not current.startswith(HIDDEN_LAYER_PREFIXES):
                 original = layer(layers, current)
                 flags = ("1" if original.IsVisible else "0") + (
                     "1" if original.IsPrintable else "0")
@@ -581,7 +583,7 @@ class FormulaInsertUndo(unohelper.Base, XUndoAction):
     """One insertion step; never retain an off-page shape after undo."""
 
     def __init__(self, controller, document, page, shape, source, point, size):
-        self.Title = "LibreGui"
+        self.Title = "LibreGUI"
         self.controller = controller
         self.document = document
         self.page = page
@@ -621,7 +623,7 @@ class FormulaEditUndo(unohelper.Base, XUndoAction):
 
     def __init__(self, controller, document, page, shape,
                  old_source, new_source, old_size, new_size, point):
-        self.Title = "LibreGui"
+        self.Title = "LibreGUI"
         self.controller = controller
         self.document = document
         self.page = page

@@ -20,7 +20,7 @@ index 0000000..f392e72
 +++ b/crates/engine-host/examples/probe.rs
 @@ -0,0 +1,165 @@
 +// SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-+// This file is part of LibreGui. You may use it under the terms of the
++// This file is part of LibreGUI. You may use it under the terms of the
 +// MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 +
 +//! Tries out commands in Impress and shows what they change.
@@ -230,7 +230,7 @@ index e04f955..70bd6a4 100644
 +            command(self.context, controller, document, values)
 +            return
 +        undo = document.getUndoManager()
-+        undo.enterUndoContext("LibreGui")
++        undo.enterUndoContext("LibreGUI")
 +        try:
 +            command(self.context, controller, document, values)
 +        finally:
@@ -246,7 +246,7 @@ index 0000000..82f83d1
 +++ b/crates/engine-host/helper/pythonpath/libregui_slides.py
 @@ -0,0 +1,239 @@
 +# SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-+# This file is part of LibreGui. You may use it under the terms of the
++# This file is part of LibreGUI. You may use it under the terms of the
 +# MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 +
 +# What UNO commands cannot do with slides. LibreOffice finds this module
@@ -766,7 +766,7 @@ index 0000000..a74a65f
 +++ b/crates/engine-host/src/slides.rs
 @@ -0,0 +1,87 @@
 +// SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-+// This file is part of LibreGui. You may use it under the terms of the
++// This file is part of LibreGUI. You may use it under the terms of the
 +// MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 +
 +//! What presentations have and text documents have not.
@@ -1607,7 +1607,7 @@ index 0000000..7e45d51
 +++ b/crates/engine-host/tests/slides.rs
 @@ -0,0 +1,91 @@
 +// SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-+// This file is part of LibreGui. You may use it under the terms of the
++// This file is part of LibreGUI. You may use it under the terms of the
 +// MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 +
 +//! Presentations load, and slides can be added, moved, hidden and painted.
@@ -2035,7 +2035,7 @@ index 0000000..3aa778c
 +++ b/tools/make_impress_template.py
 @@ -0,0 +1,39 @@
 +# SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-+# This file is part of LibreGui. You may use it under the terms of the
++# This file is part of LibreGUI. You may use it under the terms of the
 +# MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 +
 +# Creates the empty presentation, 16:9. Run with LibreOffice's own Python:

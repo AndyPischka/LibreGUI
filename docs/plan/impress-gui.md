@@ -3,7 +3,7 @@
 Stand: 2026-12-27. Grundlagen: [Spezifikation PowerPoint](../spec/powerpoint-oberflaeche.md),
 [Plan der Writer-Oberfläche](writer-gui.md), LibreOffice 26.8.4 unter Windows.
 
-LibreGui bekommt eine zweite Dokumentart: Präsentationen. Es bleibt ein Programm
+LibreGUI bekommt eine zweite Dokumentart: Präsentationen. Es bleibt ein Programm
 (`libregui`) mit einer Engine. Aussehen und Bedienung folgen PowerPoint, fehlende
 Vorgaben folgen LibreOffice.
 

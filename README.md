@@ -1,4 +1,4 @@
-# LibreGui
+# LibreGUI
 
 English | [Deutsch](README.de.md)
 
@@ -6,7 +6,7 @@ English | [Deutsch](README.de.md)
 
 **Familiar like Microsoft Office, free like LibreOffice, fast and lean.**
 
-LibreGui is a new user interface for the LibreOffice office suite, written in
+LibreGUI is a new user interface for the LibreOffice office suite, written in
 Rust. Anyone who knows Word, PowerPoint and Excel should be able to carry on
 working with free software without relearning.
 
@@ -16,23 +16,23 @@ working with free software without relearning.
   cloud or vendor lock-in, and that works with open file formats.
 - **Fast and lean:** a native, uncluttered interface.
 
-LibreGui is for people moving away from Microsoft Office, for LibreOffice users
+LibreGUI is for people moving away from Microsoft Office, for LibreOffice users
 who want a more modern interface, and for companies and public authorities that
 want to migrate away from Microsoft Office.
 
 ### Together with LibreOffice, not against it
 
-LibreGui is not meant to compete with LibreOffice. It aims to complement it with
+LibreGUI is not meant to compete with LibreOffice. It aims to complement it with
 a modern user interface and additional features. We expressly hope that, once
-they are mature enough, the LibreOffice project will adopt parts of LibreGui in
+they are mature enough, the LibreOffice project will adopt parts of LibreGUI in
 the long term.
 
-That is also why the project has no brand name of its own: LibreGui simply says
+That is also why the project has no brand name of its own: LibreGUI simply says
 what it is, a GUI for LibreOffice.
 
 ### How it is built
 
-LibreGui does not reimplement office features: LibreOffice runs as an engine
+LibreGUI does not reimplement office features: LibreOffice runs as an engine
 without its own interface and is driven through LibreOfficeKit (LOK), see
 [ADR 0001](docs/adr/0001-lok-frontend.md). The goal is the whole suite:
 
@@ -145,7 +145,7 @@ Language, Insert Table, Find and Replace with "Go To", and the prompts when
 saving. While a dialog is open it owns the keyboard; Enter presses the highlighted
 button and Escape cancels.
 
-If the computer lacks a font the document asks for, LibreGui names it and the font
+If the computer lacks a font the document asks for, LibreGUI names it and the font
 shown instead. When saving to a format that does not keep everything, it says what
 will be lost. If you search for a Word feature that does not exist here, command
 search says so and suggests another way.
@@ -172,14 +172,14 @@ Known limitations:
 ## Files and safety
 
 An open document is locked: other programs can read it but cannot change, rename
-or delete it. If it is already open elsewhere, LibreGui opens it read-only. On
-Linux and macOS such locks are only advisory, so LibreGui also creates
+or delete it. If it is already open elsewhere, LibreGUI opens it read-only. On
+Linux and macOS such locks are only advisory, so LibreGUI also creates
 LibreOffice's lock file `.~lock.<name>#`, which LibreOffice respects. If another
 program has changed the file anyway, saving asks instead of overwriting.
 
 The engine works on a copy of the document; saving replaces the file in one step,
 releasing the lock only briefly for that. Backups of unsaved changes are kept in
-`%LOCALAPPDATA%\LibreGui\backup` and offered at the next start.
+`%LOCALAPPDATA%\LibreGUI\backup` and offered at the next start.
 
 ## Development
 
@@ -219,7 +219,7 @@ LibreOffice's callbacks. The document is not saved.
 - A pending read on standard input can block loading a document. The engine
   therefore takes the pipe over privately.
 - Two processes must not share a profile, or the second one dies. Each engine
-  takes a free one from `%LOCALAPPDATA%\LibreGui\profiles`.
+  takes a free one from `%LOCALAPPDATA%\LibreGUI\profiles`.
 - `saveAs` leaves the document marked as modified; only the `TakeOwnership` option
   resets that state.
 - An open file is locked against other write access.
@@ -246,7 +246,7 @@ are licensed under the MPL 2.0.
 
 ## License
 
-LibreGui is dual-licensed like LibreOffice contributions. You may choose either
+LibreGUI is dual-licensed like LibreOffice contributions. You may choose either
 
 - the [Mozilla Public License 2.0](LICENSE), or
 - the [GNU Lesser General Public License 3.0](LICENSE.LGPL-3.0) or later (it

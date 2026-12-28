@@ -1,4 +1,4 @@
-# Umsetzungsplan: LibreGui für Calc
+# Umsetzungsplan: LibreGUI für Calc
 
 Dieser Plan baut ein neues Programm `libregui-calc`: eine Tabellenkalkulation, die
 aussieht und sich bedient wie Excel und mit LibreOffice Calc rechnet.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-// This file is part of LibreGui. You may use it under the terms of the
+// This file is part of LibreGUI. You may use it under the terms of the
 // MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
 //! Impress access keys and localized hints for missing functions (M7.2/M7.3).

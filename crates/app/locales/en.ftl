@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-# This file is part of LibreGui. You may use it under the terms of the
+# This file is part of LibreGUI. You may use it under the terms of the
 # MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
 open = Open …
@@ -51,7 +51,7 @@ quit = Exit
 help = Help
     .keys = F1
     .hint = Opens the built-in help.
-help-title = LibreGui Help
+help-title = LibreGUI Help
 help-body = Use the ribbon or command search (Alt+Q) to find commands. Press Escape to close this help window.
 repeat-find = Repeat Find
     .keys = Shift+F4

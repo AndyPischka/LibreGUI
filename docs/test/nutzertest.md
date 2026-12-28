@@ -10,14 +10,14 @@ durchgeführt.
 |---|---|---|
 | Aufgaben ohne Hilfe gelöst | mindestens 90 % | 5 Personen × 10 Aufgaben: mindestens 45 von 50 |
 | Richtige Registerkarte beim ersten Versuch | mindestens 80 % | erste geöffnete Registerkarte je Aufgabe |
-| Zeit gegenüber Word | höchstens 1,25-fach | Summe LibreGui ÷ Summe Word, nur Aufgaben, die in beiden gelöst wurden |
+| Zeit gegenüber Word | höchstens 1,25-fach | Summe LibreGUI ÷ Summe Word, nur Aufgaben, die in beiden gelöst wurden |
 | Taste bis sichtbares Zeichen | höchstens 50 ms (95 %) | automatisch, ohne Testpersonen (unten) |
 
 ## Teilnehmer
 
 - Vorabtest mit ein bis zwei Personen. Er prüft vor allem die Aufgabentexte und
   den Ablauf. Seine Werte zählen nicht.
-- Haupttest mit fünf Personen, die Word regelmäßig nutzen und LibreGui nicht
+- Haupttest mit fünf Personen, die Word regelmäßig nutzen und LibreGUI nicht
   kennen.
 - Keine Einweisung. In den Notizen stehen nur Kürzel (P1 bis P5), keine Namen.
   Bildschirm oder Ton nur mit Einverständnis aufzeichnen.
@@ -25,7 +25,7 @@ durchgeführt.
 ## Vorbereitung
 
 1. Rechner mit LibreOffice 26.8, deutschem Word und deutscher Tastatur.
-2. LibreGui bauen: `cargo build --release -p app`. Das Programm liegt dann unter
+2. LibreGUI bauen: `cargo build --release -p app`. Das Programm liegt dann unter
    `target\release\libregui.exe`. Die Oberfläche folgt der Systemsprache;
    `LIBREGUI_LANG=en` stellt auf Englisch.
 3. Einmal selbst alle zehn Aufgaben durchspielen.
@@ -35,15 +35,15 @@ durchgeführt.
 **Vor jeder Person:**
 
 - Den Ordner [material/de](material/de) (oder [material/en](material/en)) zweimal
-  frisch kopieren, einmal für Word, einmal für LibreGui.
-- LibreGui beenden, dann unter `%LOCALAPPDATA%\LibreGui` die Dateien
+  frisch kopieren, einmal für Word, einmal für LibreGUI.
+- LibreGUI beenden, dann unter `%LOCALAPPDATA%\LibreGUI` die Dateien
   `recent.txt` und `settings.json` löschen.
-- Bietet LibreGui beim Start eine Wiederherstellung an: verwerfen.
+- Bietet LibreGUI beim Start eine Wiederherstellung an: verwerfen.
 
 ## Ablauf
 
 Jede Person löst alle Aufgaben in beiden Programmen. P1, P3 und P5 beginnen mit
-Word, P2 und P4 mit LibreGui; so hebt sich der Übungseffekt ungefähr auf.
+Word, P2 und P4 mit LibreGUI; so hebt sich der Übungseffekt ungefähr auf.
 
 Die Aufgaben einzeln vorlegen, auf Papier. Die Zeit läuft vom Ende des Lesens
 bis zum Ergebnis.
@@ -118,9 +118,9 @@ Nur für die Testleitung.
 
 ## Protokoll
 
-Ein Blatt je Person. Kürzel: ____  Beginnt mit: Word / LibreGui
+Ein Blatt je Person. Kürzel: ____  Beginnt mit: Word / LibreGUI
 
-| Nr. | Word: Zeit | LibreGui: Zeit | gelöst (j/n) | erste Registerkarte | Stolperstellen, Zitate |
+| Nr. | Word: Zeit | LibreGUI: Zeit | gelöst (j/n) | erste Registerkarte | Stolperstellen, Zitate |
 |---|---|---|---|---|---|
 | 1 | | | | | |
 | 2 | | | | | |

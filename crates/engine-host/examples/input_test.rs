@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-// This file is part of LibreGui. You may use it under the terms of the
+// This file is part of LibreGUI. You may use it under the terms of the
 // MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
 //! Feasibility test for input: type, click and format, then read the text back.
@@ -161,7 +161,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     total.extend(settle(&events));
     let text = all_text(&document, &events)?;
     checks.check(
-        text.starts_with("»LibreGui"),
+        text.starts_with("»LibreGUI"),
         "mouse click moves the cursor",
     );
 

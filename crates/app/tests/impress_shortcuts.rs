@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-// This file is part of LibreGui. You may use it under the terms of the
+// This file is part of LibreGUI. You may use it under the terms of the
 // MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
 //! Real keyboard integration for Impress and its embedded show viewports.
@@ -232,7 +232,7 @@ fn f1_opens_localized_help_and_escape_closes_it() {
     let modified = editor(&mut harness).is_modified();
 
     press(&mut harness, Modifiers::NONE, Key::F1);
-    assert!(harness.query_by_label("LibreGui-Hilfe").is_some());
+    assert!(harness.query_by_label("LibreGUI-Hilfe").is_some());
     assert!(
         harness
             .query_by_label(
@@ -244,7 +244,7 @@ fn f1_opens_localized_help_and_escape_closes_it() {
 
     press(&mut harness, Modifiers::NONE, Key::Escape);
     harness.step();
-    assert!(harness.query_by_label("LibreGui-Hilfe").is_none());
+    assert!(harness.query_by_label("LibreGUI-Hilfe").is_none());
     assert_eq!(editor(&mut harness).is_modified(), modified);
 }
 

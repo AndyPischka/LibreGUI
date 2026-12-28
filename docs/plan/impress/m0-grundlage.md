@@ -26,7 +26,7 @@ pub fn part(&self) -> Result<i32, Error> {
 ```
 
 **So arbeitet es:** `attach()` sucht das Fenster der Klasse `SALCOMWND`, hängt kurz einen Hook
-an dessen Thread und lässt dort ein unsichtbares Fenster `LibreGuiJobs` anlegen. `run` schickt
+an dessen Thread und lässt dort ein unsichtbares Fenster `LibreGUIJobs` anlegen. `run` schickt
 die Aufgabe mit `PostMessageW` dorthin und wartet. Auf anderen Systemen ruft `run` direkt auf.
 
 **Test:** `cargo test --workspace`, also die ganze Writer-Suite.

@@ -1,7 +1,7 @@
 # Abgleich mit Word
 
 Stand: 27.12.2026. Verglichen wurde das Menüband des deutschen Word (Microsoft 365)
-mit LibreGui, Register für Register.
+mit LibreGUI, Register für Register.
 
 - **da**: vorhanden
 - **vereinfacht**: vorhanden, mit weniger Möglichkeiten als in Word

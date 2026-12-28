@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-# This file is part of LibreGui. You may use it under the terms of the
+# This file is part of LibreGUI. You may use it under the terms of the
 # MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
 open = Öffnen …
@@ -51,7 +51,7 @@ quit = Beenden
 help = Hilfe
     .keys = F1
     .hint = Öffnet die integrierte Hilfe.
-help-title = LibreGui-Hilfe
+help-title = LibreGUI-Hilfe
 help-body = Finde Befehle über das Menüband oder die Befehlssuche (Alt+Q). Mit Escape schließt du dieses Hilfefenster.
 repeat-find = Suche wiederholen
     .keys = Shift+F4
@@ -744,7 +744,7 @@ options-general = Allgemein
 options-save = Speichern
 options-language = Sprache
 options-quick = Schnellzugriff
-options-personal = LibreGui personalisieren
+options-personal = LibreGUI personalisieren
 options-interface = Benutzeroberfläche
 options-mini-toolbar = Minisymbolleiste für die Auswahl anzeigen
 options-ruler = Lineal anzeigen

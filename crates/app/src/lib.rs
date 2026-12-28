@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-// This file is part of LibreGui. You may use it under the terms of the
+// This file is part of LibreGUI. You may use it under the terms of the
 // MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
 //! The editor: commands, files, backups and the conversation with the engine.
@@ -4320,10 +4320,10 @@ impl Editor {
         self.show_viewports(ui);
 
         let title = if matches!(self.state, State::Empty) {
-            "LibreGui".to_owned()
+            "LibreGUI".to_owned()
         } else {
             let mark = if self.is_modified() { "* " } else { "" };
-            format!("{mark}{} – LibreGui", self.name())
+            format!("{mark}{} – LibreGUI", self.name())
         };
         if title != self.title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));

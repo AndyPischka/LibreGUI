@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-// This file is part of LibreGui. You may use it under the terms of the
+// This file is part of LibreGUI. You may use it under the terms of the
 // MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
 //! Files the engine reads and writes. LibreOffice keeps its file locked, so it
@@ -26,7 +26,7 @@ pub fn app_dir() -> PathBuf {
     } else {
         var("XDG_DATA_HOME").or_else(|| home(".local/share"))
     };
-    dir.unwrap_or_else(std::env::temp_dir).join("LibreGui")
+    dir.unwrap_or_else(std::env::temp_dir).join("LibreGUI")
 }
 
 /// A LibreOffice profile no other engine is using. LibreOffice does not allow

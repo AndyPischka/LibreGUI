@@ -4,7 +4,7 @@ Status: Entwurf, 2026-12-27. Umsetzung: [Umsetzungsplan](../plan/writer-gui.md).
 
 ## 1. Ziel
 
-Wer täglich mit Word arbeitet, soll in LibreGui ohne Einarbeitung weiterarbeiten
+Wer täglich mit Word arbeitet, soll in LibreGUI ohne Einarbeitung weiterarbeiten
 können: Befehle liegen dort, wo die Hand sie erwartet, heißen wie gewohnt und
 reagieren auf dieselben Tasten.
 
@@ -234,7 +234,7 @@ Regeln:
 - Neue Dokumente beginnen mit Rändern, Schriftgröße, Zeilenabstand und Vorlagen
   wie in Word. Die Werte werden an einem leeren Word-Dokument abgelesen.
 - **Schriften:** Aptos und Calibri liefern wir nicht mit. Fehlt eine Schrift, nennt
-  LibreGui die Ersatzschrift. Abweichende Umbrüche sind dann möglich.
+  LibreGUI die Ersatzschrift. Abweichende Umbrüche sind dann möglich.
 - Schließen mit ungespeicherten Änderungen fragt: Speichern, Nicht speichern,
   Abbrechen.
 - Regelmäßige Sicherungskopien; nach einem Absturz der Engine wird die letzte

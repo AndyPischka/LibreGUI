@@ -115,7 +115,7 @@ LOOKS = {"Red": (0xFFC7CE, 0x9C0006), "Yellow": (0xFFEB9C, 0x9C5700),
 def condition_simple(document, controller, arguments):
     back, color = LOOKS[arguments["Look"]]
     condition_add(document, controller, dict(
-        arguments, Style="LibreGui " + arguments["Look"], Back=back, Color=color))
+        arguments, Style="LibreGUI " + arguments["Look"], Back=back, Color=color))
 
 
 def condition_clear(document, controller, arguments):

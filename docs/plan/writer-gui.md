@@ -205,7 +205,7 @@ gespeichert. Word zeigt die Antwort im Thread, beide als erledigt und die neue
 
 - Kommentar- und Änderungslisten liest die Engine neu, sobald LibreOffice zur
   Ruhe gekommen ist; LibreOfficeKit meldet nicht jede Änderung.
-- Die Sprechblasen zeichnet LibreGui selbst; die Kommentarspalte, die
+- Die Sprechblasen zeichnet LibreGUI selbst; die Kommentarspalte, die
   LibreOffice in die Kacheln malt, wird abgeschnitten.
 - Wörter zählen, Thesaurus und der Grammatikdialog (P2) fehlen noch.
 

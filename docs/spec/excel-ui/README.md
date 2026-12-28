@@ -1,7 +1,7 @@
 # Referenz: Oberfläche von Microsoft Excel für Windows
 
-Nachschlagewerk für LibreGui. Beschrieben ist, **wie Excel aussieht und sich
-bedient**, mit dem Ziel Microsoft 365. Was LibreGui davon übernimmt, steht nicht
+Nachschlagewerk für LibreGUI. Beschrieben ist, **wie Excel aussieht und sich
+bedient**, mit dem Ziel Microsoft 365. Was LibreGUI davon übernimmt, steht nicht
 hier, sondern gehört in eine eigene Spezifikation.
 
 ## Kapitel

@@ -14,7 +14,7 @@
   </office:automatic-styles>
   <office:body>
     <office:text>
-      <text:h text:outline-level="1">LibreGui Machbarkeitstest</text:h>
+      <text:h text:outline-level="1">LibreGUI Machbarkeitstest</text:h>
       <text:p>Diese Seite wurde von LibreOfficeKit gerendert.</text:p>
       <text:p>Umlaute: äöüÄÖÜß, <text:span text:style-name="Bold">fett</text:span> und <text:span text:style-name="Red">rot</text:span>.</text:p>
     </office:text>

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-# This file is part of LibreGui. You may use it under the terms of the
+# This file is part of LibreGUI. You may use it under the terms of the
 # MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
 """Writes crates/app/src/glyphs.rs: which of Microsoft's Fluent icons stands for
@@ -454,7 +454,7 @@ for line in ICONS.split("\n"):
     else:
         missing.append(key)
 out = """// SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-// This file is part of LibreGui. You may use it under the terms of the
+// This file is part of LibreGUI. You may use it under the terms of the
 // MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
 // Written by tools/glyphs.py. The icons are Microsoft's Fluent System Icons,

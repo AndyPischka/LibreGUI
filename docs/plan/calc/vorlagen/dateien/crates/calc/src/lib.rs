@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
-// This file is part of LibreGui. You may use it under the terms of the
+// This file is part of LibreGUI. You may use it under the terms of the
 // MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
 //! The window of a spreadsheet: files, commands, the conversation with the
@@ -1587,7 +1587,7 @@ impl SheetEditor {
         self.dialogs(&ctx);
         self.questions(&ctx);
         let star = if self.is_modified() { "*" } else { "" };
-        let title = format!("{}{star} – LibreGui Calc", self.name());
+        let title = format!("{}{star} – LibreGUI Calc", self.name());
         if title != self.title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;

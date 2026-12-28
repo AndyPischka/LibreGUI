@@ -1,4 +1,4 @@
-# LibreGui
+# LibreGUI
 
 [English](README.md) | Deutsch
 
@@ -6,7 +6,7 @@
 
 **Vertraut wie Microsoft Office, frei wie LibreOffice, schnell und schlank.**
 
-LibreGui ist eine neue Oberfläche für die Office-Suite LibreOffice, geschrieben
+LibreGUI ist eine neue Oberfläche für die Office-Suite LibreOffice, geschrieben
 in Rust. Wer Word, PowerPoint und Excel kennt, soll ohne Umlernen mit freier
 Software weiterarbeiten können.
 
@@ -16,23 +16,23 @@ Software weiterarbeiten können.
   Herstellerbindung, und die mit offenen Dateiformaten arbeitet.
 - **Schnell und schlank:** eine native, aufgeräumte Oberfläche.
 
-LibreGui richtet sich an Umsteiger von Microsoft Office, an LibreOffice-Nutzer,
+LibreGUI richtet sich an Umsteiger von Microsoft Office, an LibreOffice-Nutzer,
 die sich eine modernere Oberfläche wünschen, und an Firmen und Behörden, die von
 Microsoft Office wegmigrieren wollen.
 
 ### Mit LibreOffice, nicht gegen LibreOffice
 
-LibreGui soll keine Konkurrenz zu LibreOffice sein, sondern es um eine moderne
+LibreGUI soll keine Konkurrenz zu LibreOffice sein, sondern es um eine moderne
 Oberfläche und weitere Funktionen ergänzen. Es ist ausdrücklich unser Wunsch,
-dass das LibreOffice-Projekt langfristig Teile von LibreGui übernimmt, sobald
+dass das LibreOffice-Projekt langfristig Teile von LibreGUI übernimmt, sobald
 sie reif genug sind.
 
-Deshalb hat das Projekt auch keinen eigenen Markennamen: LibreGui sagt schlicht,
+Deshalb hat das Projekt auch keinen eigenen Markennamen: LibreGUI sagt schlicht,
 was es ist, eine GUI für LibreOffice.
 
 ### Aufbau
 
-LibreGui baut die Office-Funktionen nicht neu: LibreOffice läuft als Engine ohne
+LibreGUI baut die Office-Funktionen nicht neu: LibreOffice läuft als Engine ohne
 eigene Oberfläche und wird über LibreOfficeKit (LOK) angesteuert, siehe
 [ADR 0001](docs/adr/0001-lok-frontend.md). Ziel ist die ganze Suite:
 
@@ -136,7 +136,7 @@ Seite einrichten, Link, Sprache, Tabelle einfügen, Suchen und Ersetzen mit „G
 zu“ und die Fragen beim Speichern. Solange ein Dialog offen ist, gehört ihm die
 Tastatur; Eingabe drückt den hervorgehobenen Knopf, Escape bricht ab.
 
-Fehlt dem Rechner eine Schrift, die das Dokument verlangt, nennt LibreGui sie
+Fehlt dem Rechner eine Schrift, die das Dokument verlangt, nennt LibreGUI sie
 und die Schrift, die stattdessen angezeigt wird. Beim Speichern in ein Format,
 das nicht alles behält, sagt es, was nicht erhalten bleibt. Wer in der
 Befehlssuche eine Word-Funktion sucht, die es hier nicht gibt, bekommt das
@@ -163,14 +163,14 @@ Bekannte Grenzen:
 
 Ein geöffnetes Dokument ist gesperrt: Andere Programme können es lesen, aber
 nicht ändern, umbenennen oder löschen. Ist es schon anderswo geöffnet, öffnet
-LibreGui es schreibgeschützt. Unter Linux und macOS sind solche Sperren nur
-Vereinbarungen; dafür legt LibreGui zusätzlich LibreOffices Sperrdatei
+LibreGUI es schreibgeschützt. Unter Linux und macOS sind solche Sperren nur
+Vereinbarungen; dafür legt LibreGUI zusätzlich LibreOffices Sperrdatei
 `.~lock.<Name>#` an, die auch LibreOffice beachtet. Hat ein anderes Programm die
 Datei trotzdem geändert, fragt Speichern nach, statt zu überschreiben.
 
 Die Engine arbeitet mit einer Kopie des Dokuments; Speichern ersetzt die Datei
 in einem Schritt, die Sperre wird nur dafür kurz gelöst. Sicherungen ungespeicherter Änderungen liegen unter
-`%LOCALAPPDATA%\LibreGui\backup` und werden beim nächsten Start angeboten.
+`%LOCALAPPDATA%\LibreGUI\backup` und werden beim nächsten Start angeboten.
 
 `cargo test` prüft auch Kacheln und Editor gegen das installierte LibreOffice;
 Bildschirmfotos landen in `out/`.
@@ -220,7 +220,7 @@ Rückmeldungen von LibreOffice. Das Dokument wird nicht gespeichert.
 - Ein wartender Lesevorgang auf der Standardeingabe kann das Laden eines
   Dokuments blockieren. Die Engine übernimmt die Pipe deshalb privat.
 - Zwei Prozesse dürfen sich kein Profil teilen, sonst stirbt der zweite. Jede
-  Engine nimmt ein freies aus `%LOCALAPPDATA%\LibreGui\profiles`.
+  Engine nimmt ein freies aus `%LOCALAPPDATA%\LibreGUI\profiles`.
 - `saveAs` lässt das Dokument als geändert gelten; erst die Option
   `TakeOwnership` setzt den Status zurück.
 - Eine geöffnete Datei ist für andere Schreibzugriffe gesperrt.
@@ -247,7 +247,7 @@ Die Header unter `crates/lok-sys/include` stammen aus
 
 ## Lizenz
 
-LibreGui steht wie Beiträge zu LibreOffice unter einer Doppellizenz. Du wählst
+LibreGUI steht wie Beiträge zu LibreOffice unter einer Doppellizenz. Du wählst
 selbst zwischen
 
 - der [Mozilla Public License 2.0](LICENSE) und
