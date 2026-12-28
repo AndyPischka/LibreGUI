@@ -1,6 +1,6 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+// SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
+// This file is part of LibreGui. You may use it under the terms of the
+// MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
 //! The icons of the commands: Microsoft's Fluent System Icons, a font under the
 //! MIT licence, and the letters Word draws for bold, italic and underline.

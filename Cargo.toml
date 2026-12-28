@@ -6,7 +6,7 @@ members = ["crates/*"]
 edition = "2024"
 version = "0.1.0"
 publish = false
-license = "MPL-2.0"
+license = "MPL-2.0 OR LGPL-3.0-or-later"
 
 [workspace.dependencies]
 # Upstream releases, see docs/adr/0002-egui.md.

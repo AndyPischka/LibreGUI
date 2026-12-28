@@ -1,6 +1,6 @@
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
+# This file is part of LibreGui. You may use it under the terms of the
+# MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
 """Writes crates/app/src/glyphs.rs: which of Microsoft's Fluent icons stands for
 which command or menu. Run with the path of FluentSystemIcons-Regular.json."""
@@ -453,9 +453,9 @@ for line in ICONS.split("\n"):
             break
     else:
         missing.append(key)
-out = """// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+out = """// SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
+// This file is part of LibreGui. You may use it under the terms of the
+// MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
 // Written by tools/glyphs.py. The icons are Microsoft's Fluent System Icons,
 // under the MIT licence in assets/.

@@ -1,6 +1,6 @@
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
+# This file is part of LibreGui. You may use it under the terms of the
+# MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
 # Opens the dialogs of the installed Excel one after the other and has watch.ps1
 # write down their contents. Also writes the context menus. Opens a visible

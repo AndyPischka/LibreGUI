@@ -3,7 +3,8 @@ name = "lok-sys"
 edition.workspace = true
 version.workspace = true
 publish.workspace = true
-license.workspace = true
+# Derived from the LibreOfficeKit headers, which are MPL 2.0 only.
+license = "MPL-2.0"
 
 [dependencies]
 libloading = "0.8"
