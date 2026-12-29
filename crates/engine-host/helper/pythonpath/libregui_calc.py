@@ -1090,9 +1090,8 @@ def source_name(document, table):
     return sheet + "!" + name_of(source)
 
 
-def pivot_layout(document, controller, table):
+def pivot_layout(document, sheet, table):
     """What the field list shows."""
-    sheet = sheet_of(controller)
     names = field_names(table)
     numeric = numeric_columns(document, table)
     places = name_places(sheet, table)
@@ -1279,14 +1278,13 @@ def pivot_look(document, sheet, table, captions):
             band(row, row).CharWeight = 150.0
 
 
-def pivot_build(document, sheet, place, source, layout, options, settings,
-                captions):
-    """Puts the table layout["Name"] at `place` anew, which keeps the order of
-    its fields. False if it would cover cells that are not empty."""
+def pivot_write(sheet, place, source, layout, options, settings, captions):
+    """Puts the table layout["Name"] onto a sheet that does not have it.
+    Everything that decides which cells it takes is set before it is put
+    there: LibreOffice 26.2 empties the cells of every state it passes
+    through."""
     name = layout["Name"]
     tables = sheet.DataPilotTables
-    if tables.hasByName(name):
-        tables.removeByName(name)
     descriptor = tables.createDataPilotDescriptor()
     descriptor.setSourceRange(source)
     fields = descriptor.DataPilotFields
@@ -1302,9 +1300,39 @@ def pivot_build(document, sheet, place, source, layout, options, settings,
         setattr(descriptor, key, value)
     if captions:
         descriptor.GrandTotalName = captions["Total"]
+
+    used = layout["Rows"] + layout["Columns"] + layout["Filters"]
+    for field_name, kept in settings.items():
+        if field_name not in used:
+            continue
+        field = fields.getByName(field_name)
+        for item in field.Items.ElementNames:
+            field.Items.getByName(item).IsHidden = item in kept["Hidden"]
+        for key, value in (("SortInfo", kept["Sort"]),
+                           ("RepeatItemLabels", kept["RepeatItemLabels"])):
+            if value is not None:
+                setattr(field, key, value)
+    for field_name in layout["Rows"]:
+        info = settings.get(field_name, {}).get("LayoutInfo")
+        if info is None:
+            # The layout of Excel for a new row field.
+            info = uno.createUnoStruct(
+                "com.sun.star.sheet.DataPilotFieldLayoutInfo")
+            info.LayoutMode = COMPACT
+        fields.getByName(field_name).LayoutInfo = info
+    for field_name in layout["Rows"] + layout["Columns"]:
+        field = fields.getByName(field_name)
+        kept = settings.get(field_name, {}).get("Subtotals")
+        automatic = enum("sheet.GeneralFunction", "AUTO")
+        field.Subtotals = ((kept or (automatic,)) if layout["Subtotals"]
+                           else ())
+        # Only what there is data for, as in Excel.
+        field.ShowEmpty = False
     tables.insertNewByName(name, place, descriptor)
 
     # The functions, in the order in which a column was put into the values.
+    # A column used twice has its second entry only now; no function changes
+    # which cells the table takes.
     waiting = {}
     for entry in entries(tables.getByName(name).getDataFields()):
         known = entry.Name.rstrip("*")
@@ -1316,43 +1344,126 @@ def pivot_build(document, sheet, place, source, layout, options, settings,
                 data.Function = enum("sheet.GeneralFunction", function)
                 break
 
-    used = layout["Rows"] + layout["Columns"] + layout["Filters"]
-    for field_name, kept in settings.items():
-        if field_name not in used:
-            continue
-        for item in kept["Hidden"]:
-            items = pivot_field(tables.getByName(name), field_name).Items
-            if items.hasByName(item):
-                items.getByName(item).IsHidden = True
-        for key, value in (("SortInfo", kept["Sort"]),
-                           ("RepeatItemLabels", kept["RepeatItemLabels"])):
-            if value is not None:
-                setattr(pivot_field(tables.getByName(name), field_name), key,
-                        value)
-    for field_name in layout["Rows"]:
-        info = settings.get(field_name, {}).get("LayoutInfo")
-        if info is None:
-            # The layout of Excel for a new row field.
-            info = uno.createUnoStruct(
-                "com.sun.star.sheet.DataPilotFieldLayoutInfo")
-            info.LayoutMode = COMPACT
-        pivot_field(tables.getByName(name), field_name).LayoutInfo = info
-    for field_name in layout["Rows"] + layout["Columns"]:
-        field = pivot_field(tables.getByName(name), field_name)
-        kept = settings.get(field_name, {}).get("Subtotals")
-        automatic = enum("sheet.GeneralFunction", "AUTO")
-        field.Subtotals = ((kept or (automatic,)) if layout["Subtotals"]
-                           else ())
-        # Only what there is data for, as in Excel.
-        field.ShowEmpty = False
 
-    # LibreOffice shows an error instead of covering something.
-    area = tables.getByName(name).OutputRange
-    start = sheet.getCellByPosition(place.Column, place.Row)
-    single = (area.StartColumn == area.EndColumn
-              and area.StartRow == area.EndRow)
-    if single and start.getError():
+def pivot_covers(sheet, area, own):
+    """Whether a table on `area` would take cells that are not empty, or cells
+    of another table; `own` are the cells of the table it replaces."""
+    for name in sheet.DataPilotTables.ElementNames:
+        other = sheet.DataPilotTables.getByName(name).OutputRange
+        if (other != own
+                and other.StartColumn <= area.EndColumn
+                and area.StartColumn <= other.EndColumn
+                and other.StartRow <= area.EndRow
+                and area.StartRow <= other.EndRow):
+            return True
+    block = sheet.getCellRangeByPosition(area.StartColumn, area.StartRow,
+                                         area.EndColumn, area.EndRow)
+    for down, line in enumerate(block.getFormulaArray()):
+        for right, formula in enumerate(line):
+            if formula and not (own and contains(
+                    own, area.StartColumn + right, area.StartRow + down)):
+                return True
+    return False
+
+
+def pivot_measure(document, place, source, layout, options, settings,
+                  captions):
+    """The cells the table would take at `place` with the data as they are
+    now. LibreOffice 26.2 empties whatever a table runs into, so this is found
+    out by building it in a document of its own, which is not shown: nothing
+    of it gets into this one or its undo history."""
+    context = uno.getComponentContext()
+    desktop = context.ServiceManager.createInstanceWithContext(
+        "com.sun.star.frame.Desktop", context)
+    hidden = PropertyValue()
+    hidden.Name, hidden.Value = "Hidden", True
+    trial = desktop.loadComponentFromURL("private:factory/scalc", "_blank", 0,
+                                         (hidden,))
+    try:
+        # What dates count from; entries are known by their formatted text.
+        trial.NullDate = document.NullDate
+        sheets = trial.Sheets
+        sheets.insertNewByName("data", 1)
+        original = document.Sheets.getByIndex(source.Sheet)
+        original = original.getCellRangeByPosition(
+            source.StartColumn, source.StartRow,
+            source.EndColumn, source.EndRow)
+        values = original.getDataArray()
+        data = sheets.getByName("data")
+        copy = data.getCellRangeByPosition(
+            0, 0, len(values[0]) - 1, len(values) - 1)
+        copy.setDataArray(values)
+        for cells in entries(original.getCellFormatRanges()):
+            if not cells.NumberFormat:
+                continue
+            form = document.NumberFormats.getByKey(cells.NumberFormat)
+            key = trial.NumberFormats.queryKey(form.FormatString, form.Locale,
+                                               False)
+            if key == -1:
+                key = trial.NumberFormats.addNew(form.FormatString,
+                                                 form.Locale)
+            at = cells.RangeAddress
+            data.getCellRangeByPosition(
+                at.StartColumn - source.StartColumn,
+                at.StartRow - source.StartRow,
+                at.EndColumn - source.StartColumn,
+                at.EndRow - source.StartRow).NumberFormat = key
+        sheet = sheets.getByIndex(0)
+        spot = sheet.getCellByPosition(place.Column, place.Row).CellAddress
+        pivot_write(sheet, spot, copy.RangeAddress, layout, options, settings,
+                    captions)
+        area = sheet.DataPilotTables.getByName(layout["Name"]).OutputRange
+        area.Sheet = place.Sheet
+        return area
+    finally:
+        trial.close(True)
+
+
+def pivot_reread(document, source, captions, own=None):
+    """Reads the data anew for every table made from `source` but `own`, which
+    all share what was read. False if one of them has no room to grow; then
+    nothing has changed."""
+    shared = []
+    for sheet in entries(document.Sheets):
+        for name in sheet.DataPilotTables.ElementNames:
+            table = sheet.DataPilotTables.getByName(name)
+            if table.getSourceRange() == source and name != own:
+                shared.append((sheet, name))
+    for sheet, name in shared:
+        table = sheet.DataPilotTables.getByName(name)
+        area = table.OutputRange
+        place = sheet.getCellByPosition(area.StartColumn,
+                                        area.StartRow).CellAddress
+        wanted = pivot_measure(document, place, source,
+                               *pivot_state(document, sheet, table), captions)
+        if pivot_covers(sheet, wanted, area):
+            return False
+    if shared:
+        sheet, name = shared[0]
+        sheet.DataPilotTables.getByName(name).refresh()
+        for sheet, name in shared:
+            pivot_look(document, sheet, sheet.DataPilotTables.getByName(name),
+                       captions)
+    return True
+
+
+def pivot_build(document, sheet, place, source, layout, options, settings,
+                captions):
+    """Puts the table layout["Name"] at `place`, anew if it is there. False if
+    it would cover cells that are not empty; then nothing has changed."""
+    name = layout["Name"]
+    tables = sheet.DataPilotTables
+    own = (tables.getByName(name).OutputRange if tables.hasByName(name)
+           else None)
+    write = (source, layout, options, settings, captions)
+    area = pivot_measure(document, place, *write)
+    # The new table reads the data anew only if no other holds older ones.
+    if (pivot_covers(sheet, area, own)
+            or not pivot_reread(document, source, captions, name)):
         return False
+    if own:
+        tables.removeByName(name)
+    pivot_write(sheet, place, *write)
     pivot_look(document, sheet, tables.getByName(name), captions)
     return True
 
@@ -1410,16 +1521,12 @@ def pivot_create(document, controller, arguments):
         address = target.RangeAddress
         sheet = document.Sheets.getByIndex(address.Sheet)
         start = sheet.getCellByPosition(address.StartColumn, address.StartRow)
-        # LibreOffice notices a conflict only after it has written its error
-        # into the first cell, so the cells of an empty table are looked at
-        # before.
-        cells = sheet.getCellRangeByPosition(
-            address.StartColumn, address.StartRow,
-            address.StartColumn, address.StartRow + 1)
-        if any(any(line) for line in cells.getFormulaArray()):
-            return {"Problem": "overlap"}
     number = 1
-    while sheet.DataPilotTables.hasByName("PivotTable" + str(number)):
+    # Table names count for the whole document.
+    taken = {name for index in range(document.Sheets.Count)
+             for name in document.Sheets.getByIndex(index)
+             .DataPilotTables.ElementNames}
+    while "PivotTable" + str(number) in taken:
         number += 1
     layout = {"Name": "PivotTable" + str(number), "Filters": [], "Columns": [],
               "Rows": [], "Values": [], "ValuesInRows": False,
@@ -1428,7 +1535,6 @@ def pivot_create(document, controller, arguments):
     options = {"ShowFilterButton": False}
     if not pivot_build(document, sheet, start.CellAddress, source, layout,
                        options, {}, arguments.get("Captions")):
-        sheet.DataPilotTables.removeByName(layout["Name"])
         if arguments["NewSheet"]:
             document.Sheets.removeByName(sheet.Name)
         return {"Problem": "overlap"}
@@ -1439,21 +1545,13 @@ def pivot_create(document, controller, arguments):
 
 def pivot_read(document, controller, arguments):
     table = pivot_at_cursor(controller)
-    return {"Table": pivot_layout(document, controller, table)
+    return {"Table": pivot_layout(document, sheet_of(controller), table)
             if table else None}
 
 
-def pivot_rebuild(document, controller, arguments, change):
-    """Builds the table anew after `change(layout, settings, options)`; puts
-    the old one back if the new one does not fit."""
-    name, captions = arguments["Name"], arguments.get("Captions")
-    sheet = sheet_of(controller)
-    table = pivot_table(controller, name)
-    area = table.OutputRange
-    start = sheet.getCellByPosition(area.StartColumn, area.StartRow)
-    place = start.CellAddress
-    before = table.getSourceRange()
-    layout = pivot_layout(document, controller, table)
+def pivot_state(document, sheet, table):
+    """What it takes to build `table` again: (layout, options, settings)."""
+    layout = pivot_layout(document, sheet, table)
     options = {key: getattr(table, key) for key in PIVOT_TABLE}
     # Only what stood in a line has settings worth keeping: a field that was a
     # value or unused would bring along "show items without data".
@@ -1463,14 +1561,23 @@ def pivot_rebuild(document, controller, arguments, change):
         # Only a row field keeps its layout; elsewhere it means nothing.
         if field not in layout["Rows"]:
             kept["LayoutInfo"] = None
-    old = (dict(layout), dict(options),
-           {key: dict(value) for key, value in settings.items()})
+    return layout, options, settings
+
+
+def pivot_rebuild(document, controller, arguments, change):
+    """Builds the table anew after `change(layout, settings, options)`; the old
+    one stays if the new one does not fit."""
+    name, captions = arguments["Name"], arguments.get("Captions")
+    sheet = sheet_of(controller)
+    table = pivot_table(controller, name)
+    area = table.OutputRange
+    start = sheet.getCellByPosition(area.StartColumn, area.StartRow)
+    place = start.CellAddress
+    before = table.getSourceRange()
+    layout, options, settings = pivot_state(document, sheet, table)
     source = change(layout, settings, options) or before
     if not pivot_build(document, sheet, place, source, layout, options,
                        settings, captions):
-        layout, options, settings = old
-        pivot_build(document, sheet, place, before, layout, options,
-                    settings, captions)
         return {"Problem": "overlap"}
     area = sheet.DataPilotTables.getByName(name).OutputRange
     cursor = range_of(controller, {}).RangeAddress
@@ -1539,20 +1646,17 @@ def pivot_item_set(document, controller, arguments):
             sort.Mode = 2  # by name
             kept["Sort"] = sort
 
-    # An entry that is hidden now stays hidden unless it is set to be shown.
-    if shown is not False:
-        field = pivot_field(table, wanted)
-        for item in entries(field.Items):
-            item.IsHidden = False
     return pivot_rebuild(document, controller, arguments, change)
 
 
 def pivot_refresh(document, controller, arguments):
-    table = pivot_table(controller, arguments["Name"])
-    table.refresh()
-    pivot_look(document, sheet_of(controller), table, arguments.get("Captions"))
+    name, captions = arguments["Name"], arguments.get("Captions")
+    source = pivot_table(controller, name).getSourceRange()
+    # New data may make a table grow.
+    if not pivot_reread(document, source, captions):
+        return {"Problem": "overlap"}
     select_anew(controller)
-    pivot_widen(sheet_of(controller), arguments["Name"])
+    pivot_widen(sheet_of(controller), name)
 
 
 def pivot_delete(document, controller, arguments):

@@ -157,6 +157,39 @@ pub fn expect(harness: &mut Gui<'_>, cell: &str, content: &str) {
     run_until(harness, content, |editor| editor.formula() == content);
 }
 
+/// The language of LibreOffice itself, "de" or "en", as opposed to the
+/// language of the window. The helper writes a formula with its English
+/// name, which every LibreOffice understands, and the formula bar shows the
+/// name in the language of the user interface. The probe works in Z100:Z102,
+/// which no test uses, and undoes what it wrote, so the document is as it was.
+#[track_caller]
+pub fn libreoffice_language(harness: &mut Gui<'_>) -> &'static str {
+    let back = editor(harness).address().to_owned();
+    put(harness, "Z100", "1");
+    put(harness, "Z101", "2");
+    go(harness, "Z102");
+    run(harness, "auto-average");
+    // The formula of the current cell is reported when the cursor moves.
+    go(harness, "Z102");
+    run_until(harness, "the language of LibreOffice", |editor| {
+        editor.formula().contains("AVERAGE") || editor.formula().contains("MITTELWERT")
+    });
+    let reported = editor(harness).formula();
+    let language = match reported {
+        "=MITTELWERT(Z100:Z101)" => "de",
+        "=AVERAGE(Z100:Z101)" => "en",
+        other => panic!("LibreOffice reports the probe formula as {other:?}"),
+    };
+    // Three entries went into the sheet; three undos take them out again.
+    for _ in 0..3 {
+        editor(harness).uno(".uno:Undo");
+    }
+    settle(harness);
+    go(harness, &back);
+    settle(harness);
+    language
+}
+
 /// Runs a command by its id and waits for LibreOffice.
 #[track_caller]
 pub fn run(harness: &mut Gui<'_>, id: &str) {

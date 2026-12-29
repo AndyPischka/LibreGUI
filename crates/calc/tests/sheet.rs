@@ -410,24 +410,28 @@ fn function_names_are_offered_while_typing() {
     }
     let (_files, mut harness) = new_document("suggest", "de");
     let harness = &mut harness;
+    // ABS is called so in German and in English, and no other name starts like
+    // it, so the order of LibreOffice's list does not matter.
     put(harness, "A1", "7");
     go(harness, "B1");
-    text(harness, "=summ");
+    text(harness, "=abs");
     settle(harness);
-    assert!(harness.query_by_label("SUMMEWENN").is_some());
+    assert!(harness.query_by_label("ABS").is_some());
     screenshot(harness, "calc-suggest.png");
     press(harness, Modifiers::NONE, Key::ArrowDown);
     press(harness, Modifiers::NONE, Key::ArrowUp);
     press(harness, Modifiers::NONE, Key::Tab);
     settle(harness);
     // The list is gone, the arguments are shown.
-    assert!(harness.query_by_label("SUMMEWENN").is_none());
-    assert!(harness.query_by_label_contains("SUMME(").is_some());
+    assert!(harness.query_by_label("ABS").is_none());
+    let hinted = harness.query_by_label_contains("ABS(").is_some();
     screenshot(harness, "calc-suggest-hint.png");
     text(harness, "A1)");
     press(harness, Modifiers::NONE, Key::Enter);
     settle(harness);
-    expect(harness, "B1", "=SUMME(A1)");
+    // The cell first: it tells what was taken over if the hint is missing.
+    expect(harness, "B1", "=ABS(A1)");
+    assert!(hinted, "no arguments were shown after Tab");
 
     // Escape closes the list and keeps the cell; a double click takes a name.
     go(harness, "C1");
@@ -462,9 +466,9 @@ fn function_names_are_offered_while_typing() {
 
     // Nothing is offered for plain text.
     go(harness, "D1");
-    text(harness, "sum");
+    text(harness, "abs");
     settle(harness);
-    assert!(harness.query_by_label("SUMMEWENN").is_none());
+    assert!(harness.query_by_label("ABS").is_none());
 }
 
 #[test]
