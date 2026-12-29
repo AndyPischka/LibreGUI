@@ -46,6 +46,7 @@ pub mod theme;
 mod thumbnails;
 mod tiles;
 mod view;
+pub mod window;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::TryRecvError;
@@ -315,6 +316,8 @@ pub struct Editor {
     orphans: Vec<Orphan>,
     /// The orphan now open, kept until the document is saved or dropped.
     recovered: Option<Orphan>,
+    /// Opens windows for new documents. Without it they replace this one.
+    windows: Option<window::Opener>,
     /// A recovered backup that a newer save has overtaken, kept until that file
     /// has opened.
     superseded: Option<Orphan>,
@@ -496,6 +499,7 @@ impl Editor {
             orphans: backup::orphans(&backups),
             session: session.ok(),
             recovered: None,
+            windows: None,
             superseded: None,
             backup_delay: (2.0, 30.0),
             notice: None,
@@ -570,6 +574,11 @@ impl Editor {
     /// The slide being edited, counted from 0.
     pub fn current_slide(&self) -> u32 {
         self.thumbnails.current
+    }
+
+    /// How to open another window, for new documents.
+    pub fn open_new_in(&mut self, windows: window::Opener) {
+        self.windows = Some(windows);
     }
 
     pub fn open(&mut self, path: PathBuf) {
@@ -786,8 +795,8 @@ impl Editor {
 
     /// Opens a deck of the sidebar by its id, or closes the sidebar.
     pub fn open_deck(&mut self, id: Option<&str>) {
-        self.settings.sidebar = id.map(str::to_owned);
-        self.settings.save();
+        self.settings
+            .change(|settings| settings.sidebar = id.map(str::to_owned));
     }
 
     /// The decks of the sidebar that fit the document and the view.
@@ -920,6 +929,9 @@ impl Editor {
 
     fn request(&mut self, action: Action) {
         self.flush_notes();
+        if self.open_in_window(&action) {
+            return;
+        }
         // Recovery is already marked unsaved while Loading or Failed. Never
         // let a new action delete its only backup without an explicit answer.
         if self.is_modified() {
@@ -927,6 +939,26 @@ impl Editor {
         } else {
             self.perform(action);
         }
+    }
+
+    /// A new document leaves the one shown alone and gets a window of its own,
+    /// as in Word. `false` if this window is the one to show it.
+    fn open_in_window(&mut self, action: &Action) -> bool {
+        let start = match action {
+            Action::New(DocKind::Text) => window::Start::Text,
+            Action::New(DocKind::Slides) => window::Start::Slides,
+            Action::NewDesign(name) => window::Start::Design(name.clone()),
+            _ => return false,
+        };
+        let vacant = matches!(self.state, State::Empty | State::Failed(_)) && !self.is_modified();
+        let Some(open) = self.windows.as_mut().filter(|_| !vacant) else {
+            return false;
+        };
+        if let Err(error) = open(&start) {
+            let error = error.to_string();
+            self.notice = Some(self.texts.with("new-window-failed", "detail", &error));
+        }
+        true
     }
 
     fn perform(&mut self, action: Action) {
@@ -3160,16 +3192,16 @@ impl Editor {
             }
             Gui::ToggleRibbon => self.ribbon.hidden ^= true,
             Gui::DarkMode => {
-                self.settings.dark ^= true;
-                self.format.dark = self.settings.dark;
-                self.settings.save();
+                let dark = !self.settings.dark;
+                self.settings.change(|settings| settings.dark = dark);
+                self.format.dark = dark;
                 theme::apply(&self.ctx, self.settings.dark);
             }
             Gui::Ruler => {
                 self.ruler_due = Some(self.ctx.input(|i| i.time));
-                self.settings.ruler ^= true;
-                self.format.ruler = self.settings.ruler;
-                self.settings.save();
+                let ruler = !self.settings.ruler;
+                self.settings.change(|settings| settings.ruler = ruler);
+                self.format.ruler = ruler;
             }
             Gui::Search => self.palette.focus = true,
             Gui::ShowComments => self.format.comments ^= true,
@@ -3346,8 +3378,8 @@ impl Editor {
             Gui::ViewNotes => {
                 self.flush_notes();
                 self.notes_visible ^= true;
-                self.settings.notes = self.notes_visible;
-                self.settings.save();
+                let notes = self.notes_visible;
+                self.settings.change(|settings| settings.notes = notes);
             }
             Gui::ViewNotesPage => {
                 self.flush_notes();
@@ -3720,7 +3752,10 @@ impl Editor {
 
     /// As the specification has it: a PDF, handed to the system to print.
     fn print(&mut self) {
-        let directory = engine_host::app_dir().join("print");
+        // One directory for each window: two of them may print "Untitled".
+        let directory = engine_host::app_dir()
+            .join("print")
+            .join(std::process::id().to_string());
         if std::fs::create_dir_all(&directory).is_err() {
             return;
         }

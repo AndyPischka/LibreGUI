@@ -9,9 +9,11 @@
 
 use std::path::PathBuf;
 
+use app::window::Start;
+
 fn main() -> eframe::Result {
-    let argument = std::env::args_os().nth(1);
-    if argument.as_deref().is_some_and(|a| a == app::ENGINE_FLAG) {
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    if arguments.first().is_some_and(|a| a == app::ENGINE_FLAG) {
         engine_host::serve();
     }
     let program = std::env::current_exe().map_err(|e| eframe::Error::AppCreation(e.into()))?;
@@ -22,11 +24,18 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             let texts = app::Texts::from_system();
             let mut editor = app::Editor::new(&cc.egui_ctx, engine, texts, app::backup_dir());
-            match argument {
-                Some(path) => editor.open(PathBuf::from(path)),
-                // Like Word, but recovery is asked about first.
-                None => editor.new_document(),
+            match Start::from_arguments(&arguments) {
+                Some(Start::Text) => editor.new_document(),
+                Some(Start::Slides) => editor.new_presentation(),
+                Some(Start::Design(name)) => editor.new_presentation_from_design(&name),
+                None => match arguments.first() {
+                    Some(path) => editor.open(PathBuf::from(path)),
+                    // Like Word, but recovery is asked about first.
+                    None => editor.new_document(),
+                },
             }
+            // Only now: the first document belongs in this window.
+            editor.open_new_in(app::window::opener(program));
             Ok(Box::new(editor))
         }),
     )

@@ -91,6 +91,15 @@ impl Settings {
         *self = Self::load(std::mem::take(&mut self.store));
     }
 
+    /// Changes one setting here and in the file, keeping what other windows
+    /// have saved there.
+    pub fn change(&mut self, change: impl Fn(&mut Settings)) {
+        change(self);
+        let mut saved = Self::load(self.store.clone());
+        change(&mut saved);
+        saved.save();
+    }
+
     pub fn save(&self) {
         if let Some(directory) = self.store.parent() {
             let _ = fs::create_dir_all(directory);
@@ -99,5 +108,24 @@ impl Settings {
         if let Err(e) = fs::write(&self.store, text) {
             eprintln!("{}: {e}", self.store.display());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_keeps_what_another_window_saved() {
+        let directory =
+            std::env::temp_dir().join(format!("libregui-settings-{}", std::process::id()));
+        let store = directory.join("settings.json");
+        let mut first = Settings::load(store.clone());
+        let mut second = Settings::load(store.clone());
+        first.change(|settings| settings.dark = true);
+        second.change(|settings| settings.ruler = true);
+        let saved = Settings::load(store);
+        assert!(saved.dark && saved.ruler);
+        fs::remove_dir_all(directory).unwrap();
     }
 }

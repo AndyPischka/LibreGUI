@@ -163,6 +163,9 @@ enum State {
     Failed(String),
 }
 
+/// Opens another window with a new workbook.
+pub type WindowOpener = Box<dyn FnMut() -> std::io::Result<()>>;
+
 /// What waits until unsaved changes have been dealt with.
 #[derive(Clone)]
 enum After {
@@ -272,6 +275,8 @@ pub struct SheetEditor {
     /// The PDF that is to be opened once it is written.
     printing: Option<PathBuf>,
     open_file: Box<dyn FnMut(&Path)>,
+    /// Opens windows for new workbooks. Without it they replace this one.
+    windows: Option<WindowOpener>,
     /// Until when what is pasted is to be taken as values only.
     values_until: Option<f64>,
     settings: Settings,
@@ -349,6 +354,7 @@ impl SheetEditor {
             tab_colors: HashMap::new(),
             printing: None,
             open_file: Box::new(app::open_with_system),
+            windows: None,
             values_until: None,
             settings,
             focused: false,
@@ -470,8 +476,23 @@ impl SheetEditor {
 
     // --- Files -----------------------------------------------------------
 
+    /// How to open another window, for new workbooks.
+    pub fn open_new_in(&mut self, windows: WindowOpener) {
+        self.windows = Some(windows);
+    }
+
     pub fn new_document(&mut self) {
-        self.request(After::New);
+        // A new workbook leaves the one shown alone, as in Excel.
+        let vacant = matches!(self.state, State::Empty | State::Failed(_)) && !self.is_modified();
+        match self.windows.as_mut().filter(|_| !vacant) {
+            Some(open) => {
+                if let Err(error) = open() {
+                    let error = error.to_string();
+                    self.notice = Some(self.texts.with("new-window-failed", "detail", &error));
+                }
+            }
+            None => self.request(After::New),
+        }
     }
 
     pub fn open(&mut self, path: PathBuf) {
@@ -730,7 +751,10 @@ impl SheetEditor {
     }
 
     fn print(&mut self) {
-        let directory = engine_host::app_dir().join("print");
+        // One directory for each window: two of them may print "Untitled".
+        let directory = engine_host::app_dir()
+            .join("print")
+            .join(std::process::id().to_string());
         if let Err(e) = std::fs::create_dir_all(&directory) {
             eprintln!("{}: {e}", directory.display());
             return;
@@ -1972,8 +1996,8 @@ impl SheetEditor {
 
     /// Opens a deck of the sidebar by its id, or closes the sidebar.
     pub fn open_deck(&mut self, id: Option<&str>) {
-        self.settings.sidebar = id.map(str::to_owned);
-        self.settings.save();
+        self.settings
+            .change(|settings| settings.sidebar = id.map(str::to_owned));
     }
 
     /// The pictures the Gallery deck shows.

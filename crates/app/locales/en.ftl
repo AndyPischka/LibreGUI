@@ -7,6 +7,7 @@ open = Open …
     .hint = Opens an existing document.
     .tip = O
 open-hint = Open a document (Ctrl+O) or drop it here
+new-window-failed = The new window could not be opened: { $detail }
 new = New
     .keys = Ctrl+N
     .search = blank document
