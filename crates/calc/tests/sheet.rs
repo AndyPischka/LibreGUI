@@ -407,24 +407,34 @@ fn function_names_are_offered_while_typing() {
     }
     let (_files, mut harness) = new_document("suggest", "de");
     let harness = &mut harness;
+    // The names offered while typing are those of LibreOffice's user interface.
+    let (prefix, suggested, accepted) = if libreoffice_language(harness) == "de" {
+        ("summ", "SUMMEWENN", "SUMME")
+    } else {
+        ("sum", "SUMIF", "SUM")
+    };
     put(harness, "A1", "7");
     go(harness, "B1");
-    text(harness, "=summ");
+    text(harness, &format!("={prefix}"));
     settle(harness);
-    assert!(harness.query_by_label("SUMMEWENN").is_some());
+    assert!(harness.query_by_label(suggested).is_some());
     screenshot(harness, "calc-suggest.png");
     press(harness, Modifiers::NONE, Key::ArrowDown);
     press(harness, Modifiers::NONE, Key::ArrowUp);
     press(harness, Modifiers::NONE, Key::Tab);
     settle(harness);
     // The list is gone, the arguments are shown.
-    assert!(harness.query_by_label("SUMMEWENN").is_none());
-    assert!(harness.query_by_label_contains("SUMME(").is_some());
+    assert!(harness.query_by_label(suggested).is_none());
+    assert!(
+        harness
+            .query_by_label_contains(&format!("{accepted}("))
+            .is_some()
+    );
     screenshot(harness, "calc-suggest-hint.png");
     text(harness, "A1)");
     press(harness, Modifiers::NONE, Key::Enter);
     settle(harness);
-    expect(harness, "B1", "=SUMME(A1)");
+    expect(harness, "B1", &format!("={accepted}(A1)"));
 
     // Escape closes the list and keeps the cell; a double click takes a name.
     go(harness, "C1");
@@ -461,5 +471,5 @@ fn function_names_are_offered_while_typing() {
     go(harness, "D1");
     text(harness, "sum");
     settle(harness);
-    assert!(harness.query_by_label("SUMMEWENN").is_none());
+    assert!(harness.query_by_label(suggested).is_none());
 }

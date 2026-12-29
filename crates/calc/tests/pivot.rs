@@ -151,6 +151,12 @@ fn fields_are_dragged_and_keep_their_order() {
     }
     let (files, mut harness) = empty("pivot-drag");
     let harness = &mut harness;
+    // The heading over the row fields is written by LibreOffice itself.
+    let rows = if libreoffice_language(harness) == "de" {
+        "Zeilenbeschriftungen"
+    } else {
+        "Row Labels"
+    };
     tick(harness, "Ort");
     tick(harness, "Zahl");
     // Jahr is summed at first; dragged in front of Ort, it makes rows.
@@ -160,7 +166,11 @@ fn fields_are_dragged_and_keep_their_order() {
     // Both row fields share a column, as in the compact layout of Excel.
     assert_eq!(
         cells(harness, "AB", 3..=5),
-        ["Zeilenbeschriftungen|Summe von Zahl", "2025|3", "x|1"]
+        [
+            format!("{rows}|Summe von Zahl"),
+            "2025|3".to_owned(),
+            "x|1".to_owned()
+        ]
     );
     choose(harness, "Zeilen: Jahr", "Nach unten");
     screenshot(harness, "calc-pivot-compact.png");

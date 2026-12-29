@@ -175,10 +175,16 @@ fn subtotals() {
     }
     let (_files, mut harness) = table("k09", "Ort\tZahl\nx\t1\nx\t2\ny\t4\n");
     let harness = &mut harness;
+    // LibreOffice writes the formula in the language of its user interface.
+    let subtotal = if libreoffice_language(harness) == "de" {
+        "TEILERGEBNIS"
+    } else {
+        "SUBTOTAL"
+    };
     go(harness, "A2");
     fill_in(harness, "subtotals", "");
     assert_eq!(editor(harness).notice(), None);
-    expect(harness, "B4", "=TEILERGEBNIS(9;$B$2:$B$3)");
+    expect(harness, "B4", &format!("={subtotal}(9;$B$2:$B$3)"));
     go(harness, "A2");
     run(harness, "subtotals-remove");
     expect(harness, "B4", "4");
@@ -302,9 +308,15 @@ fn functions_of_neighbours() {
     }
     let (_files, mut harness) = table("k17", "1\n3\n");
     let harness = &mut harness;
+    // The helper writes the English name; shown is the name of the interface.
+    let average = if libreoffice_language(harness) == "de" {
+        "MITTELWERT"
+    } else {
+        "AVERAGE"
+    };
     go(harness, "A3");
     run(harness, "auto-average");
-    expect(harness, "A3", "=MITTELWERT(A1:A2)");
+    expect(harness, "A3", &format!("={average}(A1:A2)"));
 }
 
 #[test]
@@ -365,17 +377,23 @@ fn inserting_a_function() {
     }
     let (_files, mut harness) = table("k21", "1\n2\n");
     let harness = &mut harness;
+    // The dialog offers the names of LibreOffice's user interface.
+    let sum = if libreoffice_language(harness) == "de" {
+        "SUMME"
+    } else {
+        "SUM"
+    };
     go(harness, "B1");
     run(harness, "functions");
     run_until(harness, "dialog", |e| e.has_dialog());
     settle(harness);
-    text(harness, "SUMME");
+    text(harness, sum);
     screenshot(harness, "calc-k21.png");
     click_label(harness, "OK");
     text(harness, "A1:A2)");
     press(harness, Modifiers::NONE, Key::Enter);
     settle(harness);
-    expect(harness, "B1", "=SUMME(A1:A2)");
+    expect(harness, "B1", &format!("={sum}(A1:A2)"));
 }
 
 #[test]
@@ -400,8 +418,17 @@ fn outlines_and_their_details() {
     if !installed() {
         return;
     }
-    let (files, mut harness) = table("ap7-outline", "1\n2\n=SUMME(A1:A2)\n");
+    let (files, mut harness) = new_document("ap7-outline", "de");
     let harness = &mut harness;
+    // Pasted text is taken as if it had been typed, so the name must be
+    // the one of LibreOffice's user interface.
+    let sum = if libreoffice_language(harness) == "de" {
+        "SUMME"
+    } else {
+        "SUM"
+    };
+    editor(harness).paste_text(&format!("1\n2\n={sum}(A1:A2)\n"));
+    settle(harness);
     go(harness, "A1");
     run(harness, "outline-auto");
     let xml = saved(harness, &files);
