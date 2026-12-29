@@ -1364,7 +1364,11 @@ impl Editor {
         if matches!(edit, Edit::ContextMenu { .. }) {
             self.spelling.clear();
         }
-        if input::changes_content(&edit, self.kind) {
+        // In Impress, Tab outside a text only selects the next object.
+        let selects = self.kind == DocKind::Slides
+            && !self.view.cursor_active
+            && matches!(edit, Edit::Key { character: 9, .. });
+        if input::changes_content(&edit, self.kind) && !selects {
             self.mark_changed();
             self.schedule_panes();
         }
@@ -4559,6 +4563,20 @@ mod tests {
         editor.state = State::Open((100, 100));
         editor.kind = DocKind::Slides;
         editor
+    }
+
+    #[test]
+    fn tab_marks_a_presentation_only_when_it_types() {
+        let mut editor = copy_editor("tab");
+        let tab = Edit::Key {
+            character: 9,
+            code: 1282,
+        };
+        editor.edit(tab.clone());
+        assert!(!editor.is_modified(), "Tab selects the next object");
+        editor.view.cursor_active = true;
+        editor.edit(tab);
+        assert!(editor.is_modified(), "Tab types into a text");
     }
 
     fn copy_finished(
