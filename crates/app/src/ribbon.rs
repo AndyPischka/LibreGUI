@@ -877,6 +877,7 @@ impl Group {
                     &[C(Small, "ruler")],
                     &[C(Small, "formatting-marks")],
                     &[C(Small, "navigation")],
+                    &[C(Small, "sidebar")],
                 ],
                 &[&[C(Small, "dark-mode")], &[C(Small, "toggle-ribbon")]],
             ],
@@ -1110,7 +1111,11 @@ impl Group {
             Group::SlideNew => &[&[&[NewSlide]]],
             Group::SlideMasterViews => &[&[&[C(Big, "view-master")]]],
             Group::SlideShowHide => &[
-                &[&[C(Small, "grid-visible")], &[C(Small, "guides-visible")]],
+                &[
+                    &[C(Small, "grid-visible")],
+                    &[C(Small, "guides-visible")],
+                    &[C(Small, "sidebar")],
+                ],
                 &[&[C(Big, "view-notes")]],
             ],
             Group::SlideZoom => &[
@@ -1264,6 +1269,24 @@ fn groups(tab: Tab, kind: DocKind) -> &'static [Group] {
     }
 }
 
+/// What the sidebar shows as properties of the selection.
+fn property_groups(format: &Formatting, kind: DocKind) -> &'static [Group] {
+    use Group as G;
+    match kind {
+        DocKind::Text if format.at_image() => &[G::Wrap, G::Arrange],
+        DocKind::Text if format.in_table() => {
+            &[G::Font, G::Paragraph, G::Alignment, G::TableBorders]
+        }
+        DocKind::Text => &[G::Font, G::Paragraph, G::PageSetup],
+        DocKind::Slides => match format.context.as_str() {
+            "Draw" | "Graphic" | "MultiObject" => &[G::ObjectSize, G::SlideArrange, G::FormStyles],
+            "DrawText" => &[G::SlideFont, G::SlideParagraph, G::ObjectSize],
+            "Table" => &[G::SlideFont, G::SlideParagraph, G::SlideTableCells],
+            _ => &[G::Slides, G::SlideSize],
+        },
+    }
+}
+
 /// One step of shrinking. Steps apply in order until the ribbon fits.
 #[derive(Clone, Copy)]
 enum Step {
@@ -1343,6 +1366,8 @@ struct Draw<'a> {
     /// Current helper data, supplied only by the slide-aware ribbon entry point.
     slide_info: Option<&'a SlideInfo>,
     helper_missing: bool,
+    /// Rows wrap and columns stand below each other, as in the sidebar.
+    narrow: bool,
     out: &'a mut Vec<Cmd>,
 }
 
@@ -1373,6 +1398,7 @@ impl Ribbon {
             kind,
             slide_info: None,
             helper_missing: false,
+            narrow: false,
             out,
         };
         let mut tabs = match kind {
@@ -1429,7 +1455,13 @@ impl Ribbon {
                     DocKind::Text => "save-docx",
                     DocKind::Slides => "save-pptx",
                 });
-                ids.extend(["export-pdf", "print", "close-document", "options"]);
+                ids.extend([
+                    "export-pdf",
+                    "print",
+                    "close-document",
+                    "extensions",
+                    "options",
+                ]);
                 for id in ids {
                     draw.entry(ui, id);
                 }
@@ -1532,6 +1564,7 @@ impl Ribbon {
             kind,
             slide_info,
             helper_missing,
+            narrow: false,
             out,
         };
         // Below the smallest shape the ribbon scrolls.
@@ -1546,6 +1579,83 @@ impl Ribbon {
                 }
             });
         });
+    }
+
+    /// The properties deck of the sidebar: the groups that fit what is
+    /// selected, one below the other.
+    #[allow(clippy::too_many_arguments)]
+    /// The Transitions deck: every effect by name, and the timing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn transitions(
+        &self,
+        ui: &mut Ui,
+        texts: &Texts,
+        format: &Formatting,
+        kind: DocKind,
+        slide_info: &SlideInfo,
+        helper_missing: bool,
+        tips: &mut Tips,
+        out: &mut Vec<Cmd>,
+    ) {
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+        ui.spacing_mut().item_spacing.y = 3.0;
+        let mut draw = Draw {
+            tab: self.tab,
+            tips,
+            level: Level::Off,
+            texts,
+            format,
+            kind,
+            slide_info: Some(slide_info),
+            helper_missing,
+            narrow: true,
+            out,
+        };
+        for id in TRANSITIONS {
+            draw.item(ui, C(Small, id), 0);
+        }
+        ui.separator();
+        ui.strong(texts.get(Group::TransitionTiming.key()));
+        draw.contents(ui, Group::TransitionTiming, 0);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn properties(
+        &self,
+        ui: &mut Ui,
+        texts: &Texts,
+        format: &Formatting,
+        kind: DocKind,
+        slide_info: &SlideInfo,
+        helper_missing: bool,
+        tips: &mut Tips,
+        out: &mut Vec<Cmd>,
+    ) {
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+        ui.spacing_mut().item_spacing.y = 3.0;
+        let mut draw = Draw {
+            tab: self.tab,
+            tips,
+            level: Level::Off,
+            texts,
+            format,
+            kind,
+            slide_info: Some(slide_info),
+            helper_missing,
+            narrow: true,
+            out,
+        };
+        for &group in property_groups(format, kind) {
+            egui::CollapsingHeader::new(texts.get(group.key()))
+                .id_salt(group.key())
+                .default_open(true)
+                .show(ui, |ui| {
+                    draw.contents(ui, group, 0);
+                    if group.launcher().is_some() {
+                        draw.caption(ui, group, ui.available_width(), "");
+                    }
+                });
+        }
     }
 
     /// The fewest steps with which the measured groups fit into `available`.
@@ -1586,6 +1696,7 @@ impl Ribbon {
             kind,
             slide_info: None,
             helper_missing: false,
+            narrow: false,
             out,
         };
         ui.horizontal(|ui| {
@@ -1682,6 +1793,23 @@ impl Draw<'_> {
     }
 
     fn contents(&mut self, ui: &mut Ui, group: Group, tiles: usize) {
+        if self.narrow {
+            let big = |item: &Item| matches!(item, C(Big, _) | M(Big, ..) | NewSlide);
+            let rows: Vec<&[Item]> = group
+                .columns()
+                .iter()
+                .flat_map(|column| column.iter().copied())
+                .collect();
+            // Big buttons stand beside each other rather than each in a line.
+            for row in rows.chunk_by(|a, b| a.iter().all(big) && b.iter().all(big)) {
+                ui.horizontal_wrapped(|ui| {
+                    for &item in row.iter().copied().flatten() {
+                        self.item(ui, item, tiles);
+                    }
+                });
+            }
+            return;
+        }
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for column in group.columns() {
@@ -1752,6 +1880,7 @@ impl Draw<'_> {
         match command.id {
             "portrait" => !self.format.is_landscape(),
             "ruler" => self.format.ruler,
+            "sidebar" => self.format.sidebar,
             "dark-mode" => self.format.dark,
             "show-comments" => self.format.comments,
             "view-outline" => self.format.outline_pane,
@@ -2671,6 +2800,7 @@ mod tests {
             kind,
             slide_info: Some(&info),
             helper_missing,
+            narrow: false,
             out: &mut out,
         };
         draw.is_possible(commands::command(id))

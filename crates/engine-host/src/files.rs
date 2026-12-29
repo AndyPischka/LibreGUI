@@ -17,6 +17,10 @@ use std::time::Duration;
 
 /// The directory for this program's per-user data.
 pub fn app_dir() -> PathBuf {
+    // Tests keep profiles and extensions apart from the user's.
+    if let Some(dir) = std::env::var_os("LIBREGUI_DATA") {
+        return dir.into();
+    }
     let var = |name| std::env::var_os(name).map(PathBuf::from);
     let home = |rest| var("HOME").map(|home| home.join(rest));
     let dir = if cfg!(windows) {

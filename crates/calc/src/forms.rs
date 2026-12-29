@@ -411,29 +411,6 @@ pub static NAME_REMOVE: Form = Form {
     done: "",
 };
 
-pub static PIVOT: Form = Form {
-    title: "pivot",
-    read: "",
-    run: "pivot",
-    fixed: "{}",
-    fields: &[
-        f("Rows", "pivot-rows", Kind::Text, "\"\""),
-        f("Columns", "pivot-columns", Kind::Text, "\"\""),
-        f("Values", "pivot-values", Kind::Text, "\"\""),
-        f(
-            "Function",
-            "pivot-function",
-            Kind::Choice(&[
-                ("SUM", "pivot-sum"),
-                ("COUNT", "pivot-count"),
-                ("AVERAGE", "pivot-average"),
-            ]),
-            "\"SUM\"",
-        ),
-    ],
-    done: "",
-};
-
 pub static LINK: Form = Form {
     title: "link",
     read: "",

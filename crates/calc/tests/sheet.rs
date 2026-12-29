@@ -7,7 +7,8 @@
 mod common;
 
 use common::*;
-use eframe::egui::{Key, Modifiers, pos2, vec2};
+use eframe::egui::{Event, Key, Modifiers, PointerButton, pos2, vec2};
+use egui_kittest::kittest::Queryable as _;
 
 #[test]
 fn typing_selecting_and_saving() {
@@ -397,4 +398,68 @@ fn icons_of_context_menus_can_be_turned_off() {
     click_label(harness, "OK");
     let settings = std::fs::read_to_string(files.join("settings.json")).unwrap();
     assert!(settings.contains("\"context_icons\": false"), "{settings}");
+}
+
+#[test]
+fn function_names_are_offered_while_typing() {
+    if !installed() {
+        return;
+    }
+    let (_files, mut harness) = new_document("suggest", "de");
+    let harness = &mut harness;
+    put(harness, "A1", "7");
+    go(harness, "B1");
+    text(harness, "=summ");
+    settle(harness);
+    assert!(harness.query_by_label("SUMMEWENN").is_some());
+    screenshot(harness, "calc-suggest.png");
+    press(harness, Modifiers::NONE, Key::ArrowDown);
+    press(harness, Modifiers::NONE, Key::ArrowUp);
+    press(harness, Modifiers::NONE, Key::Tab);
+    settle(harness);
+    // The list is gone, the arguments are shown.
+    assert!(harness.query_by_label("SUMMEWENN").is_none());
+    assert!(harness.query_by_label_contains("SUMME(").is_some());
+    screenshot(harness, "calc-suggest-hint.png");
+    text(harness, "A1)");
+    press(harness, Modifiers::NONE, Key::Enter);
+    settle(harness);
+    expect(harness, "B1", "=SUMME(A1)");
+
+    // Escape closes the list and keeps the cell; a double click takes a name.
+    go(harness, "C1");
+    text(harness, "=mi");
+    settle(harness);
+    press(harness, Modifiers::NONE, Key::Escape);
+    settle(harness);
+    assert!(harness.query_by_label("MIN").is_none());
+    text(harness, "n");
+    press(harness, Modifiers::NONE, Key::Escape);
+    settle(harness);
+    go(harness, "C1");
+    text(harness, "=max");
+    settle(harness);
+    let name = harness.get_by_label("MAXA").rect().center();
+    // Both clicks in one frame: the steps of a test are too far apart.
+    let button = |pressed| Event::PointerButton {
+        pos: name,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    event(harness, Event::PointerMoved(name));
+    let clicks = [button(true), button(false), button(true), button(false)];
+    harness.input_mut().events.extend(clicks);
+    harness.step();
+    settle(harness);
+    text(harness, "A1)");
+    press(harness, Modifiers::NONE, Key::Enter);
+    settle(harness);
+    expect(harness, "C1", "=MAXA(A1)");
+
+    // Nothing is offered for plain text.
+    go(harness, "D1");
+    text(harness, "sum");
+    settle(harness);
+    assert!(harness.query_by_label("SUMMEWENN").is_none());
 }

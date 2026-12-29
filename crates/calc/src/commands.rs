@@ -42,6 +42,10 @@ pub enum Own {
     Paste,
     PasteValues,
     Options,
+    /// Shows or hides the sidebar.
+    Sidebar,
+    /// The Extension Manager.
+    Extensions,
     /// "Format Cells" with this tab in front.
     FormatCells(usize),
     FontStep {
@@ -59,6 +63,14 @@ pub enum Own {
     /// A chart of the kind the helper knows, such as "column".
     Chart(&'static str),
     StackedChart(&'static str),
+    PivotCreate,
+    PivotRefresh,
+    PivotDelete,
+    PivotSource,
+    PivotFields,
+    /// Grand totals of rows and of columns.
+    PivotGrand(bool, bool),
+    PivotSubtotals(bool),
 }
 
 pub struct Command {
@@ -86,6 +98,8 @@ pub static COMMANDS: &[Command] = &[
     c("export-pdf", Do(O::ExportPdf)),
     c("close-document", Do(O::Close)),
     c("options", Do(O::Options)),
+    c("extensions", Do(O::Extensions)),
+    c("sidebar", Do(O::Sidebar)),
     // Home: clipboard
     c("paste", Do(O::Paste)),
     c("cut", Do(O::Cut)),
@@ -233,7 +247,17 @@ pub static COMMANDS: &[Command] = &[
     c("name-remove", Dialog(&forms::NAME_REMOVE)),
     c("chart-doughnut", Do(O::Chart("doughnut"))),
     c("chart-radar", Do(O::Chart("radar"))),
-    c("pivot", Dialog(&forms::PIVOT)),
+    c("pivot", Do(O::PivotCreate)),
+    c("pivot-refresh", Do(O::PivotRefresh)),
+    c("pivot-delete", Do(O::PivotDelete)),
+    c("pivot-source", Do(O::PivotSource)),
+    c("pivot-fields", Do(O::PivotFields)),
+    c("pivot-grand-on", Do(O::PivotGrand(true, true))),
+    c("pivot-grand-off", Do(O::PivotGrand(false, false))),
+    c("pivot-grand-rows", Do(O::PivotGrand(true, false))),
+    c("pivot-grand-columns", Do(O::PivotGrand(false, true))),
+    c("pivot-subtotals-show", Do(O::PivotSubtotals(true))),
+    c("pivot-subtotals-hide", Do(O::PivotSubtotals(false))),
     c("style-default", Ask("style_apply", r#"{"Style":"Default"}"#)),
     c("style-good", Ask("style_apply", r#"{"Style":"Good"}"#)),
     c("style-neutral", Ask("style_apply", r#"{"Style":"Neutral"}"#)),

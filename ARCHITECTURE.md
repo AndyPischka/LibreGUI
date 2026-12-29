@@ -38,6 +38,10 @@ reasons are in [ADR 0006](docs/adr/0006-calc.md), the plan is in
   command search read it.
 - `i18n.rs` and `locales/` hold all texts.
 - Views that only paint (`sorter.rs`, `show.rs`) stay free of engine calls.
+- `sidebar.rs` is the frame of the sidebar; `decks.rs` gathers what `app` and
+  `calc` share, from the `deck_*.rs` files and `extension_panels.rs`. They exchange JSON with the helper through
+  `Request::Sidebar` and `Reply::Sidebar`
+  ([ADR 0007](docs/adr/0007-sidebar-and-extensions.md)).
 
 ## Invariants
 

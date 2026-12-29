@@ -18,6 +18,7 @@ use protocol::{CalcRequest, DocKind, Edit, MouseKind, PaneKind, Reply, Request};
 mod calc;
 
 pub use lok::ignore_display_scaling;
+pub mod extensions;
 mod files;
 mod helper;
 mod inspect;
@@ -29,6 +30,7 @@ pub use files::{DesignThumbnail, app_dir, presentation_design_thumbnail, present
 use files::{Profile, WorkDir};
 use review::Review;
 use slides::Slides;
+pub use slides::decode_png;
 
 #[cfg(windows)]
 const DEFAULT_PROGRAM: &str = r"C:\Program Files\LibreOffice\program";
@@ -147,6 +149,9 @@ fn run() -> Result<(), Box<dyn Error>> {
             let helper = Instant::now();
             if let Err(e) = helper::install(&program, &profile.directory) {
                 eprintln!("engine: helper extension: {e}");
+            }
+            if let Err(e) = extensions::sync(&program, &profile.directory, &extensions::store()) {
+                eprintln!("engine: extensions: {e}");
             }
             trace("helper install", helper);
             let office = Instant::now();
@@ -270,6 +275,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                         | Request::FormulaSource { .. }
                         | Request::Formula { .. }
                         | Request::PaneData { .. }
+                        | Request::Sidebar { .. }
                         // Switching sheets or calling the helper must not
                         // take what is typed to another sheet.
                         | Request::Calc {
@@ -641,6 +647,18 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                 })
             }
+            Input::Request(Request::Sidebar { doc, action }) => {
+                current(&open, doc).map(|document| {
+                    let arguments = serde_json::json!({
+                        "Action": {"type": "string", "value": action},
+                    });
+                    let command = c"libregui:sidebar";
+                    let json = ask_with(document, &work, command, &arguments.to_string())
+                        // The GUI waits for an answer to every question.
+                        .unwrap_or_else(|| unanswered(&action));
+                    Reply::Sidebar { doc, json }
+                })
+            }
             Input::Request(Request::PaneData {
                 doc,
                 pane,
@@ -917,6 +935,15 @@ fn paste_contents(
 }
 
 /// Asks the helper extension, which answers through a file.
+/// The request given back as its answer, marked as failed.
+fn unanswered(action: &str) -> String {
+    let mut answer: serde_json::Value = serde_json::from_str(action).unwrap_or_default();
+    if let Some(object) = answer.as_object_mut() {
+        object.insert("Error".into(), "LibreOffice did not answer".into());
+    }
+    answer.to_string()
+}
+
 fn ask(document: &lok::Document, work: &WorkDir, command: &std::ffi::CStr) -> Option<String> {
     ask_with(document, work, command, "{}")
 }

@@ -18,6 +18,7 @@ pub struct Formatting {
     /// App-owned presentation panes, chosen by the user rather than UNO state.
     pub outline_pane: bool,
     pub selection_pane: bool,
+    pub sidebar: bool,
     /// By command name without ".uno:".
     pub states: HashMap<String, String>,
     /// Such as "Text", "Table" or "Graphic".

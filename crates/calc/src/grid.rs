@@ -37,6 +37,9 @@ const GRAB: f32 = 4.0;
 const HANDLE: f32 = 6.0;
 /// Edge of the buttons of filters and lists at 100 %, in points.
 const BUTTON: f32 = 20.0;
+/// Edge of the arrows that LibreOffice draws into filtered headings at 100 %,
+/// which ours cover together with their frame.
+const ARROW: f32 = 19.0;
 const DOUBLE_CLICK: f64 = 0.4;
 const ACCENT: Color32 = Color32::from_rgb(16, 124, 65);
 
@@ -64,8 +67,23 @@ pub enum Action {
         index: usize,
         column: i32,
     },
+    /// The arrow of a field of a PivotTable was clicked: place in
+    /// [`Grid::pivot_buttons`].
+    PivotList(usize),
     /// The list button beside the active cell was clicked.
     Choose,
+}
+
+/// The cell with the arrow of a field of a PivotTable.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PivotButton {
+    pub table: String,
+    /// One, or all row fields behind the one arrow of the compact layout.
+    pub fields: Vec<String>,
+    /// Some entries are hidden.
+    pub filtered: bool,
+    pub column: i32,
+    pub row: i32,
 }
 
 /// Where the filter buttons are.
@@ -76,6 +94,8 @@ pub struct Filter {
     pub row: i32,
     pub first: i32,
     pub last: i32,
+    /// The columns that have a condition.
+    pub filtered: Vec<i32>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -134,10 +154,13 @@ pub struct Grid {
     /// The text cursor while a cell is edited, in twips.
     pub caret: Option<Area>,
     pub editing: bool,
+    /// Where the text cursor was drawn, while a cell is edited.
+    pub caret_at: Option<Rect>,
     pub filters: Vec<Filter>,
     /// The pivot tables of the sheet. Their cells open lists of LibreOffice
     /// when clicked, which would block it, so clicks only move the cursor.
     pub pivots: Vec<Range>,
+    pub pivot_buttons: Vec<PivotButton>,
     /// Right edge and top of the list button, in twips.
     pub choice: Option<Area>,
     /// The end of the used cells, in twips.
@@ -176,8 +199,10 @@ impl Default for Grid {
             blocks: Vec::new(),
             caret: None,
             editing: false,
+            caret_at: None,
             filters: Vec::new(),
             pivots: Vec::new(),
+            pivot_buttons: Vec::new(),
             choice: None,
             used: (0, 0),
             reveal: false,
@@ -216,6 +241,7 @@ impl Grid {
         self.in_flight.clear();
         self.filters.clear();
         self.pivots.clear();
+        self.pivot_buttons.clear();
         self.choice = None;
         self.drag = None;
         self.told.1 = None;
@@ -513,6 +539,9 @@ impl Grid {
         self.paint_tiles(&painter, &panes, doc, send);
         self.paint_selection(ui, &painter, &panes);
         self.paint_headers(ui, &painter, whole, cells);
+        if !self.editing {
+            self.caret_at = None;
+        }
 
         let mut actions = Vec::new();
         self.mouse(ui, &response, cells, &mut actions);
@@ -687,9 +716,10 @@ impl Grid {
         Some(Rect::from_center_size(rect.max, Vec2::splat(HANDLE)))
     }
 
-    fn paint_selection(&self, ui: &Ui, painter: &egui::Painter, panes: &[Pane]) {
+    fn paint_selection(&mut self, ui: &Ui, painter: &egui::Painter, panes: &[Pane]) {
         for pane in panes {
             let painter = painter.with_clip_rect(pane.rect);
+            self.paint_buttons(&painter, pane);
             let several = self.range.is_none_or(|r| r.first != r.last);
             if !self.editing {
                 for block in self.selection() {
@@ -721,6 +751,9 @@ impl Grid {
             if let Some(caret) = self.caret.filter(|_| self.editing) {
                 let mut rect = self.on_screen(pane, self.block_of(&caret));
                 rect.set_width(1.5);
+                if pane.rect.contains(rect.center()) {
+                    self.caret_at = Some(rect);
+                }
                 if ui.input(|i| i.time).rem_euclid(1.06) < 0.53 {
                     painter.rect_filled(rect, 0.0, Color32::BLACK);
                 }
@@ -750,6 +783,33 @@ impl Grid {
         }
         if self.frozen.1 > 0 {
             painter.hline(whole.x_range(), main.rect.top(), line);
+        }
+    }
+
+    /// Flat arrows as in Excel, for filters and PivotTables.
+    fn paint_buttons(&self, painter: &egui::Painter, pane: &Pane) {
+        let filters = self.filters.iter().flat_map(|f| {
+            (f.first..=f.last).map(move |column| (column, f.row, f.filtered.contains(&column)))
+        });
+        let pivots = self
+            .pivot_buttons
+            .iter()
+            .map(|b| (b.column, b.row, b.filtered));
+        for (column, row, filtered) in filters.chain(pivots) {
+            let one = Range {
+                first: (column, row),
+                last: (column, row),
+            };
+            let cell = self.on_screen(pane, self.block(&one));
+            // Nothing in a hidden column or row.
+            if cell.width() < 1.0 || cell.height() < 1.0 {
+                continue;
+            }
+            let edge = ARROW * self.zoom;
+            let place = Rect::from_min_max(cell.max - vec2(edge, edge), cell.max);
+            if pane.rect.intersects(place) {
+                arrow_button(painter, place, filtered);
+            }
         }
     }
 
@@ -1013,6 +1073,8 @@ impl Grid {
                     .any(|button| button.contains(at))
                 {
                     actions.push(Action::Choose);
+                } else if let Some(index) = self.pivot_button_at(cells, at, column, row) {
+                    actions.push(Action::PivotList(index));
                 } else if self.pivots.iter().any(|p| p.contains(column, row)) {
                     actions.push(Action::Select(cell_name(column, row)));
                 } else {
@@ -1109,6 +1171,17 @@ impl Grid {
             .unwrap_or((index, index))
     }
 
+    fn pivot_button_at(&self, cells: Rect, at: Pos2, column: i32, row: i32) -> Option<usize> {
+        let index = self
+            .pivot_buttons
+            .iter()
+            .position(|b| b.row == row && b.column == column)?;
+        let cell = self.cell_rect(cells, column, row);
+        // Larger than LibreOffice draws it: a miss would block the engine.
+        let edge = BUTTON * self.zoom.max(1.0);
+        (cell.right() - at.x < edge && cell.bottom() - at.y < edge).then_some(index)
+    }
+
     fn filter_at(&self, cells: Rect, at: Pos2, column: i32, row: i32) -> Option<usize> {
         let index = self
             .filters
@@ -1118,6 +1191,28 @@ impl Grid {
         // Larger than LibreOffice draws it: a miss would block the engine.
         let edge = BUTTON * self.zoom.max(1.0);
         (cell.right() - at.x < edge && cell.bottom() - at.y < edge).then_some(index)
+    }
+}
+
+/// The arrow of a heading; a funnel once something is hidden.
+fn arrow_button(painter: &egui::Painter, place: Rect, filtered: bool) {
+    painter.rect_filled(place, 0.0, Color32::WHITE);
+    let line = Stroke::new(1.0, Color32::from_gray(190));
+    painter.rect_stroke(place.shrink(1.5), 3.0, line, StrokeKind::Inside);
+    let unit = place.width() / ARROW;
+    let at = |x: f32, y: f32| place.center() + vec2(x, y) * unit;
+    if filtered {
+        let funnel = [(-4.5, -4.0), (4.5, -4.0), (1.0, 0.0), (-1.0, 0.0)];
+        let funnel = funnel.map(|(x, y)| at(x, y)).to_vec();
+        painter.add(egui::Shape::convex_polygon(funnel, ACCENT, Stroke::NONE));
+        painter.line_segment(
+            [at(0.0, -0.5), at(0.0, 4.0)],
+            Stroke::new(2.0 * unit, ACCENT),
+        );
+    } else {
+        let stroke = Stroke::new(1.5 * unit, Color32::from_gray(70));
+        let chevron = vec![at(-3.5, -1.5), at(0.0, 2.0), at(3.5, -1.5)];
+        painter.add(egui::Shape::line(chevron, stroke));
     }
 }
 

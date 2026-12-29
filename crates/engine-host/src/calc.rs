@@ -116,6 +116,8 @@ impl State {
             callback::CELL_CURSOR => vec![CalcReply::Cell(cell(text))],
             callback::CELL_ADDRESS => vec![CalcReply::Address(text.to_owned())],
             callback::CELL_FORMULA => vec![CalcReply::Formula(text.to_owned())],
+            callback::CALC_FUNCTION_LIST => vec![CalcReply::Functions(text.to_owned())],
+            callback::TOOLTIP => vec![CalcReply::Tooltip(text.to_owned())],
             callback::CELL_AUTO_FILL_AREA => vec![CalcReply::FillHandle(payload::area(text))],
             callback::VALIDITY_LIST_BUTTON => vec![CalcReply::Choice(choice(text))],
             callback::SET_PART

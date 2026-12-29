@@ -7,13 +7,16 @@
 
 mod backup;
 mod commands;
+mod deck_functions;
 mod filter;
 mod format;
 mod forms;
 mod functions;
 mod grid;
 mod lines;
+mod pivot;
 mod ribbon;
+mod suggest;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -21,6 +24,7 @@ use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant, SystemTime};
 
 use app::Texts;
+use app::decks::Decks;
 use app::dialogs::{self, Answer, Shape};
 use app::engine::Engine;
 use app::input::Translator;
@@ -34,11 +38,13 @@ use serde_json::{Map, Value, json};
 
 use backup::{Orphan, Session};
 use commands::{Command, Own, Run, command};
+use deck_functions::FunctionsDeck;
 use filter::Popup;
 use format::FormatCells;
-use functions::Functions;
+use functions::{Function, Functions};
 use grid::{Action, Filter, Grid, ZOOM_MAX, ZOOM_MIN};
 use ribbon::{Draw, Ribbon};
+use suggest::Suggest;
 
 const LANGUAGES: [(&str, &str); 2] = [
     ("en", include_str!("../locales/en.ftl")),
@@ -135,8 +141,17 @@ enum Want {
     Filters,
     FilterValues,
     Functions,
+    /// The functions for the deck of the sidebar.
+    FunctionList,
     /// What the engine does not report: tab colours and two switches.
     Sheets,
+    /// The table under the cursor, for the field list.
+    Pivot,
+    /// What "Create PivotTable" is to start with; or the name of the table
+    /// whose source is to be changed.
+    PivotSource(Option<(String, String)>),
+    /// A PivotTable has been created or changed.
+    PivotDone,
     /// The entries of a validation are to be shown at this place.
     Choices(egui::Pos2),
 }
@@ -162,6 +177,7 @@ enum Dialog {
     Form(forms::Open),
     FormatCells(Box<FormatCells>),
     Functions(Functions),
+    Pivot(pivot::Create),
     /// New name for the sheet named first.
     Rename(String, String, bool),
     /// Icons in context menus; and whether the dialog is new.
@@ -243,6 +259,14 @@ pub struct SheetEditor {
     /// When to ask for the filter buttons again.
     filters_due: Option<f64>,
     translator: Translator,
+    suggest: Suggest,
+    /// Whether a cell was edited in the last frame.
+    was_editing: bool,
+    /// The field list, while the cursor is in a PivotTable.
+    pivot: Option<pivot::Pane>,
+    /// The cells of that table.
+    pivot_at: Option<lines::Range>,
+    pivot_closed: bool,
     /// The colour of each sheet's tab that has one.
     tab_colors: HashMap<String, i32>,
     /// The PDF that is to be opened once it is written.
@@ -255,6 +279,11 @@ pub struct SheetEditor {
     focused: bool,
     /// Where the cells were in the last frame.
     cells: egui::Rect,
+    decks: Decks,
+    functions_deck: FunctionsDeck,
+    /// Asked for when the Functions deck is first shown.
+    function_list: Option<Vec<Function>>,
+    functions_asked: bool,
 }
 
 impl SheetEditor {
@@ -301,6 +330,7 @@ impl SheetEditor {
             dark: false,
             ribbon: Ribbon {
                 tab: 0,
+                left: 0,
                 hidden: false,
             },
             dialog: None,
@@ -311,6 +341,11 @@ impl SheetEditor {
             heard: Instant::now(),
             filters_due: None,
             translator: Translator::default(),
+            suggest: Suggest::default(),
+            was_editing: false,
+            pivot: None,
+            pivot_at: None,
+            pivot_closed: false,
             tab_colors: HashMap::new(),
             printing: None,
             open_file: Box::new(app::open_with_system),
@@ -318,6 +353,10 @@ impl SheetEditor {
             settings,
             focused: false,
             cells: egui::Rect::ZERO,
+            decks: Decks::default(),
+            functions_deck: FunctionsDeck::default(),
+            function_list: None,
+            functions_asked: false,
         }
     }
 
@@ -524,6 +563,9 @@ impl SheetEditor {
         self.choices = None;
         self.asked.clear();
         self.filters_due = None;
+        self.decks = Decks::default();
+        self.function_list = None;
+        self.functions_asked = false;
         if self.engine.is_none() {
             match Engine::start(&self.program, self.ctx.clone()) {
                 Ok(engine) => {
@@ -880,6 +922,10 @@ impl SheetEditor {
                 doc, width, height, ..
             } if doc == current => self.grid.used = (width, height),
             Reply::Calc { doc, reply } if doc == current => self.handle_calc(reply),
+            Reply::Sidebar { doc, json } if doc == current => {
+                self.decks.receive(&self.ctx, &json);
+                self.ctx.request_repaint();
+            }
             Reply::Invalidated { doc, area, .. } if doc == current => self.grid.invalidate(area),
             Reply::Cursor { doc, area } if doc == current => self.grid.caret = Some(area),
             Reply::Selection { doc, areas } if doc == current => self.grid.blocks = areas,
@@ -979,6 +1025,8 @@ impl SheetEditor {
             }
             CalcReply::Formula(formula) => self.formula = formula,
             CalcReply::Choice(button) => self.grid.choice = button,
+            CalcReply::Functions(payload) => self.suggest.listed(&payload),
+            CalcReply::Tooltip(payload) => self.suggest.usage(&payload),
             // We draw and drag the square ourselves.
             CalcReply::FillHandle(_) => {}
             CalcReply::Refused { title } => {
@@ -1044,12 +1092,34 @@ impl SheetEditor {
                 self.grid.pivots = pivots
                     .filter_map(|range| lines::parse_range(range.as_str()?))
                     .collect();
+                let buttons = result["Buttons"].as_array().into_iter().flatten();
+                self.grid.pivot_buttons = buttons
+                    .filter_map(|button| {
+                        Some(grid::PivotButton {
+                            table: button[0].as_str()?.to_owned(),
+                            fields: button[1]
+                                .as_array()?
+                                .iter()
+                                .filter_map(|name| name.as_str().map(str::to_owned))
+                                .collect(),
+                            filtered: button[4].as_bool().unwrap_or_default(),
+                            column: i32::try_from(button[2].as_i64()?).ok()?,
+                            row: i32::try_from(button[3].as_i64()?).ok()?,
+                        })
+                    })
+                    .collect();
                 let filters = result["Filters"].as_array().into_iter().flatten();
                 self.grid.filters = filters
                     .map(|filter| Filter {
                         range: filter["Range"].as_str().unwrap_or_default().to_owned(),
                         row: number(&filter["Row"]),
                         first: number(&filter["First"]),
+                        filtered: filter["Filtered"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(number)
+                            .collect(),
                         last: number(&filter["Last"]),
                     })
                     .collect();
@@ -1057,11 +1127,38 @@ impl SheetEditor {
             Want::Functions => {
                 self.dialog = Some(Dialog::Functions(Functions::new(result)));
             }
+            Want::FunctionList => self.function_list = Some(functions::parse(result)),
             Want::Choices(at) => {
                 let values = result["Values"].as_array().into_iter().flatten();
                 let values = values.filter_map(|v| v.as_str().map(str::to_owned));
                 let values: Vec<String> = values.collect();
                 self.choices = (!values.is_empty()).then_some((at, values));
+            }
+            Want::Pivot => {
+                let search = self.pivot.take().map(|pane| pane.search);
+                self.pivot = pivot::Table::read(&result["Table"]).map(|table| pivot::Pane {
+                    table,
+                    search: search.unwrap_or_default(),
+                });
+            }
+            Want::PivotSource(change) => {
+                let dialog = match change {
+                    Some((name, source)) => pivot::Create::new(source, Some(name)),
+                    None => {
+                        let source = result["Source"].as_str().unwrap_or_default();
+                        pivot::Create::new(source.to_owned(), None)
+                    }
+                };
+                self.dialog = Some(Dialog::Pivot(dialog));
+            }
+            Want::PivotDone => {
+                if let Some(problem) = result["Problem"].as_str() {
+                    let message = format!("pivot-problem-{problem}");
+                    self.notice = Some(self.texts.get(&message));
+                }
+                self.filters_changed();
+                self.refresh_sheets();
+                self.ask("pivot_read", &json!({}), Want::Pivot);
             }
             Want::FilterValues => {
                 if let Some(popup) = &mut self.popup {
@@ -1080,9 +1177,19 @@ impl SheetEditor {
                 name: name.to_owned(),
                 arguments,
             }),
-            Act::Ask { name, arguments } => {
+            Act::Ask {
+                name,
+                mut arguments,
+            } => {
                 self.mark_changed();
-                self.ask(name, &arguments, Want::Nothing);
+                let want = if name.starts_with("pivot_") {
+                    // The helper writes these into the table.
+                    arguments["Captions"] = pivot::captions(&self.texts);
+                    Want::PivotDone
+                } else {
+                    Want::Nothing
+                };
+                self.ask(name, &arguments, want);
                 if name == "sheet_color" {
                     self.refresh_sheets();
                 }
@@ -1155,13 +1262,47 @@ impl SheetEditor {
                 self.settings.reload();
                 self.dialog = Some(Dialog::Options(self.settings.context_icons, true));
             }
+            Own::Sidebar => {
+                let open = self.settings.sidebar.is_none();
+                self.open_deck(open.then_some("properties"));
+            }
             // The rest needs a document.
             _ if !open => {}
+            Own::Extensions => self.decks.open_manager(),
             Own::Save => self.save(),
             Own::SaveAs => self.save_as(),
             Own::ExportPdf => self.export_pdf(),
             Own::Print => self.print(),
             Own::Functions => self.ask("functions", &json!({}), Want::Functions),
+            Own::PivotCreate => {
+                self.pivot_closed = false;
+                self.ask("pivot_source", &json!({}), Want::PivotSource(None));
+            }
+            Own::PivotRefresh => {
+                if let Some(pane) = &self.pivot {
+                    let arguments = json!({"Name": pane.table.name});
+                    self.perform(Act::ask("pivot_refresh", arguments));
+                }
+            }
+            Own::PivotDelete => {
+                if let Some(pane) = &self.pivot {
+                    let arguments = json!({"Name": pane.table.name});
+                    self.perform(Act::ask("pivot_delete", arguments));
+                }
+            }
+            Own::PivotSource => {
+                if let Some(pane) = &self.pivot {
+                    let change = (pane.table.name.clone(), pane.table.source.clone());
+                    let want = Want::PivotSource(Some(change));
+                    self.ask("pivot_source", &json!({}), want);
+                }
+            }
+            Own::PivotFields => self.pivot_closed = !self.pivot_closed,
+            Own::PivotGrand(rows, columns) => self.change_pivot(|table| {
+                table.row_grand = rows;
+                table.column_grand = columns;
+            }),
+            Own::PivotSubtotals(on) => self.change_pivot(|table| table.subtotals = on),
             Own::Cut => self.edit(Edit::Cut),
             Own::Copy => self.edit(Edit::Copy),
             Own::Paste => self.ctx.send_viewport_cmd(ViewportCommand::RequestPaste),
@@ -1242,6 +1383,7 @@ impl SheetEditor {
                 self.perform(Act::ask("size", arguments));
             }
             Action::Filter { index, column } => self.open_filter(index, column),
+            Action::PivotList(index) => self.open_pivot_list(index),
             Action::Choose => self.choose(),
         }
     }
@@ -1252,9 +1394,46 @@ impl SheetEditor {
         };
         let at = self.cell_rect(column, filter.row).left_bottom();
         let popup = Popup::new(filter, column, at);
-        let question = popup.question();
+        let (name, question) = popup.question();
         self.popup = Some(popup);
-        self.ask("filter_values", &question, Want::FilterValues);
+        self.ask(name, &question, Want::FilterValues);
+    }
+
+    fn open_pivot_list(&mut self, index: usize) {
+        let Some(button) = self.grid.pivot_buttons.get(index).cloned() else {
+            return;
+        };
+        let cell = self.cell_rect(button.column, button.row);
+        let popup = Popup::pivot(button.table, button.fields, cell.left_bottom());
+        let (name, question) = popup.question();
+        self.popup = Some(popup);
+        self.ask(name, &question, Want::FilterValues);
+    }
+
+    /// The field list follows the cursor.
+    fn follow_pivot(&mut self) {
+        let at = self.grid.cell.and_then(|cell| {
+            let holds = |p: &&lines::Range| p.contains(cell.column, cell.row);
+            self.grid.pivots.iter().find(holds).copied()
+        });
+        // While a cell is edited there is none; leave things as they are.
+        if self.grid.editing || at == self.pivot_at {
+            return;
+        }
+        self.pivot_at = at;
+        if at.is_some() {
+            self.ask("pivot_read", &json!({}), Want::Pivot);
+        } else {
+            self.pivot = None;
+        }
+    }
+
+    /// Sends the layout of the field list.
+    fn change_pivot(&mut self, change: impl FnOnce(&mut pivot::Table)) {
+        let Some(pane) = &mut self.pivot else { return };
+        change(&mut pane.table);
+        let arguments = pane.table.arguments();
+        self.perform(Act::ask("pivot_change", arguments));
     }
 
     /// The list of the active cell: a filter, or what the validation allows.
@@ -1278,6 +1457,7 @@ impl SheetEditor {
             || self.popup.is_some()
             || self.choices.is_some()
             || !self.orphans.is_empty()
+            || self.decks.busy()
     }
 
     fn keys(&mut self, ctx: &egui::Context) {
@@ -1307,7 +1487,11 @@ impl SheetEditor {
 
     /// Keys, clipboard and input method while the sheet has the keyboard.
     fn typed(&mut self, ui: &Ui) {
+        let mut events = Vec::new();
         for event in ui.input(|i| i.events.clone()) {
+            events.extend(self.suggest.follow(event, self.grid.editing));
+        }
+        for event in events {
             if let Event::Key {
                 key,
                 pressed: true,
@@ -1590,8 +1774,13 @@ impl SheetEditor {
         self.show_choices(ctx);
         if let Some(popup) = &mut self.popup {
             let mut out = Vec::new();
-            if !popup.show(ctx, &self.texts, &mut out) {
+            let open = popup.show(ctx, &self.texts, &mut out);
+            let question = std::mem::take(&mut popup.ask_again).then(|| popup.question());
+            if !open {
                 self.popup = None;
+            }
+            if let Some((name, question)) = question {
+                self.ask(name, &question, Want::FilterValues);
             }
             for act in out {
                 self.perform(act);
@@ -1620,12 +1809,20 @@ impl SheetEditor {
                 let mut name = None;
                 let keep = dialog.show(ctx, &self.texts, &mut name);
                 if let Some(name) = name {
-                    self.formula_typed = Some(format!("={name}("));
-                    self.show_formula = true;
-                    self.focus_formula = true;
+                    self.begin_function(&name);
                 }
                 keep
             }
+            Some(Dialog::Pivot(create)) => match create.show(ctx, &self.texts) {
+                None => true,
+                Some(asked) => {
+                    if let Some((name, arguments)) = asked {
+                        self.pivot_closed = false;
+                        self.perform(Act::ask(name, arguments));
+                    }
+                    false
+                }
+            },
             Some(Dialog::Options(icons, fresh)) => {
                 let shape = Shape::new(self.texts.get("options-title"), 360.0);
                 let first = std::mem::take(fresh);
@@ -1766,6 +1963,133 @@ impl SheetEditor {
         answer
     }
 
+    /// Starts a formula with the function in the formula bar.
+    fn begin_function(&mut self, name: &str) {
+        self.formula_typed = Some(format!("={name}("));
+        self.show_formula = true;
+        self.focus_formula = true;
+    }
+
+    /// Opens a deck of the sidebar by its id, or closes the sidebar.
+    pub fn open_deck(&mut self, id: Option<&str>) {
+        self.settings.sidebar = id.map(str::to_owned);
+        self.settings.save();
+    }
+
+    /// The pictures the Gallery deck shows.
+    pub fn gallery_titles(&self) -> Vec<String> {
+        self.decks.gallery_titles()
+    }
+
+    /// What is in the formula bar while it is typed into.
+    pub fn typed_formula(&self) -> Option<&str> {
+        self.formula_typed.as_deref()
+    }
+
+    fn sidebar(&mut self, ui: &mut Ui, out: &mut Vec<Act>) {
+        let open = self.settings.sidebar.clone();
+        let mut requests = self.decks.refresh(&self.ctx, open.as_deref());
+        if open.as_deref() == Some("functions") && !self.functions_asked {
+            self.functions_asked = true;
+            self.ask("functions", &json!({}), Want::FunctionList);
+        }
+        let deck = |id: &str, icon, key| app::sidebar::Deck {
+            id: id.to_owned(),
+            icon,
+            name: self.texts.get(key),
+            picture: None,
+        };
+        let mut decks = vec![deck("properties", "options", "sidebar-properties")];
+        decks.extend(self.decks.list(&self.texts));
+        // Before those of extensions, as in LibreOffice.
+        decks.insert(4, deck("functions", "symbol", "sidebar-functions"));
+        let mut now = open.clone();
+        let mut chosen = None;
+        let busy = self.is_busy();
+        app::sidebar::show(ui, &self.texts, &decks, &mut now, |ui, id| {
+            ui.add_enabled_ui(!busy, |ui| match id {
+                "properties" => Draw {
+                    texts: &self.texts,
+                    states: &self.states,
+                    fonts: &self.fonts,
+                    out,
+                }
+                .properties(ui),
+                "functions" => match &self.function_list {
+                    Some(list) => chosen = self.functions_deck.show(ui, &self.texts, list),
+                    None => {
+                        ui.spinner();
+                    }
+                },
+                _ => requests.extend(self.decks.show(ui, &self.texts, id)),
+            });
+        });
+        if let Some(name) = chosen {
+            self.begin_function(&name);
+        }
+        if now != open {
+            self.open_deck(now.as_deref());
+        }
+        self.tell_sidebar(requests);
+    }
+
+    fn tell_sidebar(&mut self, requests: Vec<String>) {
+        let doc = self.doc;
+        for action in requests {
+            self.send(&Request::Sidebar { doc, action });
+        }
+    }
+
+    /// The Extension Manager.
+    fn sidebar_windows(&mut self, ctx: &egui::Context) {
+        let windows = self.decks.windows(ctx, &self.texts);
+        self.tell_sidebar(windows.requests);
+        if !windows.restart {
+            return;
+        }
+        // Only a saved document is safe to reopen.
+        if self.is_modified() {
+            self.notice = Some(self.texts.get("extensions-save-first"));
+            return;
+        }
+        let path = self.file.path.clone();
+        self.engine = None;
+        self.load(path.clone(), path);
+    }
+
+    fn pivot_pane(&mut self, ui: &mut Ui) {
+        let busy = self.is_busy();
+        let Some(pane) = &mut self.pivot else { return };
+        let panel = egui::Panel::right("pivot-pane")
+            .default_size(300.0)
+            .resizable(true);
+        let done = panel.show(ui, |ui| {
+            ui.add_enabled_ui(!busy, |ui| pane.show(ui, &self.texts))
+                .inner
+        });
+        match done.inner {
+            pivot::Done::Nothing => {}
+            pivot::Done::Changed => self.change_pivot(|_| {}),
+            pivot::Done::Close => self.pivot_closed = true,
+        }
+    }
+
+    fn suggestions(&mut self, ctx: &egui::Context) {
+        let editing = self.grid.editing;
+        // The first keys of a cell arrive before it is known to be edited.
+        if self.was_editing && !editing {
+            self.suggest.clear();
+        }
+        self.was_editing = editing;
+        if let Some(at) = self.grid.caret_at.filter(|_| editing) {
+            for event in self.suggest.show(ctx, at) {
+                if let Some(edit) = self.translator.translate(&event) {
+                    self.edit(edit);
+                }
+            }
+        }
+    }
+
     /// Draws the whole window into `ui`.
     pub fn show(&mut self, ui: &mut Ui) {
         app::icons::set_menu_icons(ui.ctx(), self.settings.context_icons);
@@ -1810,7 +2134,9 @@ impl SheetEditor {
                 fonts: &self.fonts,
                 out: &mut out,
             };
-            self.ribbon.show(ui, open, &self.recent.files, &mut draw);
+            let pivot = self.pivot.is_some();
+            self.ribbon
+                .show(ui, open, pivot, &self.recent.files, &mut draw);
         });
         if let Some(notice) = self.notice.clone() {
             egui::Panel::top("notice").show(ui, |ui| {
@@ -1828,6 +2154,13 @@ impl SheetEditor {
         if open {
             egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
             egui::Panel::bottom("sheets").show(ui, |ui| self.sheet_tabs(ui, &mut out));
+        }
+        // First, so that it is at the very edge.
+        if open {
+            self.sidebar(ui, &mut out);
+        }
+        if open && !self.pivot_closed {
+            self.pivot_pane(ui);
         }
         let mut actions = Vec::new();
         let was_focused = self.focused;
@@ -1856,8 +2189,13 @@ impl SheetEditor {
                     fonts: &self.fonts,
                     out: &mut out,
                 };
+                let in_pivot = self.pivot.is_some();
                 let menu = |ui: &mut Ui| {
-                    for id in CELL_MENU {
+                    let pivot: &[&str] = match in_pivot {
+                        true => &PIVOT_MENU,
+                        false => &[],
+                    };
+                    for &id in CELL_MENU.iter().chain(pivot) {
                         match id {
                             "" => drop(ui.separator()),
                             id => draw.context_entry(ui, id),
@@ -1885,9 +2223,14 @@ impl SheetEditor {
         for act in out {
             self.perform(act);
         }
+        self.suggestions(&ctx);
+        self.follow_pivot();
         self.back_up();
         self.dialogs(&ctx);
         self.questions(&ctx);
+        if open {
+            self.sidebar_windows(&ctx);
+        }
         let star = if self.is_modified() { "*" } else { "" };
         let title = format!("{}{star} – LibreGUI Calc", self.name());
         if title != self.title {
@@ -1915,6 +2258,9 @@ const CELL_MENU: [&str; 15] = [
     "",
     "format-cells",
 ];
+
+/// What the menu adds inside a PivotTable.
+const PIVOT_MENU: [&str; 4] = ["", "pivot-refresh", "pivot-delete", "pivot-fields"];
 
 impl eframe::App for SheetEditor {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
@@ -1963,6 +2309,7 @@ mod tests {
             include_str!("filter.rs"),
             include_str!("format.rs"),
             include_str!("ribbon.rs"),
+            include_str!("deck_functions.rs"),
         ]
         .concat();
         // In parts, so that this test does not find itself.

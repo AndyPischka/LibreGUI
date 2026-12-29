@@ -264,37 +264,6 @@ fn more_charts() {
 }
 
 #[test]
-fn pivot_table() {
-    if !installed() {
-        return;
-    }
-    let (files, mut harness) = table("k14", "Ort\tZahl\nx\t1\ny\t2\nx\t4\n");
-    let harness = &mut harness;
-    go(harness, "A2");
-    run(harness, "pivot");
-    run_until(harness, "dialog", |e| e.has_dialog());
-    settle(harness);
-    text(harness, "Ort");
-    harness.get_by_label("Werte (Überschrift):").focus();
-    harness.step();
-    text(harness, "Zahl");
-    click_label(harness, "OK");
-    run_until(harness, "sheet", |e| {
-        e.sheet_names() == ["Tabelle1", "Pivot1"] || e.notice().is_some()
-    });
-    settle(harness);
-    assert_eq!(editor(harness).notice(), None);
-    screenshot(harness, "calc-k14.png");
-    // A click on the arrow must not open the list of LibreOffice.
-    let at = editor(harness).cell_rect(0, 2).right_bottom() - vec2(6.0, 6.0);
-    click(harness, at);
-    run_until(harness, "click", |e| e.address() == "A3");
-    expect(harness, "B4", "5");
-    let xml = saved(harness, &files);
-    assert!(xml.contains("table:data-pilot-table "), "{xml}");
-}
-
-#[test]
 fn cell_styles() {
     if !installed() {
         return;

@@ -9,11 +9,35 @@ use app::dialogs::{Answer, Shape, field, list, modal, named};
 use eframe::egui;
 use serde_json::Value;
 
-struct Function {
-    name: String,
-    text: String,
+/// One function of the answer of "functions". The dialog and the deck of the
+/// sidebar read the same data.
+pub(crate) struct Function {
+    pub(crate) name: String,
+    pub(crate) text: String,
     /// Such as "Number1; Number2".
-    arguments: String,
+    pub(crate) arguments: String,
+    /// The group it belongs to, such as "Mathematical".
+    pub(crate) category: String,
+}
+
+/// The functions of `read`, sorted by name.
+pub(crate) fn parse(read: &Value) -> Vec<Function> {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let listed = read["Functions"].as_array().into_iter().flatten();
+    let mut all: Vec<Function> = listed
+        .map(|one| {
+            let arguments = one["Arguments"].as_array().into_iter().flatten();
+            let arguments: Vec<String> = arguments.map(|a| text(&a[0])).collect();
+            Function {
+                name: text(&one["Name"]),
+                text: text(&one["Text"]),
+                arguments: arguments.join("; "),
+                category: text(&one["Category"]),
+            }
+        })
+        .collect();
+    all.sort_by(|a, b| a.name.cmp(&b.name));
+    all
 }
 
 pub struct Functions {
@@ -26,22 +50,8 @@ pub struct Functions {
 impl Functions {
     /// `read` is the answer of the function "functions".
     pub fn new(read: &Value) -> Self {
-        let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
-        let listed = read["Functions"].as_array().into_iter().flatten();
-        let mut all: Vec<Function> = listed
-            .map(|one| {
-                let arguments = one["Arguments"].as_array().into_iter().flatten();
-                let arguments: Vec<String> = arguments.map(|a| text(&a[0])).collect();
-                Function {
-                    name: text(&one["Name"]),
-                    text: text(&one["Text"]),
-                    arguments: arguments.join("; "),
-                }
-            })
-            .collect();
-        all.sort_by(|a, b| a.name.cmp(&b.name));
         Self {
-            all,
+            all: parse(read),
             search: String::new(),
             chosen: None,
             fresh: true,

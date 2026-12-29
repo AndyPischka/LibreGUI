@@ -94,6 +94,28 @@ Die Oberfläche folgt der Systemsprache (Deutsch oder Englisch); unter Datei →
 Optionen lässt sie sich festlegen; `LIBREGUI_LANG=en` ersetzt für den Start die
 Systemsprache. Texte: `crates/app/locales/`.
 
+## Seitenleiste und Erweiterungen
+
+Writer, Calc und Impress haben rechts die Seitenleiste von LibreOffice (Strg+F5):
+Eigenschaften, Formatvorlagen, Navigator, Galerie und in Impress Masterfolien, Übergänge und Animation. Auch die
+Seitenbereiche installierter Erweiterungen erscheinen dort; LibreGUI zeichnet
+sie aus ihren Bedienelementen.
+
+Datei → „Erweiterungen" öffnet den Erweiterungs-Manager: eine `.oxt`-Datei nach
+Anzeige ihrer Lizenz hinzufügen, Erweiterungen entfernen, aktivieren und
+deaktivieren und nach Updates suchen. LibreGUI verwaltet sie für sich und lässt
+Ihre LibreOffice-Installation unberührt; eine Änderung wirkt nach einem Neustart
+der Engine, den der Dialog anbietet.
+
+Calc hat dieselbe Seitenleiste, mit der Funktionsliste anstelle der
+Impress-Ansichten.
+
+Grenzen: Dialoge von Erweiterungen lassen sich noch nicht anzeigen und werden
+mit einem Hinweis geschlossen; ein Seitenbereich, der sich selbst zeichnet,
+lässt sich nicht anzeigen; Symbolleisten und Menüeinträge von Erweiterungen
+erscheinen nicht. Der Entwurf steht in
+[ADR 0007](docs/adr/0007-sidebar-and-extensions.md).
+
 ## Präsentationen
 
 Datei → „Neue Präsentation“ erzeugt ein `.odp`; ein geöffnetes `.pptx` behält sein
@@ -213,10 +235,12 @@ unter Linux und macOS ist sie noch nicht ausprobiert.
 
 Sie kann Eingabe und Auswahl, Formatierung, Rahmen und Zahlenformate,
 Zellenformatvorlagen und bedingte Formatierung, Zeilen, Spalten und Zellen,
-Ausfüllen, Sortieren, Filtern, Teilergebnisse, Pivot-Tabellen, Suchen und
+Ausfüllen, Sortieren, Filtern, Teilergebnisse, PivotTables mit Feldliste wie in
+Excel, Suchen und
 Ersetzen, Diagramme, Hyperlinks, Namen, Zielwertsuche, Datenüberprüfung, Notizen,
 Blattschutz, Fixieren, Seite einrichten mit Kopf- und Fußzeile und
-Seitenumbrüchen, Funktion einfügen, Gliederungen, Registerfarben, Hervorheben
+Seitenumbrüchen, Funktion einfügen, Vorschläge für Funktionsnamen und Argumente
+beim Tippen einer Formel, Gliederungen, Registerfarben, Hervorheben
 der Werte, zuletzt verwendete Dateien, dunkles Design und Wiederherstellung nach
 einem Absturz. Einfügen behält die Formatierung,
 „Werte einfügen“ lässt sie weg, und die Symbole im Kontextmenü lassen sich unter
@@ -228,6 +252,11 @@ oder `.csv`, exportiert PDF und druckt
 Bekannte Grenzen:
 
 - Während eine Zelle bearbeitet wird, übernimmt Einfügen nur die erste Zeile.
+- PivotTables haben keine berechneten Felder, Datumsgruppen, Datenschnitte,
+  PivotCharts oder Formatvorlagen. Wird eine in LibreOffice aktualisiert, sieht
+  sie wieder wie dort aus.
+- Funktionsnamen werden beim Tippen in der Zelle vorgeschlagen, nicht in der
+  Bearbeitungsleiste.
 - Beim Einfügen aus anderen Programmen bleiben die Formate aus Excel und
   LibreOffice erhalten, nicht aber die Gestaltung, die eine Webseite in CSS
   beschreibt.

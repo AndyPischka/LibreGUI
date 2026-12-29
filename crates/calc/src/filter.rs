@@ -12,31 +12,71 @@ use serde_json::{Value, json};
 use crate::Act;
 use crate::grid::Filter;
 
+/// What the list is about.
+enum Of {
+    Filter {
+        filter: Filter,
+        column: i32,
+    },
+    Pivot {
+        table: String,
+        field: String,
+        /// The fields to choose from, if the arrow stands for several.
+        fields: Vec<String>,
+    },
+}
+
 pub struct Popup {
-    filter: Filter,
-    column: i32,
+    of: Of,
     at: Pos2,
     /// Shown text, value and whether it is chosen; `None` while they come.
     values: Option<Vec<(String, Value, bool)>>,
     search: String,
     fresh: bool,
+    /// Another field has been chosen: its entries are to be asked for.
+    pub ask_again: bool,
 }
 
 impl Popup {
     pub fn new(filter: Filter, column: i32, at: Pos2) -> Self {
+        Self::of(Of::Filter { filter, column }, at)
+    }
+
+    /// The list of a field of a PivotTable; `fields` must not be empty.
+    pub fn pivot(table: String, fields: Vec<String>, at: Pos2) -> Self {
+        let field = fields.first().cloned().unwrap_or_default();
+        Self::of(
+            Of::Pivot {
+                table,
+                field,
+                fields,
+            },
+            at,
+        )
+    }
+
+    fn of(of: Of, at: Pos2) -> Self {
         Self {
-            filter,
-            column,
+            of,
             at,
             values: None,
             search: String::new(),
             fresh: true,
+            ask_again: false,
         }
     }
 
-    /// The arguments for the function "filter_values".
-    pub fn question(&self) -> Value {
-        json!({"Range": self.filter.range, "Column": self.column})
+    /// The function that lists the entries, and its arguments.
+    pub fn question(&self) -> (&'static str, Value) {
+        match &self.of {
+            Of::Filter { filter, column } => (
+                "filter_values",
+                json!({"Range": filter.range, "Column": column}),
+            ),
+            Of::Pivot { table, field, .. } => {
+                ("pivot_items", json!({"Name": table, "Field": field}))
+            }
+        }
     }
 
     pub fn answered(&mut self, result: &Value) {
@@ -53,18 +93,33 @@ impl Popup {
     }
 
     fn sort(&self, ascending: bool) -> Act {
-        let column = self.column - self.filter.first;
-        Act::ask(
-            "sort",
-            json!({"Range": self.filter.range, "Keys": [[column, ascending]], "Header": true}),
-        )
+        match &self.of {
+            Of::Filter { filter, column } => {
+                let column = column - filter.first;
+                Act::ask(
+                    "sort",
+                    json!({"Range": filter.range, "Keys": [[column, ascending]], "Header": true}),
+                )
+            }
+            Of::Pivot { table, field, .. } => Act::ask(
+                "pivot_item_set",
+                json!({"Name": table, "Field": field, "Ascending": ascending}),
+            ),
+        }
     }
 
+    /// `None` shows everything.
     fn set(&self, values: Option<Vec<Value>>) -> Act {
-        Act::ask(
-            "filter_set",
-            json!({"Range": self.filter.range, "Column": self.column, "Values": values}),
-        )
+        match &self.of {
+            Of::Filter { filter, column } => Act::ask(
+                "filter_set",
+                json!({"Range": filter.range, "Column": column, "Values": values}),
+            ),
+            Of::Pivot { table, field, .. } => Act::ask(
+                "pivot_item_set",
+                json!({"Name": table, "Field": field, "Shown": values}),
+            ),
+        }
     }
 
     /// `false` once it is closed.
@@ -79,16 +134,39 @@ impl Popup {
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_width(240.0);
-                    for (key, ascending) in [("sort-ascending", true), ("sort-descending", false)] {
-                        if ui.button(texts.get(key)).clicked() {
-                            out.push(self.sort(ascending));
+                    if let Of::Pivot { field, fields, .. } = &mut self.of
+                        && fields.len() > 1
+                    {
+                        ui.label(texts.get("pivot-field"));
+                        for name in fields.iter() {
+                            if ui.radio_value(field, name.clone(), name).changed() {
+                                self.values = None;
+                                self.search.clear();
+                                self.ask_again = true;
+                            }
+                        }
+                        ui.separator();
+                    }
+                    // Entries of a menu: flat, as wide as the list.
+                    ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                        let entry = |ui: &mut egui::Ui, key: &str| {
+                            let button =
+                                egui::Button::new(texts.get(key)).frame_when_inactive(false);
+                            ui.add(button).clicked()
+                        };
+                        for (key, ascending) in
+                            [("sort-ascending", true), ("sort-descending", false)]
+                        {
+                            if entry(ui, key) {
+                                out.push(self.sort(ascending));
+                                open = false;
+                            }
+                        }
+                        if entry(ui, "filter-clear") {
+                            out.push(self.set(None));
                             open = false;
                         }
-                    }
-                    if ui.button(texts.get("filter-clear")).clicked() {
-                        out.push(self.set(None));
-                        open = false;
-                    }
+                    });
                     ui.separator();
                     let search = egui::TextEdit::singleline(&mut self.search)
                         .hint_text(texts.get("filter-search"));

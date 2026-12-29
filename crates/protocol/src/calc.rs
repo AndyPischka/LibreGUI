@@ -95,6 +95,12 @@ pub enum CalcReply {
     FillHandle(Option<Area>),
     /// The active cell has a list to choose from; its button is here.
     Choice(Option<Area>),
+    /// The functions that fit what is being typed, as LibreOfficeKit's JSON,
+    /// or a word such as "hidetip".
+    Functions(String),
+    /// A tooltip as LibreOfficeKit's JSON, such as the arguments of the
+    /// function the cursor is in.
+    Tooltip(String),
     /// LibreOffice wanted to show a message box; it has been closed.
     Refused {
         title: String,

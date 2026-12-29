@@ -607,7 +607,8 @@ fn two_animation_effects_reorder_remove_and_survive_reopen() {
 
     // Removal is only a pane button, so use that actual GUI path and verify
     // the helper's SlideInfo rather than inferring success from the click.
-    editor(&mut harness).run("animation-pane");
+    // The sidebar stays open across documents.
+    editor(&mut harness).open_deck(Some("animation"));
     harness.step();
     settle(&mut harness);
     click(&mut harness, "2  Wipe");

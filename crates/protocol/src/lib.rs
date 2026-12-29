@@ -187,6 +187,12 @@ pub enum Request {
         id: Option<String>,
         source: String,
     },
+    /// The decks and panels that installed extensions bring to the sidebar, and
+    /// what is done in them; answered by [`Reply::Sidebar`]. `action` is JSON.
+    Sidebar {
+        doc: u32,
+        action: String,
+    },
     /// Only for spreadsheets.
     Calc {
         doc: u32,
@@ -494,6 +500,11 @@ pub enum Reply {
         id: Option<String>,
         json: String,
         error: Option<String>,
+    },
+    /// The helper's JSON answer to [`Request::Sidebar`]; empty without one.
+    Sidebar {
+        doc: u32,
+        json: String,
     },
     /// Only from spreadsheets.
     Calc {

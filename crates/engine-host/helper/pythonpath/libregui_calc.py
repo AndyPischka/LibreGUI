@@ -18,7 +18,7 @@ from com.sun.star.table import CellRangeAddress
 # These change nothing, so they leave no step to undo. "validation", "names"
 # and "page" also set; without a change LibreOffice drops the empty step.
 READS = {"sheets", "cell", "filters", "filter_values", "functions", "measure",
-         "name_here"}
+         "name_here", "pivot_source", "pivot_read", "pivot_items"}
 READS |= set((
     "find",
     "choices",
@@ -433,10 +433,47 @@ def filters(document, controller, arguments):
             found.append({"Name": name, "Range": name_of(address),
                           "Row": address.StartRow,
                           "First": address.StartColumn,
-                          "Last": address.EndColumn})
-    pivots = [name_of(table.OutputRange)
-              for table in sheet_of(controller).DataPilotTables]
-    return {"Filters": found, "Pivots": pivots}
+                          "Last": address.EndColumn,
+                          "Filtered": [address.StartColumn + field.Field for field
+                                       in area.FilterDescriptor.FilterFields3]})
+    pivots, buttons = [], []
+    sheet = sheet_of(controller)
+    for table in sheet.DataPilotTables:
+        pivots.append(name_of(table.OutputRange))
+        buttons.extend(pivot_buttons(sheet, table))
+    return {"Filters": found, "Pivots": pivots, "Buttons": buttons}
+
+
+def pivot_buttons(sheet, table):
+    """[table, fields, column, row, filtered] for each arrow of a PivotTable,
+    so that the GUI can draw it and open its own list there."""
+    places = name_places(sheet, table)
+    names = field_names(table)
+    rows = shown_order(sheet, table)[0]
+    # In the compact layout, one arrow stands for all row fields.
+    compact = bool(rows) and all(
+        pivot_field(table, name).HasLayoutInfo
+        and pivot_field(table, name).LayoutInfo.LayoutMode == COMPACT
+        for name in rows)
+    found = []
+    if compact:
+        row = table.getOutputRangeByType(PIVOT_RESULT).StartRow - 1
+        found.append([table.Name, rows, table.OutputRange.StartColumn, row])
+    for area, _, getter in PIVOT_AREAS:
+        for field in entries(getattr(table, getter)()):
+            if compact and area == "Rows":
+                continue
+            if field.Name in places and field.Name in names:
+                column, row = places[field.Name]
+                # A filter shows what it lets through next to its name.
+                column += 1 if area == "Filters" else 0
+                found.append([table.Name, [field.Name], column, row])
+    for button in found:
+        button.append(any(
+            item.IsHidden
+            for name in button[1]
+            for item in entries(pivot_field(table, name).Items)))
+    return found
 
 
 def filter_values(document, controller, arguments):
@@ -878,33 +915,649 @@ def choices(document, controller, arguments):
     return {"Values": found}
 
 
-def pivot(document, controller, arguments):
-    """Rows, Columns and Values are headers of the table around the cursor."""
-    source = table_around(controller, arguments).RangeAddress
+# --- PivotTable -------------------------------------------------------------
+
+# The areas of the field list and the orientation of LibreOffice for each. The
+# order of rows and columns cannot be asked for, see pivot_layout.
+PIVOT_AREAS = (("Filters", "PAGE", "getPageFields"),
+               ("Columns", "COLUMN", "getColumnFields"),
+               ("Rows", "ROW", "getRowFields"))
+# What a table keeps when it is built anew.
+PIVOT_TABLE = ("ColumnGrand", "RowGrand", "ShowFilterButton",
+               "DrillDownOnDoubleClick", "IgnoreEmptyRows", "RepeatIfEmpty")
+# Field names are looked for in this many rows from the top of a table, and in
+# this many columns.
+PIVOT_HEADER = (40, 200)
+# The colours of the default style of Excel: the fill of the headings and of
+# the grand total, and the lines beside them.
+PIVOT_FILL = 0xDDEBF7
+PIVOT_LINE = 0x9BC2E6
+# com.sun.star.sheet.DataPilotOutputRangeType and DataPilotTablePositionType,
+# and the compact layout of DataPilotFieldLayoutMode.
+PIVOT_INNER, PIVOT_RESULT = 1, 2
+ROW_HEADER, COLUMN_HEADER = 2, 3
+COMPACT = 3
+
+
+def orientation(name):
+    return enum("sheet.DataPilotFieldOrientation", name)
+
+
+def reference(document, controller, text):
+    """The cells of "A1:C4", "Sheet1!A1:C4" or "$Sheet1.$A$1", or None."""
+    text = text.strip().replace("$", "")
+    sheet, mark, cells = text.rpartition("!" if "!" in text else ".")
+    try:
+        found = (document.Sheets.getByName(sheet.strip("'")) if mark
+                 else sheet_of(controller))
+        return found.getCellRangeByName(cells)
+    except Exception:  # no such sheet or no such cells
+        return None
+
+
+def pivot_problem(cells):
+    """Why these cells cannot be summarised, or None."""
+    if cells is None:
+        return "reference"
+    rows = cells.getDataArray()
+    names = [str(name).strip().lower() for name in rows[0]]
+    if len(rows) < 2 or "" in names or len(set(names)) != len(names):
+        return "header"
+    return None
+
+
+def pivot_table(controller, name):
+    return sheet_of(controller).DataPilotTables.getByName(name)
+
+
+def contains(area, column, row):
+    return (area.StartColumn <= column <= area.EndColumn
+            and area.StartRow <= row <= area.EndRow)
+
+
+def pivot_at_cursor(controller):
+    cursor = range_of(controller, {}).RangeAddress
     tables = sheet_of(controller).DataPilotTables
+    for name in tables.ElementNames:
+        table = tables.getByName(name)
+        if contains(table.OutputRange, cursor.StartColumn, cursor.StartRow):
+            return table
+    return None
+
+
+def field_names(table):
+    """The columns of the source; the last field of LibreOffice is the one
+    that stands for the values."""
+    fields = table.DataPilotFields
+    return [fields.getByIndex(i).Name for i in range(fields.Count - 1)]
+
+
+def pivot_field(table, name):
+    return table.DataPilotFields.getByName(name)
+
+
+def entries(container):
+    return [container.getByIndex(i) for i in range(container.Count)]
+
+
+def header_area(table):
+    area = table.OutputRange
+    return (area.StartColumn, area.StartRow,
+            min(area.EndColumn, area.StartColumn + PIVOT_HEADER[1]),
+            min(area.EndRow, area.StartRow + PIVOT_HEADER[0]))
+
+
+def name_places(sheet, table):
+    """{text: (column, row)} of the first cell with it, which for the name of
+    a field is its button."""
+    left, top, right, bottom = header_area(table)
+    places = {}
+    cells = sheet.getCellRangeByPosition(left, top, right, bottom)
+    for row, line in enumerate(cells.getDataArray()):
+        for column, text in enumerate(line):
+            if isinstance(text, str) and text:
+                places.setdefault(text, (left + column, top + row))
+    return places
+
+
+def header_positions(sheet, table):
+    """(column, row, what it is, position) of the header cells."""
+    left, top, right, bottom = header_area(table)
+    for row in range(top, bottom + 1):
+        for column in range(left, right + 1):
+            address = sheet.getCellByPosition(column, row).CellAddress
+            position = table.getPositionData(address)
+            # Some cells count as headings and have nothing to say.
+            data = position.PositionData
+            if (position.PositionType in (ROW_HEADER, COLUMN_HEADER)
+                    and data is not None):
+                yield column, row, position.PositionType, data
+
+
+def shown_order(sheet, table):
+    """(row fields, column fields, value fields) as they are shown.
+    LibreOffice lists them by source column; only the header cells tell the
+    order."""
+    names = field_names(table)
+    lines = {ROW_HEADER: [], COLUMN_HEADER: []}
+    values = []
+    for _, _, kind, data in header_positions(sheet, table):
+        # Behind the columns of the source stands the field of the values.
+        if data.Dimension == len(names):
+            if data.MemberName not in values:
+                values.append(data.MemberName)
+        elif names[data.Dimension] not in lines[kind]:
+            lines[kind].append(names[data.Dimension])
+    return lines[ROW_HEADER], lines[COLUMN_HEADER], values
+
+
+def value_fields(document, sheet, table, order):
+    """[name in the table, column of the source, function] of each value."""
+    names = field_names(table)
+    data = {f.Name: f.Function.value for f in entries(table.getDataFields())}
+    order = [name for name in order if name in data]
+    order += [name for name in data if name not in order]
+    numeric = numeric_columns(document, table)
+    values = []
+    for entry in order:
+        # A column used more than once gets stars.
+        name = entry if entry in names else entry.rstrip("*")
+        function = data[entry]
+        if function in ("AUTO", "NONE"):
+            number = name in names and numeric[names.index(name)]
+            function = "SUM" if number else "COUNT"
+        values.append([entry, name, function])
+    return values
+
+
+def numeric_columns(document, table):
+    source = table.getSourceRange()
+    sheet = document.Sheets.getByIndex(source.Sheet)
+    rows = sheet.getCellRangeByName(name_of(source)).getDataArray()
+    result = []
+    for column in range(len(rows[0])):
+        values = [row[column] for row in rows[1:] if row[column] != ""]
+        result.append(bool(values)
+                      and all(isinstance(value, float) for value in values))
+    return result
+
+
+def source_name(document, table):
+    source = table.getSourceRange()
+    sheet = document.Sheets.getByIndex(source.Sheet).Name
+    if not sheet.isalnum():
+        sheet = "'" + sheet + "'"
+    return sheet + "!" + name_of(source)
+
+
+def pivot_layout(document, controller, table):
+    """What the field list shows."""
+    sheet = sheet_of(controller)
+    names = field_names(table)
+    numeric = numeric_columns(document, table)
+    places = name_places(sheet, table)
+    layout = {"Name": table.Name, "Source": source_name(document, table),
+              "Fields": [[name, number] for name, number in zip(names, numeric)],
+              "ColumnGrand": table.ColumnGrand, "RowGrand": table.RowGrand}
+    rows, columns, order = shown_order(sheet, table)
+    for area, _, getter in PIVOT_AREAS:
+        found = [f.Name for f in entries(getattr(table, getter)())
+                 if f.Name in names]
+        if area == "Filters":
+            # From the top.
+            found.sort(key=lambda n: places.get(n, (0, 10**9))[::-1])
+        else:
+            seen = rows if area == "Rows" else columns
+            found.sort(key=lambda n: seen.index(n) if n in seen else 10**9)
+        layout[area] = found
+    values = [[name, function] for _, name, function
+              in value_fields(document, sheet, table, order)]
+    layout["Values"] = values
+    in_rows = [f.Name for f in entries(table.getRowFields())
+               if f.Name not in names]
+    layout["ValuesInRows"] = bool(in_rows)
+    # Shown unless every field has none, as in Excel.
+    lines = layout["Rows"] + layout["Columns"]
+    layout["Subtotals"] = not lines or any(
+        pivot_field(table, name).Subtotals for name in lines)
+    return layout
+
+
+def field_settings(table, names):
+    """What these fields keep when the table is built anew."""
+    result = {}
+    for name in names:
+        field = pivot_field(table, name)
+        hidden = [item.Name for item in entries(field.Items) if item.IsHidden]
+        result[name] = {
+            "Hidden": hidden,
+            "Sort": field.SortInfo if field.HasSortInfo else None,
+            "LayoutInfo": field.LayoutInfo if field.HasLayoutInfo else None,
+            "Subtotals": field.Subtotals or (),
+            "RepeatItemLabels": field.RepeatItemLabels,
+        }
+    return result
+
+
+def border_line(width):
+    line = uno.createUnoStruct("com.sun.star.table.BorderLine2")
+    line.Color = PIVOT_LINE
+    line.OuterLineWidth = line.LineWidth = width
+    return line
+
+
+def rule(cells, side):
+    """A thin line at the "Top" or "Bottom" of these cells."""
+    border = uno.createUnoStruct("com.sun.star.table.TableBorder2")
+    setattr(border, side + "Line", border_line(26))
+    setattr(border, "Is" + side + "LineValid", True)
+    cells.TableBorder2 = border
+
+
+def plain(cells):
+    """Without the lines and fills that LibreOffice or an earlier layout
+    gave."""
+    border = uno.createUnoStruct("com.sun.star.table.TableBorder2")
+    for side in ("Top", "Bottom", "Left", "Right", "Horizontal", "Vertical"):
+        setattr(border, side + "Line", border_line(0))
+        setattr(border, "Is" + side + "LineValid", True)
+    cells.TableBorder2 = border
+    cells.CellBackColor = -1
+
+
+def value_captions(document, sheet, table, order, captions):
+    """{name in the table: "Sum of ..."}, numbered from the second on."""
+    result, seen = {}, []
+    for entry, name, function in value_fields(document, sheet, table, order):
+        caption = captions["Of"].get(function, "{}").replace("{}", name)
+        seen.append(caption)
+        number = seen.count(caption)
+        result[entry] = caption + (str(number) if number > 1 else "")
+    return result
+
+
+def pivot_captions(document, sheet, table, captions):
+    """Names the values as Excel does: "Sum of Sales", not "Sum - Sales"."""
+    rows, _, order = shown_order(sheet, table)
+    called = value_captions(document, sheet, table, order, captions)
+    if not called:
+        return
+    names = field_names(table)
+    for column, row, _, data in list(header_positions(sheet, table)):
+        if data.Dimension == len(names) and data.MemberName in called:
+            sheet.getCellByPosition(column, row).String = called[data.MemberName]
+    # The heading of a single value, or of the column of the values.
+    left, top, right, _ = header_area(table)
+    first = table.getOutputRangeByType(PIVOT_RESULT).StartRow
+    for row in range(table.getOutputRangeByType(PIVOT_INNER).StartRow, first):
+        for column in range(left, right + 1):
+            cell = sheet.getCellByPosition(column, row)
+            if not cell.String or cell.String in names:
+                continue
+            if len(called) == 1 and cell.CellStyle == "Pivot Table Corner":
+                cell.String = next(iter(called.values()))
+            elif (len(called) > 1 and row < first - 1
+                  and cell.CellStyle == "Pivot Table Field"):
+                cell.String = captions["Values"]
+
+
+def drop_buttons(sheet, table):
+    """Removes the grey buttons that LibreOffice puts behind the field names;
+    the GUI draws its own arrows. Text and cell style stay."""
+    cells = []
+    left, top, right, _ = header_area(table)
+    first = table.getOutputRangeByType(PIVOT_RESULT).StartRow
+    for row in range(top, first):
+        for column in range(left, right + 1):
+            cell = sheet.getCellByPosition(column, row)
+            if cell.CellStyle == "Pivot Table Field":
+                cells.append(cell)
+    places = name_places(sheet, table)
+    for field in entries(table.getPageFields()):
+        if field.Name in places:
+            column, row = places[field.Name]
+            cells.append(sheet.getCellByPosition(column, row))
+            cells.append(sheet.getCellByPosition(column + 1, row))
+    # Only copying an empty cell over it takes the button away; the last cell
+    # of the sheet serves as that.
+    blank = sheet.getCellByPosition(sheet.Columns.Count - 1,
+                                    sheet.Rows.Count - 1).RangeAddress
+    for cell in cells:
+        text, style = cell.String, cell.CellStyle
+        sheet.copyRange(cell.CellAddress, blank)
+        cell.CellStyle = style
+        cell.String = text
+
+
+def pivot_look(document, sheet, table, captions):
+    """The default style of Excel: no frames, filled headings and grand total,
+    bold group rows."""
+    whole = table.OutputRange
+    plain(sheet.getCellRangeByPosition(whole.StartColumn, whole.StartRow,
+                                       whole.EndColumn, whole.EndRow))
+    used = sum(getattr(table, getter)().Count
+               for _, _, getter in PIVOT_AREAS) + table.getDataFields().Count
+    if not used:
+        # Excel shows the name where the table will be.
+        sheet.getCellByPosition(whole.StartColumn,
+                                whole.StartRow).String = table.Name
+        return
+    if captions:
+        pivot_captions(document, sheet, table, captions)
+    drop_buttons(sheet, table)
+    inner = table.getOutputRangeByType(PIVOT_INNER)
+    first = table.getOutputRangeByType(PIVOT_RESULT).StartRow
+
+    def band(top, bottom):
+        return sheet.getCellRangeByPosition(inner.StartColumn, top,
+                                            inner.EndColumn, bottom)
+
+    if first > inner.StartRow:
+        head = band(inner.StartRow, first - 1)
+        head.CellBackColor = PIVOT_FILL
+        head.CharWeight = 150.0
+        rule(band(first - 1, first - 1), "Bottom")
+
+    names = field_names(table)
+    rows, _, _ = shown_order(sheet, table)
+    if not rows:
+        return
+    values_in_rows = any(f.Name not in names
+                         for f in entries(table.getRowFields()))
+    leaf = len(names) if values_in_rows else names.index(rows[-1])
+    fields = {}
+    for _, row, kind, data in header_positions(sheet, table):
+        if kind == ROW_HEADER:
+            fields.setdefault(row, set()).add(data.Dimension)
+    for row, found in fields.items():
+        if table.ColumnGrand and row == inner.EndRow:
+            total = band(row, row)
+            total.CellBackColor = PIVOT_FILL
+            total.CharWeight = 150.0
+            rule(total, "Top")
+        elif leaf not in found:
+            band(row, row).CharWeight = 150.0
+
+
+def pivot_build(document, sheet, place, source, layout, options, settings,
+                captions):
+    """Puts the table layout["Name"] at `place` anew, which keeps the order of
+    its fields. False if it would cover cells that are not empty."""
+    name = layout["Name"]
+    tables = sheet.DataPilotTables
+    if tables.hasByName(name):
+        tables.removeByName(name)
     descriptor = tables.createDataPilotDescriptor()
     descriptor.setSourceRange(source)
     fields = descriptor.DataPilotFields
-    for name, role in (("Rows", "ROW"), ("Columns", "COLUMN"), ("Values", "DATA")):
-        header = arguments[name].strip()
-        if not header:
+    for area, role, _ in PIVOT_AREAS:
+        for field in layout[area]:
+            fields.getByName(field).Orientation = orientation(role)
+    for field, _ in layout["Values"]:
+        fields.getByName(field).Orientation = orientation("DATA")
+    if len(layout["Values"]) > 1:
+        role = "ROW" if layout["ValuesInRows"] else "COLUMN"
+        fields.getByIndex(fields.Count - 1).Orientation = orientation(role)
+    for key, value in options.items():
+        setattr(descriptor, key, value)
+    if captions:
+        descriptor.GrandTotalName = captions["Total"]
+    tables.insertNewByName(name, place, descriptor)
+
+    # The functions, in the order in which a column was put into the values.
+    waiting = {}
+    for entry in entries(tables.getByName(name).getDataFields()):
+        known = entry.Name.rstrip("*")
+        waiting.setdefault(known, []).append(entry.Name)
+    for field, function in layout["Values"]:
+        entry = waiting[field].pop(0)
+        for data in entries(tables.getByName(name).getDataFields()):
+            if data.Name == entry:
+                data.Function = enum("sheet.GeneralFunction", function)
+                break
+
+    used = layout["Rows"] + layout["Columns"] + layout["Filters"]
+    for field_name, kept in settings.items():
+        if field_name not in used:
             continue
-        if not fields.hasByName(header):
-            raise ValueError("no column " + header)
-        field = fields.getByName(header)
-        field.Orientation = enum("sheet.DataPilotFieldOrientation", role)
-        if role == "DATA":
-            field.Function = enum("sheet.GeneralFunction", arguments["Function"])
+        for item in kept["Hidden"]:
+            items = pivot_field(tables.getByName(name), field_name).Items
+            if items.hasByName(item):
+                items.getByName(item).IsHidden = True
+        for key, value in (("SortInfo", kept["Sort"]),
+                           ("RepeatItemLabels", kept["RepeatItemLabels"])):
+            if value is not None:
+                setattr(pivot_field(tables.getByName(name), field_name), key,
+                        value)
+    for field_name in layout["Rows"]:
+        info = settings.get(field_name, {}).get("LayoutInfo")
+        if info is None:
+            # The layout of Excel for a new row field.
+            info = uno.createUnoStruct(
+                "com.sun.star.sheet.DataPilotFieldLayoutInfo")
+            info.LayoutMode = COMPACT
+        pivot_field(tables.getByName(name), field_name).LayoutInfo = info
+    for field_name in layout["Rows"] + layout["Columns"]:
+        field = pivot_field(tables.getByName(name), field_name)
+        kept = settings.get(field_name, {}).get("Subtotals")
+        automatic = enum("sheet.GeneralFunction", "AUTO")
+        field.Subtotals = ((kept or (automatic,)) if layout["Subtotals"]
+                           else ())
+        # Only what there is data for, as in Excel.
+        field.ShowEmpty = False
+
+    # LibreOffice shows an error instead of covering something.
+    area = tables.getByName(name).OutputRange
+    start = sheet.getCellByPosition(place.Column, place.Row)
+    single = (area.StartColumn == area.EndColumn
+              and area.StartRow == area.EndRow)
+    if single and start.getError():
+        return False
+    pivot_look(document, sheet, tables.getByName(name), captions)
+    return True
+
+
+def pivot_widen(sheet, name):
+    """Widens the columns of a table to what it holds, as Excel does."""
+    area = sheet.DataPilotTables.getByName(name).OutputRange
+    for number in range(area.StartColumn, area.EndColumn + 1):
+        column = sheet.Columns.getByIndex(number)
+        before = column.Width
+        column.OptimalWidth = True
+        if column.Width < before:
+            column.Width = before
+
+
+def select_anew(controller):
+    """LibreOffice reports the content of the current cell only when the
+    cursor moves; a table that was built anew may have changed it."""
+    selection = controller.getSelection()
+    cursor = range_of(controller, {}).RangeAddress
+    # A neighbour of the current cell, so that the view stays where it is.
+    column = cursor.StartColumn - 1 if cursor.StartColumn else 1
+    controller.select(sheet_of(controller).getCellByPosition(column,
+                                                             cursor.StartRow))
+    controller.select(selection)
+
+
+def pivot_source(document, controller, arguments):
+    """What "Create PivotTable" starts with."""
+    cells = table_around(controller, arguments)
+    sheet = sheet_of(controller).Name
+    if not sheet.isalnum():
+        sheet = "'" + sheet + "'"
+    return {"Source": sheet + "!" + name_of(cells.RangeAddress)}
+
+
+def pivot_create(document, controller, arguments):
+    cells = reference(document, controller, arguments["Source"])
+    problem = pivot_problem(cells)
+    if problem:
+        return {"Problem": problem}
+    source = cells.RangeAddress
+    if arguments["NewSheet"]:
+        number = 1
+        while document.Sheets.hasByName("Pivot" + str(number)):
+            number += 1
+        document.Sheets.insertNewByName("Pivot" + str(number), source.Sheet + 1)
+        sheet = document.Sheets.getByName("Pivot" + str(number))
+        # Room for filters above, as in Excel.
+        start = sheet.getCellByPosition(0, 2)
+    else:
+        target = reference(document, controller, arguments["Location"])
+        if target is None:
+            return {"Problem": "reference"}
+        address = target.RangeAddress
+        sheet = document.Sheets.getByIndex(address.Sheet)
+        start = sheet.getCellByPosition(address.StartColumn, address.StartRow)
+        # LibreOffice notices a conflict only after it has written its error
+        # into the first cell, so the cells of an empty table are looked at
+        # before.
+        cells = sheet.getCellRangeByPosition(
+            address.StartColumn, address.StartRow,
+            address.StartColumn, address.StartRow + 1)
+        if any(any(line) for line in cells.getFormulaArray()):
+            return {"Problem": "overlap"}
     number = 1
-    while document.Sheets.hasByName("Pivot" + str(number)):
+    while sheet.DataPilotTables.hasByName("PivotTable" + str(number)):
         number += 1
-    name = "Pivot" + str(number)
-    index = source.Sheet + 1
-    document.Sheets.insertNewByName(name, index)
-    sheet = document.Sheets.getByIndex(index)
-    place = sheet.getCellByPosition(0, 0).CellAddress
-    sheet.DataPilotTables.insertNewByName(name, place, descriptor)
+    layout = {"Name": "PivotTable" + str(number), "Filters": [], "Columns": [],
+              "Rows": [], "Values": [], "ValuesInRows": False,
+              "Subtotals": True}
+    # Excel has no button for a filter of the whole table.
+    options = {"ShowFilterButton": False}
+    if not pivot_build(document, sheet, start.CellAddress, source, layout,
+                       options, {}, arguments.get("Captions")):
+        sheet.DataPilotTables.removeByName(layout["Name"])
+        if arguments["NewSheet"]:
+            document.Sheets.removeByName(sheet.Name)
+        return {"Problem": "overlap"}
     controller.setActiveSheet(sheet)
+    controller.select(start)
+    return {}
+
+
+def pivot_read(document, controller, arguments):
+    table = pivot_at_cursor(controller)
+    return {"Table": pivot_layout(document, controller, table)
+            if table else None}
+
+
+def pivot_rebuild(document, controller, arguments, change):
+    """Builds the table anew after `change(layout, settings, options)`; puts
+    the old one back if the new one does not fit."""
+    name, captions = arguments["Name"], arguments.get("Captions")
+    sheet = sheet_of(controller)
+    table = pivot_table(controller, name)
+    area = table.OutputRange
+    start = sheet.getCellByPosition(area.StartColumn, area.StartRow)
+    place = start.CellAddress
+    before = table.getSourceRange()
+    layout = pivot_layout(document, controller, table)
+    options = {key: getattr(table, key) for key in PIVOT_TABLE}
+    # Only what stood in a line has settings worth keeping: a field that was a
+    # value or unused would bring along "show items without data".
+    lines = layout["Filters"] + layout["Columns"] + layout["Rows"]
+    settings = field_settings(table, lines)
+    for field, kept in settings.items():
+        # Only a row field keeps its layout; elsewhere it means nothing.
+        if field not in layout["Rows"]:
+            kept["LayoutInfo"] = None
+    old = (dict(layout), dict(options),
+           {key: dict(value) for key, value in settings.items()})
+    source = change(layout, settings, options) or before
+    if not pivot_build(document, sheet, place, source, layout, options,
+                       settings, captions):
+        layout, options, settings = old
+        pivot_build(document, sheet, place, before, layout, options,
+                    settings, captions)
+        return {"Problem": "overlap"}
+    area = sheet.DataPilotTables.getByName(name).OutputRange
+    cursor = range_of(controller, {}).RangeAddress
+    if not contains(area, cursor.StartColumn, cursor.StartRow):
+        controller.select(start)
+    select_anew(controller)
+    pivot_widen(sheet, name)
+    return {}
+
+
+def pivot_change(document, controller, arguments):
+    """The layout as pivot_read gave it, changed. "Source" may name other
+    cells with the same columns."""
+    source = None
+    if "Source" in arguments:
+        cells = reference(document, controller, arguments["Source"])
+        problem = pivot_problem(cells)
+        if problem:
+            return {"Problem": problem}
+        source = cells.RangeAddress
+
+    def change(layout, settings, options):
+        known = [name for name, _ in layout["Fields"]]
+        if source:
+            known = [str(name) for name in cells.getDataArray()[0]]
+        for area, _, _ in PIVOT_AREAS:
+            layout[area] = [n for n in arguments.get(area, layout[area])
+                            if n in known]
+        layout["Values"] = [v for v in arguments.get("Values", layout["Values"])
+                            if v[0] in known]
+        layout["ValuesInRows"] = arguments.get("ValuesInRows",
+                                               layout["ValuesInRows"])
+        layout["Subtotals"] = arguments.get("Subtotals", layout["Subtotals"])
+        for key in ("ColumnGrand", "RowGrand"):
+            options[key] = arguments.get(key, options[key])
+        return source
+
+    return pivot_rebuild(document, controller, arguments, change)
+
+
+def pivot_items(document, controller, arguments):
+    """The entries of a field, like those of a filter."""
+    field = pivot_field(pivot_table(controller, arguments["Name"]),
+                        arguments["Field"])
+    return {"Values": [[item.Name, item.Name, not item.IsHidden]
+                       for item in entries(field.Items)]}
+
+
+def pivot_item_set(document, controller, arguments):
+    """"Shown" lists the entries to show, None all of them; "Ascending" sorts."""
+    wanted = arguments["Field"]
+    shown = arguments.get("Shown", False)
+    ascending = arguments.get("Ascending")
+    table = pivot_table(controller, arguments["Name"])
+    names = [item.Name for item in entries(pivot_field(table, wanted).Items)]
+
+    def change(layout, settings, options):
+        kept = settings[wanted]
+        if shown is not False:
+            kept["Hidden"] = [] if shown is None else [
+                name for name in names if name not in shown]
+        if ascending is not None:
+            sort = uno.createUnoStruct(
+                "com.sun.star.sheet.DataPilotFieldSortInfo")
+            sort.IsAscending = ascending
+            sort.Mode = 2  # by name
+            kept["Sort"] = sort
+
+    # An entry that is hidden now stays hidden unless it is set to be shown.
+    if shown is not False:
+        field = pivot_field(table, wanted)
+        for item in entries(field.Items):
+            item.IsHidden = False
+    return pivot_rebuild(document, controller, arguments, change)
+
+
+def pivot_refresh(document, controller, arguments):
+    table = pivot_table(controller, arguments["Name"])
+    table.refresh()
+    pivot_look(document, sheet_of(controller), table, arguments.get("Captions"))
+    select_anew(controller)
+    pivot_widen(sheet_of(controller), arguments["Name"])
+
+
+def pivot_delete(document, controller, arguments):
+    sheet_of(controller).DataPilotTables.removeByName(arguments["Name"])
+    select_anew(controller)
 
 
 # What a style gets when the document does not have it yet.

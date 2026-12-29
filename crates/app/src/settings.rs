@@ -31,6 +31,8 @@ pub struct Settings {
     pub author: String,
     pub dark: bool,
     pub ruler: bool,
+    /// The open deck of the sidebar.
+    pub sidebar: Option<String>,
     /// The speaker-notes panel below a presentation.
     pub notes: bool,
     /// Offered above what the mouse selects.
@@ -51,6 +53,7 @@ impl Default for Settings {
             author: String::new(),
             dark: false,
             ruler: false,
+            sidebar: None,
             notes: false,
             mini_toolbar: true,
             context_icons: true,

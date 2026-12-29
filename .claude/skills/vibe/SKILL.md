@@ -20,8 +20,9 @@ Take both from the arguments. Without them, pick the lowest level that fits.
 |---|---|---|---|---|---|
 | quick | lookup, small question | mistral-5-0-nano | low | 8 | 0.20 |
 | normal | review, contained change | mistral-5-0-flash | high | 20 | 1.00 |
-| deep | hard bug, design question | mistral-large-4-0 | high | 40 | 3.00 |
+| deep | hard bug, design question | mistral-5-0-flash | max | 40 | 1.50 |
 
+`mistral-5-0-flash` is the best model in Vibe; do not use `mistral-large-4-0`.
 `model=<alias>` replaces the model. Others on this account:
 `mistral-medium-latest`, `zai-glm-5-3`, `zai-glm-5-3-flash`,
 `deepseek-v4-1-flash-1017`. Not every model knows every thinking level.

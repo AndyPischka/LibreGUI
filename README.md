@@ -106,6 +106,24 @@ The interface follows the system language (German or English). You can fix it
 under File → Options; `LIBREGUI_LANG=en` overrides the system language for one
 run. Texts live in `crates/app/locales/`.
 
+## Sidebar and extensions
+
+Writer, Calc and Impress have LibreOffice's sidebar at the right edge (Ctrl+F5):
+Properties, Styles, Navigator, Gallery and, in Impress, Master Slides, Transitions and Animation. Panels that installed
+extensions bring appear there too; LibreGUI draws them from their controls.
+
+File → "Extensions" opens the Extension Manager: add an `.oxt` file after reading
+its license, remove, enable and disable extensions, and check for updates.
+LibreGUI keeps them for itself and leaves your LibreOffice installation alone; a
+change takes effect when the engine restarts, which the dialog offers.
+
+Calc has the same sidebar, with a Functions deck in place of the Impress decks.
+
+Limits: dialogs that extensions open cannot be shown yet and are closed with a
+notice; a panel that paints itself cannot be shown; toolbars and menu entries of
+extensions do not appear. The design is
+in [ADR 0007](docs/adr/0007-sidebar-and-extensions.md).
+
 ## Presentations
 
 File → "New presentation" creates an `.odp`; an opened `.pptx` keeps its format.
@@ -207,9 +225,10 @@ acceptance by hand on Windows, and has not been tried on Linux or macOS.
 
 It covers entry and selection, formatting, borders and number formats, cell styles
 and conditional formatting, rows, columns and cells, filling, sorting, filtering,
-subtotals, pivot tables, find and replace, charts, hyperlinks, names, goal seek,
+subtotals, PivotTables with Excel's field list, find and replace, charts, hyperlinks, names, goal seek,
 data validation, notes, sheet protection, freeze panes, page setup with header,
-footer and page breaks, inserting functions, outlines, tab colours, value
+footer and page breaks, inserting functions, function names and arguments offered
+while a formula is typed, outlines, tab colours, value
 highlighting, recently used files, a dark theme and recovery after a crash. Pasting keeps formats, "Paste Values" leaves them
 behind, and the icons of the context menu can be turned off under File,
 Options. It saves `.ods`, `.xlsx`, `.xls` or `.csv`, exports
@@ -218,6 +237,9 @@ PDF and prints through a PDF that the system's application opens. The design is 
 Known limitations:
 
 - While a cell is being edited, only the first line of pasted text is taken.
+- PivotTables have no calculated fields, date grouping, slicers, PivotChart or
+  table styles. One refreshed in LibreOffice takes LibreOffice's look again.
+- Function names are offered while typing in a cell, not in the formula bar.
 - Pasting from other programs keeps the formats of Excel and LibreOffice, but
   not formatting that a web page describes in CSS.
 - Notes cannot be kept on display; LibreOfficeKit does not allow it.

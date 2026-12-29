@@ -158,16 +158,34 @@ pub static TABS: &[Tab] = &[
     ]},
     Tab { id: "tab-view", groups: &[
         Group { id: "group-show", more: "", columns: &[&[&[Small("formula-bar")], &[Small("gridlines")], &[Small("dark-mode")]],
-            &[&[Small("values-highlight")]]]},
+            &[&[Small("values-highlight")], &[Small("sidebar")]]]},
         Group { id: "group-zoom", more: "", columns: &[&[&[Big("zoom-100")]], &[&[Small("zoom-in")], &[Small("zoom-out")]]]},
         Group { id: "group-window", more: "", columns: &[
             &[&[Menu("freeze-menu", Look::Big, &["freeze-panes", "freeze-row", "freeze-column"])]],
         ]},
     ]},
+    // The last two are only there while the cursor is in a PivotTable.
+    Tab { id: "tab-pivot-analyze", groups: &[
+        Group { id: "group-pivot", more: "", columns: &[
+            &[&[Big("pivot-refresh")]],
+            &[&[Small("pivot-source")], &[Small("pivot-delete")]],
+        ]},
+        Group { id: "group-pivot-show", more: "", columns: &[&[&[Big("pivot-fields")]]]},
+    ]},
+    Tab { id: "tab-pivot-design", groups: &[
+        Group { id: "group-pivot-layout", more: "", columns: &[
+            &[&[Menu("pivot-subtotals", Look::Big, &["pivot-subtotals-show", "pivot-subtotals-hide"])]],
+            &[&[Menu("pivot-grand", Look::Big, &["pivot-grand-off", "pivot-grand-on",
+                "pivot-grand-rows", "pivot-grand-columns"])]],
+        ]},
+    ]},
 ];
 
+/// The tabs after these belong to a PivotTable.
+const ALWAYS: usize = 7;
+
 /// The entries of the menu "File".
-pub const FILE: [&str; 8] = [
+pub const FILE: [&str; 9] = [
     "new",
     "open",
     "save",
@@ -175,6 +193,7 @@ pub const FILE: [&str; 8] = [
     "export-pdf",
     "print",
     "options",
+    "extensions",
     "close-document",
 ];
 
@@ -226,7 +245,11 @@ fn icon(id: &str) -> &str {
         "subtotals-menu" => "table-sum",
         "find-menu" => "find",
         "name-remove" => "reject",
-        "pivot" => "table",
+        "pivot" | "pivot-source" => "table",
+        "pivot-refresh" => "update-index",
+        "pivot-delete" => "delete-table",
+        "pivot-fields" => "columns",
+        "pivot-subtotals" | "pivot-grand" => "table-sum",
         "styles-menu" => "style-normal",
         "fit-page" => "one-page",
         "fit-none" => "zoom-100",
@@ -269,6 +292,8 @@ fn sign(id: &str) -> Option<&'static str> {
 
 pub struct Ribbon {
     pub tab: usize,
+    /// The tab to return to from those of a PivotTable.
+    pub left: usize,
     /// Only the tabs are shown.
     pub hidden: bool,
 }
@@ -282,7 +307,19 @@ pub struct Draw<'a> {
 }
 
 impl Ribbon {
-    pub fn show(&mut self, ui: &mut Ui, open: bool, recent: &[PathBuf], draw: &mut Draw) {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        open: bool,
+        pivot: bool,
+        recent: &[PathBuf],
+        draw: &mut Draw,
+    ) {
+        let tabs = if pivot { TABS.len() } else { ALWAYS };
+        // Back to where it came from once the cursor has left the table.
+        if self.tab >= tabs {
+            self.tab = std::mem::take(&mut self.left);
+        }
         ui.horizontal(|ui| {
             let file = draw.texts.get("tab-file");
             ui.menu_button(file, |ui| {
@@ -303,12 +340,15 @@ impl Ribbon {
                     }
                 });
             });
-            for (place, tab) in TABS.iter().enumerate() {
+            for (place, tab) in TABS.iter().enumerate().take(tabs) {
                 let on = place == self.tab && !self.hidden;
                 let tab = ui.selectable_label(on, draw.texts.get(tab.id));
                 if tab.double_clicked() {
                     self.hidden ^= true;
                 } else if tab.clicked() {
+                    if place >= ALWAYS && self.tab < ALWAYS {
+                        self.left = self.tab;
+                    }
                     self.tab = place;
                     self.hidden = false;
                 }
@@ -331,7 +371,45 @@ impl Ribbon {
     }
 }
 
+/// The groups of the Start tab that the Properties deck of the sidebar shows.
+const PROPERTIES: [&str; 3] = ["group-font", "group-alignment", "group-number"];
+
 impl Draw<'_> {
+    /// The Properties deck: the format of cells, one group below the other.
+    pub fn properties(&mut self, ui: &mut Ui) {
+        for group in TABS[0].groups {
+            if !PROPERTIES.contains(&group.id) {
+                continue;
+            }
+            egui::CollapsingHeader::new(self.texts.get(group.id))
+                .id_salt(group.id)
+                .default_open(true)
+                .show(ui, |ui| {
+                    for row in group.columns.iter().flat_map(|column| column.iter()) {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            for item in *row {
+                                self.item(ui, item);
+                            }
+                        });
+                    }
+                    self.more(ui, group);
+                });
+        }
+    }
+
+    /// The small button that opens the dialog of a group.
+    fn more(&mut self, ui: &mut Ui, group: &Group) {
+        if group.more.is_empty() {
+            return;
+        }
+        let more = ui.small_button("…");
+        let more = more.on_hover_text(hint(self.texts, group.more));
+        if more.clicked() {
+            self.out.push(Act::Run(command(group.more)));
+        }
+    }
+
     fn group(&mut self, ui: &mut Ui, group: &Group) {
         ui.push_id(group.id, |ui| {
             ui.vertical(|ui| {
@@ -353,13 +431,7 @@ impl Draw<'_> {
                 ui.horizontal(|ui| {
                     let name = egui::RichText::new(self.texts.get(group.id)).small();
                     ui.weak(name);
-                    if !group.more.is_empty() {
-                        let more = ui.small_button("…");
-                        let more = more.on_hover_text(hint(self.texts, group.more));
-                        if more.clicked() {
-                            self.out.push(Act::Run(command(group.more)));
-                        }
-                    }
+                    self.more(ui, group);
                 });
             });
         });

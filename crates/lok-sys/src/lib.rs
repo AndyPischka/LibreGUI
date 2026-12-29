@@ -69,6 +69,8 @@ enum_values!(callback, "LibreOfficeKitCallbackType", "LOK_CALLBACK_" {
     VALIDITY_LIST_BUTTON = 37,
     CELL_AUTO_FILL_AREA = 43,
     INVALIDATE_SHEET_GEOMETRY = 50,
+    CALC_FUNCTION_LIST = 47,
+    TOOLTIP = 71,
 });
 
 enum_values!(key_event, "LibreOfficeKitKeyEventType", "LOK_KEYEVENT_" {
