@@ -383,3 +383,71 @@ fn on_an_existing_sheet() {
     settle(&mut harness);
     assert_eq!(editor(&mut harness).formula(), "Summe von Zahl");
 }
+
+#[test]
+fn refreshing_keeps_what_is_below() {
+    if !installed() {
+        return;
+    }
+    let (_files, mut harness) = empty("pivot-refresh-below");
+    let harness = &mut harness;
+    tick(harness, "Ort");
+    tick(harness, "Zahl");
+    let before = cells(harness, "AB", 3..=6);
+
+    put(harness, "A7", "bleibt");
+    click_label(harness, "Tabelle1");
+    settle(harness);
+    // The last x becomes a third row-field entry, without extending the source.
+    put(harness, "A4", "z");
+    click_label(harness, "Pivot1");
+    settle(harness);
+    go(harness, "A3");
+    settle(harness);
+    run(harness, "pivot-refresh");
+    assert_eq!(
+        editor(harness).take_notice().as_deref(),
+        Some("Dort stehen schon Daten, die die PivotTable überdecken würde.")
+    );
+    expect(harness, "A7", "bleibt");
+    assert_eq!(cells(harness, "AB", 3..=6), before);
+
+    go(harness, "A7");
+    run(harness, "clear-contents");
+    go(harness, "A3");
+    settle(harness);
+    run(harness, "pivot-refresh");
+    assert_eq!(editor(harness).notice(), None);
+    assert_eq!(cells(harness, "AB", 6..=7), ["z|4", "Gesamtergebnis|7"]);
+}
+
+#[test]
+fn a_second_table_on_a_new_sheet() {
+    if !installed() {
+        return;
+    }
+    let (_files, mut harness) = empty("pivot-second-sheet");
+    let harness = &mut harness;
+    click_label(harness, "Tabelle1");
+    settle(harness);
+    go(harness, "A2");
+    run(harness, "pivot");
+    run_until(harness, "dialog", |e| e.has_dialog());
+    settle(harness);
+    click_label(harness, "OK");
+    run_until(harness, "second sheet", |e| {
+        e.sheet_names().contains(&"Pivot2")
+    });
+    settle(harness);
+    assert_eq!(editor(harness).notice(), None);
+    {
+        let sheets = editor(harness).sheet_names();
+        assert_eq!(sheets.len(), 3);
+        assert!(sheets.contains(&"Pivot1"));
+        assert!(sheets.contains(&"Pivot2"));
+    }
+
+    tick(harness, "Ort");
+    harness.get_by_label("Zeilen: Ort");
+    assert_eq!(editor(harness).notice(), None);
+}
