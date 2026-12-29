@@ -93,7 +93,7 @@ impl Tab {
 
 /// How a button looks.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Look {
+pub enum Look {
     /// A large icon over the name.
     Big,
     /// A small icon before the name.
@@ -2480,7 +2480,7 @@ fn draw_button(
 }
 
 /// A button of the ribbon; `id` picks its icon.
-fn button(ui: &mut Ui, texts: &Texts, look: Look, id: &str, name: &str, on: bool) -> Response {
+pub fn button(ui: &mut Ui, texts: &Texts, look: Look, id: &str, name: &str, on: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(size_of(ui, look, name, false), Sense::click());
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::selected(egui::Role::Button, enabled, on, name));
@@ -2490,7 +2490,7 @@ fn button(ui: &mut Ui, texts: &Texts, look: Look, id: &str, name: &str, on: bool
 }
 
 /// A button of the ribbon that opens a menu.
-fn menu(
+pub fn menu(
     ui: &mut Ui,
     texts: &Texts,
     look: Look,

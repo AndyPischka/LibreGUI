@@ -64,7 +64,7 @@ eigene Oberfläche und wird über LibreOfficeKit (LOK) angesteuert, siehe
 |---|---|---|
 | Writer (Textverarbeitung) | Word | nutzbar, Nutzertest steht aus |
 | Impress (Präsentationen) | PowerPoint | vorhanden, mit [bekannten Grenzen](#präsentationen) |
-| Calc (Tabellenkalkulation) | Excel | [geplant](docs/plan/calc/README.md) |
+| Calc (Tabellenkalkulation) | Excel | [Vorschau](#calc), noch nicht geprüft |
 | Draw (Zeichnungen) | Visio | langfristig |
 | Math (Formeln) | Formeleditor in Word | langfristig |
 | Base (Datenbanken) | Access | sehr fernes Ziel |
@@ -86,6 +86,8 @@ Windows.**
 ```powershell
 cargo run -p app                          # neues Dokument
 cargo run -p app -- testdata/sample.fodt  # Dokument öffnen
+cargo run -p calc                         # neue Tabelle
+cargo run -p calc -- datei.ods            # Tabelle öffnen
 ```
 
 Die Oberfläche folgt der Systemsprache (Deutsch oder Englisch); unter Datei →
@@ -202,6 +204,32 @@ in einem Schritt, die Sperre wird nur dafür kurz gelöst. Sicherungen ungespeic
 `cargo test` prüft auch Kacheln und Editor gegen das installierte LibreOffice;
 Bildschirmfotos landen in `out/`.
 
+## Calc
+
+Die Tabellenkalkulation ist ein eigenes Programm, aufgebaut wie Excel: Menüband,
+Bearbeitungsleiste, Raster und Blattregister. Sie ist neu und noch nicht geprüft,
+also als Vorschau zu verstehen.
+
+Sie kann Eingabe und Auswahl, Formatierung, Rahmen und Zahlenformate,
+Zellenformatvorlagen und bedingte Formatierung, Zeilen, Spalten und Zellen,
+Ausfüllen, Sortieren, Filtern, Teilergebnisse, Pivot-Tabellen, Suchen und
+Ersetzen, Diagramme, Hyperlinks, Namen, Zielwertsuche, Datenüberprüfung, Notizen,
+Blattschutz, Fixieren, Seite einrichten mit Kopf- und Fußzeile und
+Seitenumbrüchen, Funktion einfügen, zuletzt verwendete Dateien, dunkles Design
+und Wiederherstellung nach einem Absturz. Sie speichert `.ods`, `.xlsx`, `.xls`
+oder `.csv` und exportiert PDF. Der Aufbau steht in
+[ADR 0006](docs/adr/0006-calc.md).
+
+Bekannte Grenzen:
+
+- Während eine Zelle bearbeitet wird, übernimmt Einfügen nur die erste Zeile.
+- Es gibt keinen Druckbefehl; stattdessen als PDF exportieren.
+- Unter Windows werden Blätter nur auf x86-64-Prozessoren gezeichnet.
+- Einige Schaltflächen im Menüband, etwa die meisten Diagrammarten, haben noch
+  kein Symbol.
+
+Für das sichere Arbeiten mit Dateien gilt dasselbe wie bei Writer, siehe oben.
+
 ## Voraussetzungen
 
 - Rust (MSVC-Toolchain)
@@ -209,7 +237,7 @@ Bildschirmfotos landen in `out/`.
   (anderer Ort: `LOK_PROGRAM_PATH` auf den Ordner mit den LibreOffice-Bibliotheken
   setzen)
 - unter Linux genügt auch LibreOffice 26.2, wie es Ubuntu 26.04 mitbringt
-- unter Linux zusätzlich LibreOffices Python-Anbindung (`python3-uno`, siehe
+- unter Linux zusätzlich `libreoffice-calc`, LibreOffices Python-Anbindung (`python3-uno`, siehe
   [ADR 0003](docs/adr/0003-helper-extension.md), und
   `libreoffice-script-provider-python`), `libreoffice-math` für Formeln und die
   Wörterbücher (etwa `hunspell-de-de`)
@@ -271,6 +299,7 @@ Rückmeldungen von LibreOffice. Das Dokument wird nicht gespeichert.
 | `engine-host` | Engine-Prozess, in dem LibreOffice läuft; Render-Testprogramm |
 | `protocol` | Nachrichten zwischen GUI und Engine |
 | `app` | Editor; startet sich selbst ein zweites Mal als Engine |
+| `calc` | Tabellenkalkulation; verwendet `app` als Bibliothek |
 
 Die Header unter `crates/lok-sys/include` stammen aus
 `libreoffice-26.8.4.1` und stehen unter der MPL 2.0. 26.8 hat Einträge aus der

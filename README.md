@@ -62,7 +62,7 @@ without its own interface and is driven through LibreOfficeKit (LOK), see
 |---|---|---|
 | Writer (word processing) | Word | usable, user testing still pending |
 | Impress (presentations) | PowerPoint | available, with [known limitations](#presentations) |
-| Calc (spreadsheets) | Excel | [planned](docs/plan/calc/README.md) |
+| Calc (spreadsheets) | Excel | [preview](#calc), not yet verified |
 | Draw (drawings) | Visio | long-term |
 | Math (formulas) | Word's equation editor | long-term |
 | Base (databases) | Access | far long-term |
@@ -88,7 +88,7 @@ built and tested on Windows.**
   (for another location, set `LOK_PROGRAM_PATH` to the folder containing the
   LibreOffice libraries)
 - on Linux, LibreOffice 26.2 as shipped with Ubuntu 26.04 works as well
-- on Linux, additionally LibreOffice's Python bridge (`python3-uno`, see
+- on Linux, additionally `libreoffice-calc` and LibreOffice's Python bridge (`python3-uno`, see
   [ADR 0003](docs/adr/0003-helper-extension.md), and
   `libreoffice-script-provider-python`), `libreoffice-math` for formulas and the
   dictionaries (such as `hunspell-en-us`)
@@ -98,6 +98,8 @@ built and tested on Windows.**
 ```powershell
 cargo run -p app                          # new document
 cargo run -p app -- testdata/sample.fodt  # open a document
+cargo run -p calc                         # new spreadsheet
+cargo run -p calc -- file.ods             # open a spreadsheet
 ```
 
 The interface follows the system language (German or English). You can fix it
@@ -197,6 +199,26 @@ Known limitations:
 - The ribbon lacks commands that the specification lists as P2 or P3, such as
   merge cells, sort, columns and word count.
 
+## Calc
+
+The spreadsheet is a program of its own, laid out like Excel: ribbon, formula bar,
+grid and sheet tabs. It is new and not yet verified, so treat it as a preview.
+
+It covers entry and selection, formatting, borders and number formats, cell styles
+and conditional formatting, rows, columns and cells, filling, sorting, filtering,
+subtotals, pivot tables, find and replace, charts, hyperlinks, names, goal seek,
+data validation, notes, sheet protection, freeze panes, page setup with header,
+footer and page breaks, inserting functions, recently used files, a dark theme and
+recovery after a crash. It saves `.ods`, `.xlsx`, `.xls` or `.csv` and exports
+PDF. The design is in [ADR 0006](docs/adr/0006-calc.md).
+
+Known limitations:
+
+- While a cell is being edited, only the first line of pasted text is taken.
+- There is no print command; export a PDF instead.
+- On Windows, sheets are only drawn on x86-64 processors.
+- Some ribbon buttons, such as most chart types, have no icon yet.
+
 ## Files and safety
 
 An open document is locked: other programs can read it but cannot change, rename
@@ -268,6 +290,7 @@ LibreOffice's callbacks. The document is not saved.
 | `engine-host` | Engine process in which LibreOffice runs; render test program |
 | `protocol` | Messages between GUI and engine |
 | `app` | Editor; launches itself a second time as the engine |
+| `calc` | Spreadsheet; uses `app` as a library |
 
 The headers under `crates/lok-sys/include` come from `libreoffice-26.8.4.1` and
 are licensed under the MPL 2.0. 26.8 removed entries from the middle of the

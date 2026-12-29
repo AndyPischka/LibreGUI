@@ -14,6 +14,10 @@ use std::path::PathBuf;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+mod calc;
+
+pub use calc::{Axis, CalcReply, CalcRequest, Cell, Sheet, pixels_per_twip, tile_edge};
+
 /// Edge length of a tile in pixels.
 pub const TILE_PX: u32 = 256;
 
@@ -182,6 +186,11 @@ pub enum Request {
         doc: u32,
         id: Option<String>,
         source: String,
+    },
+    /// Only for spreadsheets.
+    Calc {
+        doc: u32,
+        request: CalcRequest,
     },
 }
 
@@ -485,6 +494,11 @@ pub enum Reply {
         id: Option<String>,
         json: String,
         error: Option<String>,
+    },
+    /// Only from spreadsheets.
+    Calc {
+        doc: u32,
+        reply: CalcReply,
     },
 }
 

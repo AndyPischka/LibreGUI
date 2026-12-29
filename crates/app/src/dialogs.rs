@@ -788,7 +788,7 @@ pub fn field(ui: &mut Ui, text: &mut String, width: f32, fresh: bool) -> egui::R
 }
 
 /// A list to choose from, a column of lines.
-fn list(ui: &mut Ui, name: egui::Id, height: f32, width: f32, items: impl FnOnce(&mut Ui)) {
+pub fn list(ui: &mut Ui, name: egui::Id, height: f32, width: f32, items: impl FnOnce(&mut Ui)) {
     egui::Frame::group(ui.style())
         .inner_margin(2.0)
         .show(ui, |ui| {
@@ -803,7 +803,7 @@ fn list(ui: &mut Ui, name: egui::Id, height: f32, width: f32, items: impl FnOnce
 }
 
 /// A drop-down list with a label before it, both in the current row.
-fn choice<T: PartialEq + Copy>(
+pub fn choice<T: PartialEq + Copy>(
     ui: &mut Ui,
     texts: &Texts,
     name: &str,
@@ -825,7 +825,7 @@ fn choice<T: PartialEq + Copy>(
 }
 
 /// A colour, or -1 for the automatic one.
-fn color(ui: &mut Ui, texts: &Texts, name: &str, value: &mut i32) {
+pub fn color(ui: &mut Ui, texts: &Texts, name: &str, value: &mut i32) {
     let label = ui.label(texts.get(name));
     let shown = if *value < 0 {
         RichText::new(texts.get("color-automatic"))

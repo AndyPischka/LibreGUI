@@ -725,7 +725,7 @@ pub(crate) fn consume_exact(input: &mut InputState, modifiers: Modifiers, key: K
 }
 
 /// "Ctrl+Shift+F", as written in the language files.
-fn parse(text: &str) -> Option<(Modifiers, Key)> {
+pub fn parse(text: &str) -> Option<(Modifiers, Key)> {
     let mut modifiers = Modifiers::NONE;
     let mut parts: Vec<&str> = text.split('+').collect();
     let key = parts.pop()?;

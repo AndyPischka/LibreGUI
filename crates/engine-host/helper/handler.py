@@ -18,6 +18,7 @@ from com.sun.star.beans import PropertyValue
 from com.sun.star.frame import XDispatch, XDispatchProvider
 from com.sun.star.lang import XInitialization, XServiceInfo
 
+import libregui_calc
 from libregui_slides import SLIDES
 
 NAME = "org.libregui.Handler"
@@ -147,6 +148,9 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
                     "com.sun.star.presentation.PresentationDocument"):
                 self.slides(url.Path, controller, document, values)
                 return
+            if url.Path == "calc":
+                self.calc(document, controller, values)
+                return
             cursor = controller.getViewCursor()
             if url.Path == "query":
                 self.query(document, cursor, values["File"])
@@ -191,6 +195,27 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
             command(self.context, controller, document, values)
         finally:
             undo.leaveUndoContext()
+
+    def calc(self, document, controller, values):
+        """Runs one function of libregui_calc.py and answers with its result."""
+        undo = document.getUndoManager()
+        try:
+            name = values["Name"]
+            function = getattr(libregui_calc, name)
+            arguments = json.loads(values["Arguments"])
+            if name in libregui_calc.READS:
+                result = function(document, controller, arguments)
+            else:
+                undo.enterUndoContext("LibreGUI")
+                try:
+                    result = function(document, controller, arguments)
+                finally:
+                    undo.leaveUndoContext()
+            self.answer(values["File"], {"Result": result})
+        except BaseException as error:
+            traceback.print_exc()
+            text = getattr(error, "Message", "") or str(error)
+            self.answer(values["File"], {"Error": text or type(error).__name__})
 
     def change(self, what, document, cursor, values):
         if what == "page":

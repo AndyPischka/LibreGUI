@@ -11,7 +11,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-const FILES: [(&str, &str); 5] = [
+const FILES: [(&str, &str); 6] = [
     (
         "META-INF/manifest.xml",
         include_str!("../helper/META-INF/manifest.xml"),
@@ -25,6 +25,10 @@ const FILES: [(&str, &str); 5] = [
     (
         "pythonpath/libregui_slides.py",
         include_str!("../helper/pythonpath/libregui_slides.py"),
+    ),
+    (
+        "pythonpath/libregui_calc.py",
+        include_str!("../helper/pythonpath/libregui_calc.py"),
     ),
 ];
 

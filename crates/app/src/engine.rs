@@ -42,6 +42,9 @@ impl Engine {
         }
         let mut child = command
             .arg(ENGINE_FLAG)
+            // Asking the printers for their fonts takes many seconds.
+            .env("SAL_DISABLE_PRINTERLIST", "1")
+            .env("SAL_DISABLE_DEFAULTPRINTER", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(errors)

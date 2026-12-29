@@ -8,10 +8,12 @@ belong in the issue tracker.
 A spreadsheet that looks and works like Excel and calculates with LibreOffice
 Calc.
 
-1. Check the [Calc plan](docs/plan/calc/README.md) against today's code. It was
-   written before later changes, and it has not been verified that its steps
-   still apply.
-2. Build it.
+The [Calc plan](docs/plan/calc/README.md) is applied up to AP5: the program,
+its cards and [ADR 0006](docs/adr/0006-calc.md). Open:
+
+1. Run `cargo xtask check` with the new tests.
+2. Acceptance by hand (AP6 of the plan).
+3. What is still missing (AP7).
 
 Before the first pull request: CI is green on all three platforms, and `main`
 requires it.

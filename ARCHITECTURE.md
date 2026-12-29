@@ -19,14 +19,18 @@ Dependencies point downwards only.
 
 | Crate | Role |
 |---|---|
-| `app` | Everything the user sees. Talks to the engine through `engine.rs`. |
+| `app` | Writer and Impress. Talks to the engine through `engine.rs`. |
+| `calc` | The spreadsheet, a program of its own. Uses `app` as a library. |
 | `engine-host` | Runs LibreOffice, answers requests, owns files on disk. |
 | `protocol` | The message types and their framing. No LibreOffice, no egui. |
 | `lok` | Safe API over LibreOfficeKit; thread and process quirks live here. |
 | `lok-sys` | FFI bindings mirroring the LibreOfficeKit headers. |
 | `xtask` | Development tasks. Not part of the product. |
 
-`app` also depends on `engine-host`, to be able to start as the engine.
+`app` and `calc` also depend on `engine-host`, to be able to start as the engine.
+Spreadsheet messages travel inside `Request::Calc` and `Reply::Calc`; the
+reasons are in [ADR 0006](docs/adr/0006-calc.md), the plan is in
+[docs/plan/calc](docs/plan/calc/README.md).
 
 ## Inside `app`
 
