@@ -24,31 +24,7 @@ Regeln für Python-Funktionen: Sie heißen `name(document, controller, arguments
 geben ein `dict` oder nichts zurück und melden Fehler mit `raise ValueError("…")`.
 Ändert eine Funktion nichts, gehört ihr Name in `READS`.
 
-## Geprüfte Befehle
-
-Diese Befehle liefen in LibreOffice 26.8.4 ohne Dialog, ohne Hänger und ohne
-Fehlermeldung. Ob sie das Richtige bewirken, muss der Test der Karte zeigen.
-
-| Id | UNO-Befehl | de | en | Register |
-|---|---|---|---|---|
-| `align-justify` | `.uno:CommonAlignJustified` | Blocksatz | Justify | Start |
-| `clear-direct` | `.uno:ResetAttributes` | Direkte Formatierung löschen | Clear Direct Formatting | Start |
-| `outline-auto` | `.uno:AutoOutline` | AutoGliederung | Auto Outline | Daten |
-| `outline-clear` | `.uno:ClearOutline` | Gliederung entfernen | Clear Outline | Daten |
-| `detail-show` | `.uno:ShowDetail` | Detail anzeigen | Show Detail | Daten |
-| `detail-hide` | `.uno:HideDetail` | Detail ausblenden | Hide Detail | Daten |
-| `filter-remove` | `.uno:DataFilterRemoveFilter` | Filter löschen | Clear Filter | Daten |
-| `notes-show` | `.uno:ShowAllNotes` | Alle Notizen anzeigen | Show All Notes | Überprüfen |
-| `notes-hide` | `.uno:HideAllNotes` | Alle Notizen ausblenden | Hide All Notes | Überprüfen |
-| `date-now` | `.uno:InsertCurrentDate` | Heutiges Datum | Current Date | (nur Taste Strg+.) |
-| `time-now` | `.uno:InsertCurrentTime` | Aktuelle Uhrzeit | Current Time | (nur Taste) |
-| `calculate-auto` | `.uno:AutomaticCalculation` | Automatisch berechnen | Calculate Automatically | Formeln |
-| `check-errors` | `.uno:ShowErrors` | Spur zum Fehler | Trace Error | Formeln |
-| `select-row` | `.uno:SelectRow` | Zeile auswählen | Select Row | (nur Taste) |
-| `select-column` | `.uno:SelectColumn` | Spalte auswählen | Select Column | (nur Taste) |
-| `values-highlight` | `.uno:ViewValueHighlighting` | Werte hervorheben | Value Highlighting | Ansicht |
-
-**Nicht verwenden:**
+## Befehle, die nicht gehen
 
 | Befehl | Was geschieht |
 |---|---|
@@ -56,26 +32,16 @@ Fehlermeldung. Ob sie das Richtige bewirken, muss der Test der Karte zeigen.
 | `InsertObjectChart`, `FormatCellDialog` und alles, was in LibreOffice auf „…“ endet | öffnet einen Dialog, kann hängen |
 | `DataReApply`, `FillMode`, `ShowFormulas`, `NameTextWrap`, `ToggleAutoFilter`, `HardRecalc` | gibt es nicht |
 | `Move` mit `Copy` | bringt die Reihenfolge der Blätter durcheinander; nimm `sheet_move` |
+| `ShowAllNotes`, `HideAllNotes`, ebenso `IsVisible` einer Notiz | ohne Wirkung: LibreOfficeKit blendet Notizen nicht dauerhaft ein |
 
-Fertige, einzeln getestete Python-Funktionen ohne Karte: `sheet_color`
-(Registerfarbe), `freeze` (beliebig fixieren), `chart` mit `"Stacked": true` und
-`"Title": "…"` (gestapelt, mit Titel).
+`AutomaticCalculation` und `ViewValueHighlighting` melden ihren Zustand nicht.
+Das Fenster fragt ihn deshalb mit `sheets` ab.
+
+Fertige Python-Funktion, die noch nicht ganz genutzt wird: `chart` nimmt auch
+`"Title": "…"`.
 
 ## Was noch fehlt
 
-Hierfür gibt es **keinen fertigen Code**. Diese Punkte brauchen Entwurfsarbeit und
-sind eher etwas für ein größeres Modell oder einen Menschen.
-
-| Thema | Ausgangspunkt |
-|---|---|
-| Eigene Symbole für Calc | `icon()` in `ribbon.rs` leiht Symbole von Writer. `tools/glyphs.py` um Namen erweitern; es braucht `FluentSystemIcons-Regular.json` von Microsoft. |
-| Zugriffstasten mit Alt | `crates/app/src/keytips.rs` kennt nur die Befehle von Writer. Die Alt-Folgen stehen in der Excel-Spezifikation. |
-| Funktionsvorschläge beim Tippen | LibreOffice meldet sie über Rückruf 47 und 71 als JSON; die Engine verwirft sie bisher. |
-| Farbige Bezüge beim Bearbeiten einer Formel | Rückruf 45, JSON mit Rechteck und Farbe |
-| Bilder und Diagramme anfassen, Kontextregister „Diagramm“ | Rückruf für die grafische Auswahl; Writer behandelt sie in `crates/app/src/view.rs` |
-| Gliederungsknöpfe neben den Köpfen | Die Geometriedaten enthalten die Gruppen; `axis` in `engine-host/src/calc.rs` liest sie noch nicht. |
-| Registerfarbe anzeigen | Feld in `protocol::Sheet` und in `sheet_tabs` |
-| Namens-Manager und Regel-Manager als Liste | `names` liefert alle Namen |
-| Auswahlliste an Pivot-Tabellen | Klicks werden dort abgefangen, siehe `pivots` in `grid.rs` |
-| Seitenansicht und Drucken | Umweg wie bei Writer: PDF erzeugen und öffnen |
-| Solver, Szenarien, Datentabelle, Power Query, Makros, Datenschnitte | nicht Teil dieses Plans |
+Alles, was ohne Entwurf ging, ist gebaut. Was Entwurfsarbeit braucht, steht als
+Vorschlag in [AP8](AP8-next.md). Solver, Szenarien, Datentabelle, Power Query,
+Makros und Datenschnitte sind nicht Teil dieses Plans.

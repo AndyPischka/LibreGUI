@@ -62,7 +62,7 @@ without its own interface and is driven through LibreOfficeKit (LOK), see
 |---|---|---|
 | Writer (word processing) | Word | usable, user testing still pending |
 | Impress (presentations) | PowerPoint | available, with [known limitations](#presentations) |
-| Calc (spreadsheets) | Excel | [preview](#calc), not yet verified |
+| Calc (spreadsheets) | Excel | [preview](#calc) |
 | Draw (drawings) | Visio | long-term |
 | Math (formulas) | Word's equation editor | long-term |
 | Base (databases) | Access | far long-term |
@@ -168,7 +168,7 @@ delete them (Enter sends, Shift+Enter starts a new line). Spelling suggestions a
 in the right-click menu. Comments and changes carry the account name, which you
 can change under File → Options. There you also find the language, the save format
 for new documents (`.odt` or `.docx`), the Quick Access Toolbar commands, the
-mini toolbar, the ruler and the dark theme.
+mini toolbar, the icons of context menus, the ruler and the dark theme.
 
 The dialogs follow Word's in layout and order: Font, Paragraph, Page Setup, Link,
 Language, Insert Table, Find and Replace with "Go To", and the prompts when
@@ -202,20 +202,26 @@ Known limitations:
 ## Calc
 
 The spreadsheet is a program of its own, laid out like Excel: ribbon, formula bar,
-grid and sheet tabs. It is new and not yet verified, so treat it as a preview.
+grid and sheet tabs. It is new, so treat it as a preview: it has passed the
+acceptance by hand on Windows, and has not been tried on Linux or macOS.
 
 It covers entry and selection, formatting, borders and number formats, cell styles
 and conditional formatting, rows, columns and cells, filling, sorting, filtering,
 subtotals, pivot tables, find and replace, charts, hyperlinks, names, goal seek,
 data validation, notes, sheet protection, freeze panes, page setup with header,
-footer and page breaks, inserting functions, recently used files, a dark theme and
-recovery after a crash. It saves `.ods`, `.xlsx`, `.xls` or `.csv` and exports
-PDF. The design is in [ADR 0006](docs/adr/0006-calc.md).
+footer and page breaks, inserting functions, outlines, tab colours, value
+highlighting, recently used files, a dark theme and recovery after a crash. Pasting keeps formats, "Paste Values" leaves them
+behind, and the icons of the context menu can be turned off under File,
+Options. It saves `.ods`, `.xlsx`, `.xls` or `.csv`, exports
+PDF and prints through a PDF that the system's application opens. The design is in [ADR 0006](docs/adr/0006-calc.md).
 
 Known limitations:
 
 - While a cell is being edited, only the first line of pasted text is taken.
-- There is no print command; export a PDF instead.
+- Pasting from other programs keeps the formats of Excel and LibreOffice, but
+  not formatting that a web page describes in CSS.
+- Notes cannot be kept on display; LibreOfficeKit does not allow it.
+- Undo does not take back the colour of a sheet tab.
 - On Windows, sheets are only drawn on x86-64 processors.
 - Some ribbon buttons, such as most chart types, have no icon yet.
 

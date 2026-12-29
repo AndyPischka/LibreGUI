@@ -28,11 +28,12 @@ Prüfbefehle aus.
 | [AP1](AP1-vorbereitung.md) | Ausgangslage prüfen | fertig |
 | [AP2](AP2-engine.md) | Engine: Tabellen laden, zeichnen, steuern | fertig |
 | [AP3](AP3-app-bibliothek.md) | Bausteine des Writer-Programms freigeben | fertig |
-| [AP4](AP4-fenster.md) | Das Fenster: Raster, Menüband, Dialoge | fertig (Tests noch nicht gelaufen) |
-| Karten K01 bis K21 | je eine weitere Funktion, siehe unten | fertig (Tests noch nicht gelaufen) |
-| [AP5](AP5-projekt.md) | Automatische Prüfung, Entscheidung festhalten, README | fertig (Tests noch nicht gelaufen) |
-| [AP6](AP6-abnahme.md) | Abnahme von Hand | |
-| [AP7](AP7-weiterbau.md) | Eigene Karten schreiben; was noch fehlt | |
+| [AP4](AP4-fenster.md) | Das Fenster: Raster, Menüband, Dialoge | fertig |
+| Karten K01 bis K21 | je eine weitere Funktion, siehe unten | fertig |
+| [AP5](AP5-projekt.md) | Automatische Prüfung, Entscheidung festhalten, README | fertig |
+| [AP6](AP6-abnahme.md) | Abnahme von Hand | fertig (Windows) |
+| [AP7](AP7-weiterbau.md) | Eigene Karten schreiben; geprüfte Befehle | fertig |
+| [AP8](AP8-next.md) | What needs design first (proposal) | to be agreed on |
 
 ### Karten
 

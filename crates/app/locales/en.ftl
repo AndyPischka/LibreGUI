@@ -747,6 +747,7 @@ options-quick = Quick Access
 options-personal = Personalize your copy
 options-interface = User interface
 options-mini-toolbar = Show Mini Toolbar on selection
+options-context-icons = Show icons in context menus
 options-ruler = Show ruler
 options-format = Save new documents in this format:
 format-odt = OpenDocument Text (*.odt)

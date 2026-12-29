@@ -500,3 +500,41 @@ dark-mode = Dunkles Design
 functions = Funktion einfügen …
     .keys = Shift+F3
 functions-search = Funktion suchen
+
+# Verified commands of AP7
+align-justify = Blocksatz
+    .hint = Verteilt den Text gleichmäßig über die Breite der Zelle.
+clear-direct = Direkte Formatierung löschen
+    .hint = Setzt die Zellen auf ihre Vorlage zurück.
+outline-menu = Gliederung
+outline-auto = AutoGliederung
+    .hint = Gliedert anhand der Formeln, die Zeilen oder Spalten zusammenfassen.
+outline-clear = Gliederung entfernen
+detail-show = Detail anzeigen
+    .hint = Blendet die Gliederung in den markierten Zellen wieder ein.
+detail-hide = Detail ausblenden
+filter-remove = Filter löschen
+    .hint = Zeigt wieder alle Zeilen, die Filterknöpfe bleiben.
+date-now = Heutiges Datum
+    .keys = Ctrl+Period
+time-now = Aktuelle Uhrzeit
+    .keys = Ctrl+Colon
+calculate-auto = Automatisch berechnen
+check-errors = Spur zum Fehler
+    .hint = Zeigt mit Pfeilen, woher ein Fehlerwert kommt.
+select-row = Zeile markieren
+    .keys = Shift+Space
+select-column = Spalte markieren
+    .keys = Ctrl+Space
+values-highlight = Werte hervorheben
+    .hint = Färbt Zahlen blau, Texte schwarz und Formeln grün.
+chart-stacked = Gestapelt
+chart-column-stacked = Gestapelte Säulen
+chart-bar-stacked = Gestapelte Balken
+print = Drucken …
+    .keys = Ctrl+P
+    .hint = Erstellt ein PDF und öffnet es zum Drucken.
+
+# Sheet tabs
+sheet-color = Registerfarbe
+no-color = Keine Farbe

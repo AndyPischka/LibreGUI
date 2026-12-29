@@ -747,6 +747,7 @@ options-quick = Schnellzugriff
 options-personal = LibreGUI personalisieren
 options-interface = Benutzeroberfläche
 options-mini-toolbar = Minisymbolleiste für die Auswahl anzeigen
+options-context-icons = Symbole im Kontextmenü anzeigen
 options-ruler = Lineal anzeigen
 options-format = Neue Dokumente in diesem Format speichern:
 format-odt = OpenDocument-Text (*.odt)

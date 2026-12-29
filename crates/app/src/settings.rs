@@ -35,6 +35,8 @@ pub struct Settings {
     pub notes: bool,
     /// Offered above what the mouse selects.
     pub mini_toolbar: bool,
+    /// In the menus of a right click.
+    pub context_icons: bool,
     /// "odt" or "docx", for new documents.
     pub default_format: String,
     pub language: String,
@@ -51,6 +53,7 @@ impl Default for Settings {
             ruler: false,
             notes: false,
             mini_toolbar: true,
+            context_icons: true,
             default_format: "odt".into(),
             language: String::new(),
             quick: ["save", "undo", "redo"].map(str::to_owned).into(),
@@ -78,6 +81,11 @@ impl Settings {
         }
         settings.store = store;
         settings
+    }
+
+    /// Takes over what another program of ours has saved since.
+    pub fn reload(&mut self) {
+        *self = Self::load(std::mem::take(&mut self.store));
     }
 
     pub fn save(&self) {

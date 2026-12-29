@@ -66,7 +66,7 @@ pub static TABS: &[Tab] = &[
         ]]},
         Group { id: "group-alignment", more: "alignment-dialog", columns: &[
             &[&[Icon("align-top"), Icon("align-middle"), Icon("align-bottom")],
-              &[Icon("align-left"), Icon("align-center"), Icon("align-right"), Icon("indent-less"), Icon("indent-more")]],
+              &[Icon("align-left"), Icon("align-center"), Icon("align-right"), Icon("align-justify"), Icon("indent-less"), Icon("indent-more")]],
             &[&[Small("wrap-text")], &[Small("merge-center")]],
         ]},
         Group { id: "group-number", more: "number-dialog", columns: &[&[
@@ -87,7 +87,7 @@ pub static TABS: &[Tab] = &[
         ]]},
         Group { id: "group-editing", more: "", columns: &[&[
             &[Small("autosum")],
-            &[Menu("clear-menu", Look::Small, &["clear-all", "clear-formats", "clear-contents", "clear-notes"])],
+            &[Menu("clear-menu", Look::Small, &["clear-all", "clear-formats", "clear-contents", "clear-notes", "clear-direct"])],
             &[Menu("sort-filter-menu", Look::Small, &["sort-ascending", "sort-descending", "filter"])],
         ], &[
             &[Menu("fill-menu", Look::Small, &["fill-down", "fill-right", "fill-up", "fill-left"])],
@@ -99,7 +99,8 @@ pub static TABS: &[Tab] = &[
         Group { id: "group-charts", more: "", columns: &[
             &[&[Big("chart-column")]],
             &[&[Small("chart-line")], &[Small("chart-pie")], &[Small("chart-bar")]],
-            &[&[Small("chart-area")], &[Small("chart-scatter")]],
+            &[&[Small("chart-area")], &[Small("chart-scatter")],
+              &[Menu("chart-stacked", Look::Small, &["chart-column-stacked", "chart-bar-stacked"])]],
             &[&[Small("chart-doughnut")], &[Small("chart-radar")]],
         ]},
         Group { id: "group-links", more: "", columns: &[&[&[Big("link")]]]},
@@ -129,28 +130,35 @@ pub static TABS: &[Tab] = &[
         ]},
         Group { id: "group-auditing", more: "", columns: &[
             &[&[Small("trace-precedents")], &[Small("trace-dependents")], &[Menu("trace-menu", Look::Small, &["trace-remove", "trace-remove-precedents", "trace-remove-dependents"])]],
-            &[&[Small("show-formulas")]],
+            &[&[Small("show-formulas")], &[Small("check-errors")]],
         ]},
-        Group { id: "group-calculation", more: "", columns: &[&[&[Big("calculate-now")]]]},
+        Group { id: "group-calculation", more: "", columns: &[&[&[Big("calculate-now")]],
+            &[&[Small("calculate-auto")]]]},
     ]},
     Tab { id: "tab-data", groups: &[
         Group { id: "group-sort-filter", more: "", columns: &[
             &[&[Small("sort-ascending")], &[Small("sort-descending")], &[Small("sort-dialog")]],
             &[&[Big("filter")]],
+            &[&[Small("filter-remove")]],
         ]},
         Group { id: "group-data-tools", more: "", columns: &[
             &[&[Big("text-to-columns")]],
             &[&[Small("remove-duplicates")], &[Small("validation")]],
         ]},
         Group { id: "group-forecast", more: "", columns: &[&[&[Big("goal-seek")]]]},
-        Group { id: "group-outline", more: "", columns: &[&[&[Small("group-rows")], &[Small("ungroup-rows")], &[Menu("subtotals-menu", Look::Small, &["subtotals", "subtotals-remove"])]]]},
+        Group { id: "group-outline", more: "", columns: &[&[&[Small("group-rows")], &[Small("ungroup-rows")], &[Menu("subtotals-menu", Look::Small, &["subtotals", "subtotals-remove"])]], &[
+            &[Menu("outline-menu", Look::Small, &["outline-auto", "outline-clear"])],
+            &[Small("detail-show")],
+            &[Small("detail-hide")],
+        ]]},
     ]},
     Tab { id: "tab-review", groups: &[
         Group { id: "group-notes", more: "", columns: &[&[&[Big("note")]], &[&[Small("note-delete")]]]},
         Group { id: "group-protect", more: "", columns: &[&[&[Small("protect-sheet")], &[Small("unprotect-sheet")]]]},
     ]},
     Tab { id: "tab-view", groups: &[
-        Group { id: "group-show", more: "", columns: &[&[&[Small("formula-bar")], &[Small("gridlines")], &[Small("dark-mode")]]]},
+        Group { id: "group-show", more: "", columns: &[&[&[Small("formula-bar")], &[Small("gridlines")], &[Small("dark-mode")]],
+            &[&[Small("values-highlight")]]]},
         Group { id: "group-zoom", more: "", columns: &[&[&[Big("zoom-100")]], &[&[Small("zoom-in")], &[Small("zoom-out")]]]},
         Group { id: "group-window", more: "", columns: &[
             &[&[Menu("freeze-menu", Look::Big, &["freeze-panes", "freeze-row", "freeze-column"])]],
@@ -159,12 +167,14 @@ pub static TABS: &[Tab] = &[
 ];
 
 /// The entries of the menu "File".
-pub const FILE: [&str; 6] = [
+pub const FILE: [&str; 8] = [
     "new",
     "open",
     "save",
     "save-as",
     "export-pdf",
+    "print",
+    "options",
     "close-document",
 ];
 
@@ -223,6 +233,23 @@ fn icon(id: &str) -> &str {
         "auto-menu" => "table-sum",
         "formula-bar" => "ruler",
         "functions" => "symbol",
+        "paste-values" => "paste-plain",
+        "insert-rows" => "rows-above",
+        "insert-columns" => "columns-left",
+        "clear-contents" => "clear-format",
+        "format-cells" => "table-styles-menu",
+        "clear-direct" => "clear-format",
+        "outline-menu" | "outline-auto" => "multilevel",
+        "outline-clear" | "filter-remove" => "reject",
+        "detail-show" => "zoom-in",
+        "detail-hide" => "zoom-out",
+        "calculate-auto" => "update-index",
+        "check-errors" => "spelling",
+        "values-highlight" => "highlight",
+        "chart-stacked" | "chart-column-stacked" => "sort-ascending",
+        "chart-bar-stacked" => "chart-bar",
+        "group-rows" => "object-group",
+        "ungroup-rows" => "object-ungroup",
         // New icons go above this line.
         id => id,
     }
@@ -403,6 +430,19 @@ impl Draw<'_> {
                 self.out.push(Act::Run(command));
             }
         });
+    }
+
+    /// An entry of the menu of a right click on cells.
+    pub fn context_entry(&mut self, ui: &mut Ui, id: &'static str) {
+        let command = command(id);
+        let keys = app::commands::key_text_for(self.texts, id, DocKind::Text);
+        let name = self.texts.get(id);
+        let entry = (icon(id), name.as_str());
+        let (on, possible) = (self.is_on(command), self.is_possible(command));
+        if app::icons::menu_entry(ui, self.texts, entry, keys, on, possible).clicked() {
+            self.out.push(Act::Run(command));
+            ui.close();
+        }
     }
 
     pub fn entry(&mut self, ui: &mut Ui, id: &'static str) {

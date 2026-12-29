@@ -10,7 +10,7 @@
 mod common;
 
 use common::*;
-use eframe::egui::{Key, Modifiers, pos2, vec2};
+use eframe::egui::{self, Key, Modifiers, pos2, vec2};
 use egui_kittest::kittest::Queryable as _;
 
 /// A German window with this table; tabs part columns, "\n" lines.
@@ -407,4 +407,224 @@ fn inserting_a_function() {
     press(harness, Modifiers::NONE, Key::Enter);
     settle(harness);
     expect(harness, "B1", "=SUMME(A1:A2)");
+}
+
+#[test]
+fn justifying_and_clearing_direct_formatting() {
+    if !installed() {
+        return;
+    }
+    let (files, mut harness) = table("ap7-format", "a long text\n");
+    let harness = &mut harness;
+    go(harness, "A1");
+    run(harness, "align-justify");
+    let xml = saved(harness, &files);
+    assert!(xml.contains("fo:text-align=\"justify\""), "{xml}");
+    go(harness, "A1");
+    run(harness, "clear-direct");
+    let xml = saved(harness, &files);
+    assert!(!xml.contains("fo:text-align=\"justify\""), "{xml}");
+}
+
+#[test]
+fn outlines_and_their_details() {
+    if !installed() {
+        return;
+    }
+    let (files, mut harness) = table("ap7-outline", "1\n2\n=SUMME(A1:A2)\n");
+    let harness = &mut harness;
+    go(harness, "A1");
+    run(harness, "outline-auto");
+    let xml = saved(harness, &files);
+    assert!(xml.contains("<table:table-row-group"), "{xml}");
+    go(harness, "A1");
+    run(harness, "detail-hide");
+    let xml = saved(harness, &files);
+    assert!(xml.contains("table:display=\"false\""), "{xml}");
+    go(harness, "A1:A3");
+    run(harness, "detail-show");
+    let xml = saved(harness, &files);
+    assert!(!xml.contains("table:display=\"false\""), "{xml}");
+    run(harness, "outline-clear");
+    let xml = saved(harness, &files);
+    assert!(!xml.contains("<table:table-row-group"), "{xml}");
+}
+
+#[test]
+fn date_and_time_of_now() {
+    if !installed() {
+        return;
+    }
+    let (files, mut harness) = table("ap7-now", "");
+    let harness = &mut harness;
+    go(harness, "A1");
+    press(harness, Modifiers::COMMAND, Key::Period);
+    settle(harness);
+    go(harness, "A2");
+    press(harness, Modifiers::COMMAND, Key::Colon);
+    settle(harness);
+    let xml = saved(harness, &files);
+    assert!(xml.contains("office:value-type=\"date\""), "{xml}");
+    assert!(xml.contains("office:value-type=\"time\""), "{xml}");
+}
+
+#[test]
+fn selecting_rows_and_columns() {
+    if !installed() {
+        return;
+    }
+    let (files, mut harness) = table("ap7-select", "a\tb\n");
+    let harness = &mut harness;
+    saved(harness, &files);
+    go(harness, "B2");
+    // A keyboard reports the key and the character in the same frame.
+    let key = egui::Event::Key {
+        key: Key::Space,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::SHIFT,
+    };
+    let character = egui::Event::Text(" ".to_owned());
+    harness.input_mut().events.extend([key, character]);
+    harness.step();
+    run_until(harness, "row", |e| e.address().starts_with("A2:"));
+    go(harness, "D5");
+    press(harness, Modifiers::COMMAND, Key::Space);
+    run_until(harness, "column", |e| e.address().starts_with("D1:"));
+    assert!(!editor(harness).is_modified(), "selecting changes nothing");
+}
+
+#[test]
+fn values_get_colours_without_a_change() {
+    if !installed() {
+        return;
+    }
+    let (files, mut harness) = table("ap7-values", "1\n=A1\n");
+    let harness = &mut harness;
+    saved(harness, &files);
+    run(harness, "values-highlight");
+    state_is(harness, "ViewValueHighlighting", "true");
+    screenshot(harness, "calc-ap7-values.png");
+    assert!(!editor(harness).is_modified());
+}
+
+#[test]
+fn calculating_by_itself_can_be_turned_off() {
+    if !installed() {
+        return;
+    }
+    let (_files, mut harness) = table("ap7-calculate", "1\n=A1\n");
+    let harness = &mut harness;
+    run(harness, "calculate-auto");
+    state_is(harness, "AutomaticCalculation", "false");
+    put(harness, "A1", "5");
+    go(harness, "A2");
+    screenshot(harness, "calc-ap7-calculate.png");
+    run(harness, "calculate-auto");
+    state_is(harness, "AutomaticCalculation", "true");
+}
+
+#[test]
+fn clearing_a_filter() {
+    if !installed() {
+        return;
+    }
+    let (files, mut harness) = table("ap7-filter", "Name\nb\na\nb\n");
+    let harness = &mut harness;
+    go(harness, "A1");
+    run(harness, "filter");
+    // The button at the lower right corner of the header.
+    let at = editor(harness).cell_rect(0, 0).right_bottom() - vec2(6.0, 6.0);
+    click(harness, at);
+    settle(harness);
+    click_label(harness, "b");
+    click_label(harness, "OK");
+    settle(harness);
+    let xml = saved(harness, &files);
+    assert!(xml.contains("table:visibility=\"filter\""), "{xml}");
+    go(harness, "A1");
+    run(harness, "filter-remove");
+    let xml = saved(harness, &files);
+    assert!(!xml.contains("table:visibility=\"filter\""), "{xml}");
+}
+
+#[test]
+fn tracing_an_error() {
+    if !installed() {
+        return;
+    }
+    let (files, mut harness) = table("ap7-error", "0\n=1/A1\n=A2\n");
+    let harness = &mut harness;
+    go(harness, "A3");
+    run(harness, "check-errors");
+    assert_eq!(editor(harness).notice(), None);
+    screenshot(harness, "calc-ap7-error.png");
+    let xml = saved(harness, &files);
+    assert!(xml.contains("<table:detective>"), "{xml}");
+}
+
+#[test]
+fn stacked_charts() {
+    if !installed() {
+        return;
+    }
+    let (files, mut harness) = table("ap7-stacked", "\tx\ty\na\t1\t2\nb\t2\t3\n");
+    let harness = &mut harness;
+    go(harness, "A1");
+    run(harness, "chart-column-stacked");
+    assert_eq!(editor(harness).notice(), None);
+    saved(harness, &files);
+    let chart = xml(&files.join("saved.ods"), "Diagramm 1/content.xml");
+    assert!(chart.contains("chart:stacked=\"true\""), "{chart}");
+}
+
+#[test]
+fn colours_of_tabs() {
+    if !installed() {
+        return;
+    }
+    let (files, mut harness) = table("ap7-tab", "a\n");
+    let harness = &mut harness;
+    let name = editor(harness).sheet_names()[0].to_owned();
+    harness.get_by_label(&name).click_secondary();
+    for _ in 0..3 {
+        harness.step();
+    }
+    harness.get_by_label_contains("Registerfarbe").click();
+    harness.step();
+    harness.step();
+    click_label(harness, "#c00000");
+    run_until(harness, "colour", |e| e.tab_color(&name) == Some(0xc00000));
+    screenshot(harness, "calc-ap7-tab.png");
+    let xml = saved(harness, &files);
+    assert!(xml.contains("tab-color=\"#c00000\""), "{xml}");
+    // Undo does not cover the colour of a tab; taking it away does.
+    harness.get_by_label(&name).click_secondary();
+    for _ in 0..3 {
+        harness.step();
+    }
+    harness.get_by_label_contains("Registerfarbe").click();
+    harness.step();
+    harness.step();
+    click_label(harness, "Keine Farbe");
+    run_until(harness, "none", |e| e.tab_color(&name).is_none());
+    assert!(!saved(harness, &files).contains("tab-color=\"#c00000\""));
+}
+
+#[test]
+fn printing_through_a_pdf() {
+    if !installed() {
+        return;
+    }
+    let (_files, mut harness) = table("ap7-print", "a\n");
+    let harness = &mut harness;
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let seen = opened.clone();
+    editor(harness).on_open_file(move |path| *seen.borrow_mut() = Some(path.to_owned()));
+    press(harness, Modifiers::COMMAND, Key::P);
+    run_until(harness, "printing", |_| opened.borrow().is_some());
+    let path = opened.borrow().clone().unwrap();
+    assert!(std::fs::read(&path).unwrap().starts_with(b"%PDF"));
+    let _ = std::fs::remove_file(path);
 }

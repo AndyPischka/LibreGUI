@@ -808,6 +808,9 @@ pub fn key_text_for(texts: &Texts, id: &str, kind: DocKind) -> Option<String> {
                     "Ctrl" => texts.get("key-ctrl"),
                     "Shift" => texts.get("key-shift"),
                     "Enter" => texts.get("key-enter"),
+                    "Period" => ".".to_owned(),
+                    "Colon" => ":".to_owned(),
+                    "Semicolon" => ";".to_owned(),
                     "Equals" if kind == DocKind::Slides => "=".to_owned(),
                     part => part.to_owned(),
                 })

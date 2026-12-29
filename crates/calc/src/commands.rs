@@ -34,10 +34,14 @@ pub enum Own {
     Save,
     SaveAs,
     ExportPdf,
+    /// A PDF, opened in the program the system has for it.
+    Print,
     Close,
     Cut,
     Copy,
     Paste,
+    PasteValues,
+    Options,
     /// "Format Cells" with this tab in front.
     FormatCells(usize),
     FontStep {
@@ -54,6 +58,7 @@ pub enum Own {
     Functions,
     /// A chart of the kind the helper knows, such as "column".
     Chart(&'static str),
+    StackedChart(&'static str),
 }
 
 pub struct Command {
@@ -64,6 +69,9 @@ pub struct Command {
 const fn c(id: &'static str, run: Run) -> Command {
     Command { id, run }
 }
+
+/// `.uno:InsertContents` for the values of what was copied here.
+pub const PASTE_VALUES: &str = r#"{"Flags":{"type":"string","value":"SVD"},"FormulaCommand":{"type":"unsigned short","value":0},"SkipEmptyCells":{"type":"boolean","value":false},"Transpose":{"type":"boolean","value":false},"AsLink":{"type":"boolean","value":false},"MoveMode":{"type":"unsigned short","value":4}}"#;
 
 use Own as O;
 use Run::{Ask, Form as Dialog, Own as Do, Uno, UnoWith};
@@ -77,13 +85,14 @@ pub static COMMANDS: &[Command] = &[
     c("save-as", Do(O::SaveAs)),
     c("export-pdf", Do(O::ExportPdf)),
     c("close-document", Do(O::Close)),
+    c("options", Do(O::Options)),
     // Home: clipboard
     c("paste", Do(O::Paste)),
     c("cut", Do(O::Cut)),
     c("copy", Do(O::Copy)),
     c("undo", Uno(".uno:Undo")),
     c("redo", Uno(".uno:Redo")),
-    c("paste-values", UnoWith(".uno:InsertContents", r#"{"Flags":{"type":"string","value":"SVD"},"FormulaCommand":{"type":"unsigned short","value":0},"SkipEmptyCells":{"type":"boolean","value":false},"Transpose":{"type":"boolean","value":false},"AsLink":{"type":"boolean","value":false},"MoveMode":{"type":"unsigned short","value":4}}"#)),
+    c("paste-values", Do(O::PasteValues)),
     c("paste-transpose", UnoWith(".uno:InsertContents", r#"{"Flags":{"type":"string","value":"A"},"FormulaCommand":{"type":"unsigned short","value":0},"SkipEmptyCells":{"type":"boolean","value":false},"Transpose":{"type":"boolean","value":true},"AsLink":{"type":"boolean","value":false},"MoveMode":{"type":"unsigned short","value":4}}"#)),
     // Home: font
     c("bold", Uno(".uno:Bold")),
@@ -241,6 +250,23 @@ pub static COMMANDS: &[Command] = &[
     c("link", Dialog(&forms::LINK)),
     c("dark-mode", Do(O::DarkMode)),
     c("functions", Do(O::Functions)),
+    c("align-justify", Uno(".uno:CommonAlignJustified")),
+    c("clear-direct", Uno(".uno:ResetAttributes")),
+    c("outline-auto", Uno(".uno:AutoOutline")),
+    c("outline-clear", Uno(".uno:ClearOutline")),
+    c("detail-show", Uno(".uno:ShowDetail")),
+    c("detail-hide", Uno(".uno:HideDetail")),
+    c("filter-remove", Uno(".uno:DataFilterRemoveFilter")),
+    c("date-now", Uno(".uno:InsertCurrentDate")),
+    c("time-now", Uno(".uno:InsertCurrentTime")),
+    c("calculate-auto", Uno(".uno:AutomaticCalculation")),
+    c("check-errors", Uno(".uno:ShowErrors")),
+    c("select-row", Uno(".uno:SelectRow")),
+    c("select-column", Uno(".uno:SelectColumn")),
+    c("values-highlight", Uno(".uno:ViewValueHighlighting")),
+    c("chart-column-stacked", Do(O::StackedChart("column"))),
+    c("chart-bar-stacked", Do(O::StackedChart("bar"))),
+    c("print", Do(O::Print)),
     // New commands go above this line.
 ];
 

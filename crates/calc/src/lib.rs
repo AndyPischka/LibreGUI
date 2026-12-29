@@ -26,6 +26,8 @@ use app::engine::Engine;
 use app::input::Translator;
 use app::lock::FileLock;
 use app::recent::Recent;
+use app::ribbon::{COLORS, rgb};
+use app::settings::Settings;
 use eframe::egui::{self, Event, Key, Modifiers, Ui, ViewportCommand};
 use protocol::{CalcReply, CalcRequest, DocKind, Edit, Reply, Request, Sheet};
 use serde_json::{Map, Value, json};
@@ -133,6 +135,8 @@ enum Want {
     Filters,
     FilterValues,
     Functions,
+    /// What the engine does not report: tab colours and two switches.
+    Sheets,
     /// The entries of a validation are to be shown at this place.
     Choices(egui::Pos2),
 }
@@ -160,6 +164,8 @@ enum Dialog {
     Functions(Functions),
     /// New name for the sheet named first.
     Rename(String, String, bool),
+    /// Icons in context menus; and whether the dialog is new.
+    Options(bool, bool),
 }
 
 #[derive(Default)]
@@ -237,6 +243,14 @@ pub struct SheetEditor {
     /// When to ask for the filter buttons again.
     filters_due: Option<f64>,
     translator: Translator,
+    /// The colour of each sheet's tab that has one.
+    tab_colors: HashMap<String, i32>,
+    /// The PDF that is to be opened once it is written.
+    printing: Option<PathBuf>,
+    open_file: Box<dyn FnMut(&Path)>,
+    /// Until when what is pasted is to be taken as values only.
+    values_until: Option<f64>,
+    settings: Settings,
     shortcuts: Vec<(Modifiers, Key, &'static Command)>,
     focused: bool,
     /// Where the cells were in the last frame.
@@ -251,6 +265,7 @@ impl SheetEditor {
         app::theme::apply(ctx, false);
         app::icons::install(ctx);
         texts.extend(&LANGUAGES);
+        let settings = Settings::load(backups.with_file_name("settings.json"));
         Self {
             ctx: ctx.clone(),
             shortcuts: commands::shortcuts(&texts),
@@ -296,6 +311,11 @@ impl SheetEditor {
             heard: Instant::now(),
             filters_due: None,
             translator: Translator::default(),
+            tab_colors: HashMap::new(),
+            printing: None,
+            open_file: Box::new(app::open_with_system),
+            values_until: None,
+            settings,
             focused: false,
             cells: egui::Rect::ZERO,
         }
@@ -392,6 +412,16 @@ impl SheetEditor {
     /// Runs a UNO command by its name, such as ".uno:Bold".
     pub fn uno(&mut self, name: &str) {
         self.edit(Edit::Command(name.to_owned()));
+    }
+
+    /// The colour of the tab of the sheet with this name, if it has one.
+    pub fn tab_color(&self, sheet: &str) -> Option<i32> {
+        self.tab_colors.get(sheet).copied()
+    }
+
+    /// What shows a printed PDF; tests do not want another program to start.
+    pub fn on_open_file(&mut self, open: impl FnMut(&Path) + 'static) {
+        self.open_file = Box::new(open);
     }
 
     /// Pastes text from the active cell on.
@@ -657,6 +687,25 @@ impl SheetEditor {
         }
     }
 
+    fn print(&mut self) {
+        let directory = engine_host::app_dir().join("print");
+        if let Err(e) = std::fs::create_dir_all(&directory) {
+            eprintln!("{}: {e}", directory.display());
+            return;
+        }
+        let name = self.name();
+        let stem = Path::new(&name).file_stem().unwrap_or_default();
+        let path = directory.join(format!("{}.pdf", stem.to_string_lossy()));
+        self.printing = Some(path.clone());
+        let doc = self.doc;
+        self.send(&Request::Export { doc, path });
+    }
+
+    /// Asks for what the engine does not report by itself.
+    fn refresh_sheets(&mut self) {
+        self.ask("sheets", &json!({}), Want::Sheets);
+    }
+
     fn mark_changed(&mut self) {
         let time = self.ctx.input(|i| i.time);
         self.file.modified = true;
@@ -744,13 +793,32 @@ impl SheetEditor {
         if !matches!(self.state, State::Open) {
             return;
         }
-        let moves = matches!(&edit, Edit::CommandWith { name, .. } if name == ".uno:GoToCell");
+        // These only change what is selected or how it is shown.
+        let looks = match &edit {
+            Edit::CommandWith { name, .. } => name == ".uno:GoToCell",
+            Edit::Command(name) => [
+                ".uno:SelectRow",
+                ".uno:SelectColumn",
+                ".uno:ViewValueHighlighting",
+            ]
+            .contains(&name.as_str()),
+            _ => false,
+        };
         // Only presentations differ from Writer here.
-        if app::input::changes_content(&edit, DocKind::Text) && !moves {
+        if app::input::changes_content(&edit, DocKind::Text) && !looks {
             self.mark_changed();
         }
+        // The engine does not say when these switches change.
+        let asks_again = matches!(&edit, Edit::Command(name) if [
+            ".uno:AutomaticCalculation",
+            ".uno:ViewValueHighlighting",
+        ]
+        .contains(&name.as_str()));
         let doc = self.doc;
         self.send(&Request::Edit { doc, edit });
+        if asks_again {
+            self.refresh_sheets();
+        }
     }
 
     fn ask(&mut self, name: &str, arguments: &Value, want: Want) {
@@ -806,6 +874,7 @@ impl SheetEditor {
                 self.state = State::Open;
                 self.grid.used = (width, height);
                 self.filters_changed();
+                self.refresh_sheets();
             }
             Reply::Resized {
                 doc, width, height, ..
@@ -848,13 +917,18 @@ impl SheetEditor {
                 doc, path, error, ..
             } if doc == current => self.saved(path, error),
             Reply::Exported { doc, path, error } if doc == current => {
-                self.notice = Some(match error {
-                    Some(error) => self.texts.with("save-failed", "detail", &error),
+                let printing = self.printing.take().is_some_and(|wanted| wanted == path);
+                self.notice = match error {
+                    Some(error) => Some(self.texts.with("save-failed", "detail", &error)),
+                    None if printing => {
+                        (self.open_file)(&path);
+                        None
+                    }
                     None => {
                         let name = path.file_name().unwrap_or_default().to_string_lossy();
-                        self.texts.with("exported", "name", &name)
+                        Some(self.texts.with("exported", "name", &name))
                     }
-                });
+                };
             }
             Reply::BackedUp {
                 doc,
@@ -882,6 +956,7 @@ impl SheetEditor {
                 self.sheets = sheets;
                 self.grid.show_sheet(active);
                 self.filters_changed();
+                self.refresh_sheets();
             }
             CalcReply::Geometry {
                 sheet,
@@ -925,6 +1000,23 @@ impl SheetEditor {
 
     fn answered(&mut self, want: Want, result: &Value) {
         match want {
+            Want::Sheets => {
+                for (command, key) in [
+                    ("AutomaticCalculation", "Automatic"),
+                    ("ViewValueHighlighting", "Highlight"),
+                ] {
+                    let on = result[key].as_bool().unwrap_or_default();
+                    self.states.0.insert(command.to_owned(), on.to_string());
+                }
+                let sheets = result["Sheets"].as_array().into_iter().flatten();
+                self.tab_colors = sheets
+                    .filter_map(|sheet| {
+                        let color = i32::try_from(sheet["Color"].as_i64()?).ok()?;
+                        let name = sheet["Name"].as_str()?.to_owned();
+                        (color >= 0).then_some((name, color))
+                    })
+                    .collect();
+            }
             Want::Nothing => self.filters_changed(),
             Want::Form(form) => {
                 let open = forms::Open::new(form, result, &self.texts);
@@ -991,6 +1083,9 @@ impl SheetEditor {
             Act::Ask { name, arguments } => {
                 self.mark_changed();
                 self.ask(name, &arguments, Want::Nothing);
+                if name == "sheet_color" {
+                    self.refresh_sheets();
+                }
             }
             Act::Edit(edit) => self.edit(edit),
             Act::Sheet(number) => self.show_sheet(number),
@@ -1056,15 +1151,24 @@ impl SheetEditor {
                 self.dark ^= true;
                 app::theme::apply(&self.ctx, self.dark);
             }
+            Own::Options => {
+                self.settings.reload();
+                self.dialog = Some(Dialog::Options(self.settings.context_icons, true));
+            }
             // The rest needs a document.
             _ if !open => {}
             Own::Save => self.save(),
             Own::SaveAs => self.save_as(),
             Own::ExportPdf => self.export_pdf(),
+            Own::Print => self.print(),
             Own::Functions => self.ask("functions", &json!({}), Want::Functions),
             Own::Cut => self.edit(Edit::Cut),
             Own::Copy => self.edit(Edit::Copy),
             Own::Paste => self.ctx.send_viewport_cmd(ViewportCommand::RequestPaste),
+            Own::PasteValues => {
+                self.values_until = Some(self.ctx.input(|i| i.time) + 1.0);
+                self.ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
+            }
             Own::FormatCells(tab) => self.ask("cell", &json!({}), Want::FormatCells(tab)),
             Own::FontStep { up } => {
                 let current = self.states.value("FontHeight").parse().unwrap_or(11.0);
@@ -1096,6 +1200,11 @@ impl SheetEditor {
             Own::Chart(kind) => {
                 let name = self.texts.get("chart-name");
                 self.perform(Act::ask("chart", json!({"Kind": kind, "Name": name})));
+            }
+            Own::StackedChart(kind) => {
+                let name = self.texts.get("chart-name");
+                let arguments = json!({"Kind": kind, "Name": name, "Stacked": true});
+                self.perform(Act::ask("chart", arguments));
             }
         }
     }
@@ -1179,7 +1288,18 @@ impl SheetEditor {
             if elsewhere && !matches!(command.run, Run::Own(_)) {
                 continue;
             }
+            // While a cell is typed into, a space is a space.
+            if key == Key::Space && self.grid.editing {
+                continue;
+            }
             if ctx.input_mut(|input| input.consume_key(modifiers, key)) {
+                if key == Key::Space {
+                    ctx.input_mut(|input| {
+                        input
+                            .events
+                            .retain(|e| !matches!(e, Event::Text(text) if text == " "));
+                    });
+                }
                 self.run_command(command);
             }
         }
@@ -1204,10 +1324,23 @@ impl SheetEditor {
                     continue;
                 }
             }
-            match self.translator.translate(&event) {
+            let edit = self.translator.translate(&event);
+            // What is on the clipboard comes from here, or else from outside.
+            let here = matches!(&edit, Some(Edit::Command(name)) if name == ".uno:Paste");
+            let values = (here || matches!(edit, Some(Edit::Paste(_))))
+                && self
+                    .values_until
+                    .take()
+                    .is_some_and(|until| ui.input(|i| i.time) <= until);
+            match edit {
+                Some(_) if here && values => self.edit(Edit::CommandWith {
+                    name: ".uno:InsertContents".into(),
+                    arguments: commands::PASTE_VALUES.into(),
+                }),
                 // LibreOffice would ask how to import it, see the engine.
                 Some(Edit::Paste(text)) if !self.grid.editing => {
-                    self.perform(Act::ask("paste_text", json!({"Text": text})));
+                    let arguments = json!({"Text": text, "Plain": values});
+                    self.perform(Act::ask("paste_text", arguments));
                 }
                 Some(Edit::Paste(text)) => {
                     let line = text.lines().next().unwrap_or_default().to_owned();
@@ -1285,6 +1418,11 @@ impl SheetEditor {
                     let number = number as i32;
                     let on = number == self.grid.sheet;
                     let tab = ui.selectable_label(on, &sheet.name);
+                    if let Some(&color) = self.tab_colors.get(&sheet.name) {
+                        let line = egui::Stroke::new(3.0, rgb(color));
+                        ui.painter()
+                            .hline(tab.rect.x_range(), tab.rect.bottom() - 1.5, line);
+                    }
                     if tab.double_clicked() {
                         out.push(Act::Rename(sheet.name.clone()));
                     } else if tab.clicked() || tab.secondary_clicked() {
@@ -1336,15 +1474,55 @@ impl SheetEditor {
             ),
         ];
         for (key, possible, act) in entries {
-            let entry = egui::Button::new(self.texts.get(key));
-            if ui.add_enabled(possible, entry).clicked() {
+            let icon = match key {
+                "sheet-rename" => "text-box",
+                "sheet-delete" => "reject",
+                "sheet-left" => "previous-change",
+                "sheet-right" => "next-change",
+                "sheet-copy" => "object-duplicate",
+                _ => "slide-hide",
+            };
+            let name = self.texts.get(key);
+            let entry = (icon, name.as_str());
+            if app::icons::menu_entry(ui, &self.texts, entry, None, false, possible).clicked() {
                 out.push(act);
                 ui.close();
             }
         }
+        let label = self.texts.get("sheet-color");
+        app::icons::submenu(ui, &self.texts, ("shading", &label), |ui| {
+            let mut chosen = None;
+            if ui.button(self.texts.get("no-color")).clicked() {
+                chosen = Some(-1);
+            }
+            egui::Grid::new("tab-colors")
+                .spacing(egui::vec2(2.0, 2.0))
+                .show(ui, |ui| {
+                    for (place, color) in COLORS.into_iter().enumerate() {
+                        let swatch = egui::Button::new("")
+                            .fill(rgb(color))
+                            .stroke(egui::Stroke::new(1.0, egui::Color32::from_gray(128)))
+                            .min_size(egui::Vec2::splat(18.0));
+                        let swatch = ui.add(swatch);
+                        dialogs::named(&swatch, format!("#{color:06x}"));
+                        if swatch.clicked() {
+                            chosen = Some(color);
+                        }
+                        if place % 6 == 5 {
+                            ui.end_row();
+                        }
+                    }
+                });
+            if let Some(color) = chosen {
+                let arguments = json!({"Name": name, "Color": color});
+                out.push(Act::ask("sheet_color", arguments));
+                ui.close();
+            }
+        });
         for hidden in self.sheets.iter().filter(|s| !s.visible) {
             let label = self.texts.with("sheet-show", "name", &hidden.name);
-            if ui.button(label).clicked() {
+            let entry = ("view-normal", label.as_str());
+            if app::icons::menu_entry(ui, &self.texts, entry, None, false, true).clicked() {
                 let arguments = json!({"Name": hidden.name, "Visible": true});
                 out.push(Act::ask("sheet_show", arguments));
                 ui.close();
@@ -1447,6 +1625,20 @@ impl SheetEditor {
                     self.focus_formula = true;
                 }
                 keep
+            }
+            Some(Dialog::Options(icons, fresh)) => {
+                let shape = Shape::new(self.texts.get("options-title"), 360.0);
+                let first = std::mem::take(fresh);
+                let label = self.texts.get("options-context-icons");
+                let answer = dialogs::modal(ctx, &self.texts, shape, first, |ui| {
+                    ui.checkbox(icons, label);
+                });
+                if answer == Some(Answer::Ok) {
+                    self.settings.reload();
+                    self.settings.context_icons = *icons;
+                    self.settings.save();
+                }
+                answer.is_none()
             }
             Some(Dialog::Rename(old, new, fresh)) => {
                 let mut shape = Shape::new(self.texts.get("sheet-rename"), 300.0);
@@ -1576,6 +1768,7 @@ impl SheetEditor {
 
     /// Draws the whole window into `ui`.
     pub fn show(&mut self, ui: &mut Ui) {
+        app::icons::set_menu_icons(ui.ctx(), self.settings.context_icons);
         let ctx = ui.ctx().clone();
         self.receive();
         if ctx.input(|i| i.viewport().close_requested()) && !self.closing && self.is_modified() {
@@ -1667,7 +1860,7 @@ impl SheetEditor {
                     for id in CELL_MENU {
                         match id {
                             "" => drop(ui.separator()),
-                            id => draw.entry(ui, id),
+                            id => draw.context_entry(ui, id),
                         }
                     }
                 };

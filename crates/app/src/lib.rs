@@ -27,7 +27,7 @@ pub mod recent;
 mod review;
 pub mod ribbon;
 mod ruler;
-mod settings;
+pub mod settings;
 mod show;
 mod show_view;
 mod slide_commands;
@@ -3856,6 +3856,7 @@ impl Editor {
 
     /// Draws the whole editor into `ui`.
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        icons::set_menu_icons(ui.ctx(), self.settings.context_icons);
         let ctx = ui.ctx().clone();
         self.receive();
         self.poll_slide_info();
@@ -4346,7 +4347,7 @@ fn system_clipboard() -> Option<String> {
 }
 
 /// Shows a file in the program the system has for it.
-fn open_with_system(path: &Path) {
+pub fn open_with_system(path: &Path) {
     let program = if cfg!(windows) {
         "explorer"
     } else if cfg!(target_os = "macos") {

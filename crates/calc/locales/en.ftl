@@ -500,3 +500,41 @@ dark-mode = Dark Mode
 functions = Insert Function…
     .keys = Shift+F3
 functions-search = Search for a function
+
+# Verified commands of AP7
+align-justify = Justify
+    .hint = Spreads the text evenly across the width of the cell.
+clear-direct = Clear Direct Formatting
+    .hint = Puts the cells back to what their style says.
+outline-menu = Outline
+outline-auto = Auto Outline
+    .hint = Outlines by the formulas that sum up rows or columns.
+outline-clear = Clear Outline
+detail-show = Show Detail
+    .hint = Unfolds the outline within the selected cells again.
+detail-hide = Hide Detail
+filter-remove = Clear Filter
+    .hint = Shows all rows again and keeps the filter buttons.
+date-now = Current Date
+    .keys = Ctrl+Semicolon
+time-now = Current Time
+    .keys = Ctrl+Colon
+calculate-auto = Calculate Automatically
+check-errors = Trace Error
+    .hint = Shows with arrows where an error value comes from.
+select-row = Select Row
+    .keys = Shift+Space
+select-column = Select Column
+    .keys = Ctrl+Space
+values-highlight = Value Highlighting
+    .hint = Colours numbers blue, texts black and formulas green.
+chart-stacked = Stacked
+chart-column-stacked = Stacked Columns
+chart-bar-stacked = Stacked Bars
+print = Print …
+    .keys = Ctrl+P
+    .hint = Makes a PDF and opens it for printing.
+
+# Sheet tabs
+sheet-color = Tab Color
+no-color = No Color

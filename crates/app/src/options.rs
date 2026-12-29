@@ -53,6 +53,10 @@ fn general(ui: &mut Ui, texts: &Texts, chosen: &mut Settings, fresh: bool) {
     section(ui, texts, "options-interface");
     ui.checkbox(&mut chosen.mini_toolbar, texts.get("options-mini-toolbar"));
     ui.checkbox(&mut chosen.ruler, texts.get("options-ruler"));
+    ui.checkbox(
+        &mut chosen.context_icons,
+        texts.get("options-context-icons"),
+    );
     ui.checkbox(&mut chosen.dark, texts.get("dark-mode"));
 }
 

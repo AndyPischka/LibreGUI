@@ -76,7 +76,10 @@ def sheets(document, controller, arguments):
     for sheet in document.Sheets:
         found.append({"Name": sheet.Name, "Visible": sheet.IsVisible,
                       "Color": sheet.TabColor, "Protected": sheet.isProtected()})
-    return {"Sheets": found, "Active": sheet_of(controller).RangeAddress.Sheet}
+    # The engine does not report the last two as states of their commands.
+    return {"Sheets": found, "Active": sheet_of(controller).RangeAddress.Sheet,
+            "Automatic": document.isAutomaticCalculationEnabled(),
+            "Highlight": controller.IsValueHighlightingEnabled}
 
 
 def sheet_insert(document, controller, arguments):
@@ -125,9 +128,46 @@ def sheet_protect(document, controller, arguments):
 
 # --- Cells ----------------------------------------------------------------
 
+# How clipboard content with formats is announced.
+FORMATTED = ("text/html", "application/x-openoffice-html",
+             "application/x-openoffice-biff", "application/x-openoffice-sylk",
+             "application/x-openoffice-embed-source", "text/rtf",
+             "text/richtext", "application/x-openoffice-rtf")
+
+
+def plain_lines(text):
+    return text.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
+
+
+def formatted_clipboard(text):
+    """The system's clipboard if it holds `text` with formats as well."""
+    context = uno.getComponentContext()
+    try:
+        clipboard = context.ServiceManager.createInstanceWithContext(
+            "com.sun.star.datatransfer.clipboard.SystemClipboard", context)
+        contents = clipboard.getContents()
+        flavors = contents.getTransferDataFlavors()
+        if not any(f.MimeType.startswith(FORMATTED) for f in flavors):
+            return None
+        plain = next(f for f in flavors if f.MimeType.startswith("text/plain"))
+        # It may have changed since the window pasted.
+        if plain_lines(contents.getTransferData(plain)) != plain_lines(text):
+            return None
+        return contents
+    except Exception:  # such as a system without a clipboard for us
+        return None
+
+
 def paste_text(document, controller, arguments):
-    """Text from other programs: tabs part the columns, line ends the rows.
-    Each piece is taken as if it had been typed."""
+    """Content of other programs. With "Plain" not set and formats on the
+    clipboard, LibreOffice takes it from there. Otherwise tabs part the columns,
+    line ends the rows, and each piece is taken as if it had been typed."""
+    # On a protected sheet LibreOffice would answer with a dialog.
+    if not arguments.get("Plain") and not sheet_of(controller).isProtected():
+        contents = formatted_clipboard(arguments["Text"])
+        if contents is not None:
+            controller.insertTransferable(contents)
+            return
     text = arguments["Text"].replace("\r\n", "\n").replace("\r", "\n")
     rows = [row.split("\t") for row in text.rstrip("\n").split("\n")]
     start = range_of(controller, arguments).RangeAddress

@@ -355,3 +355,46 @@ fn grid_lines_have_no_gaps() {
         .collect::<Vec<_>>();
     assert_eq!((down, across), (Vec::new(), Vec::new()));
 }
+
+/// Pasting from other programs with formats reads the system clipboard, which
+/// a test must not overwrite; "values only" does without it.
+#[test]
+fn pasting_values_leaves_formats_behind() {
+    if !installed() {
+        return;
+    }
+    let (_files, mut harness) = new_document("values", "de");
+    let harness = &mut harness;
+    put(harness, "A1", "x");
+    go(harness, "A1");
+    run(harness, "bold");
+    run(harness, "copy");
+
+    go(harness, "B1");
+    editor(harness).run("paste-values");
+    event(harness, eframe::egui::Event::Paste("x".into()));
+    settle(harness);
+    expect(harness, "B1", "x");
+    state_is(harness, "Bold", "false");
+
+    // From elsewhere.
+    go(harness, "C1");
+    editor(harness).run("paste-values");
+    event(harness, eframe::egui::Event::Paste("1\t2\n".into()));
+    settle(harness);
+    expect(harness, "D1", "2");
+}
+
+#[test]
+fn icons_of_context_menus_can_be_turned_off() {
+    if !installed() {
+        return;
+    }
+    let (files, mut harness) = new_document("options", "de");
+    let harness = &mut harness;
+    run(harness, "options");
+    click_label(harness, "Symbole im Kontextmenü anzeigen");
+    click_label(harness, "OK");
+    let settings = std::fs::read_to_string(files.join("settings.json")).unwrap();
+    assert!(settings.contains("\"context_icons\": false"), "{settings}");
+}
