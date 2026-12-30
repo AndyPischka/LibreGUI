@@ -4,36 +4,23 @@
 
 //! The editor: commands, files, backups and the conversation with the engine.
 
-mod animation;
 mod backup;
 pub mod commands;
-mod deck_masters;
-mod designs;
 pub mod dialogs;
-mod drawing;
-mod find;
-mod formula;
-mod impress_module;
-mod keytips;
+pub mod drawing;
+pub mod find;
+pub mod keytips;
 pub mod messages;
 pub mod module;
-mod notes;
-mod objects;
+pub mod objects;
 mod options;
-mod panels;
-mod review;
+pub mod panels;
+pub mod review;
 pub mod ribbon;
 mod ruler;
-mod show;
-mod show_view;
-mod slide_commands;
-mod slide_panes;
-mod sorter;
-mod state;
-mod thumbnails;
+pub mod state;
 mod tiles;
-mod view;
-mod writer_module;
+pub mod view;
 
 use common::decks;
 use common::engine;
@@ -52,23 +39,20 @@ use common::theme;
 use common::widgets;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::TryRecvError;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 use widgets::open_with_system;
 
 use common::i18n::Texts;
 use eframe::egui::{self, Vec2, ViewportCommand};
 pub use protocol::DocKind;
-use protocol::{Area, Edit, Loss, Object, PaneKind, Reply, Request, Slide};
+use protocol::{Area, Edit, Loss, Object, Reply, Request};
 
 use backup::{Orphan, Session};
 use commands::{Cmd, Command, Gui, Run, Shortcut};
-use designs::{DesignDialog, DesignEvent};
 use dialogs::{Dialog, Info, Kind};
 use drawing::Drawing;
 use engine::Engine;
 use find::{Find, Page, Query};
-use formula::{FormulaDialog, FormulaEvent};
-pub use impress_module::ImpressModule;
 use input::Translator;
 use keytips::{Act, Level, Tips};
 use lock::FileLock;
@@ -81,17 +65,10 @@ use review::Review;
 use ribbon::Ribbon;
 use ruler::Ruler;
 use settings::Settings;
-pub use show::{Pointer, Screen};
-use show_view::ShowView;
-pub use slide_panes::{ObjectRow, OutlineRow};
-use slide_panes::{PaneEvent, PaneReply, Panes};
-use state::{Formatting, SlideInfo};
-use thumbnails::Thumbnails;
+use state::Formatting;
 use view::{Beside, View};
-pub use writer_module::WriterModule;
 
 pub use review::Comment;
-pub use thumbnails::ThumbnailMetric;
 
 pub use engine_host::ENGINE_FLAG;
 
@@ -104,7 +81,7 @@ const INPUT_PENDING: f64 = 0.5;
 const RULER_DELAY: f64 = 0.25;
 const IMAGE_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "gif", "svg", "bmp", "tif", "webp"];
 
-enum State {
+pub enum State {
     Empty,
     Loading,
     /// Document size in twips.
@@ -137,7 +114,7 @@ fn translate_clipboard_event(
 
 /// What waits until unsaved changes have been dealt with.
 #[derive(Debug, Clone)]
-enum Action {
+pub enum Action {
     New(Program),
     NewDesign(String),
     Open(PathBuf),
@@ -148,7 +125,7 @@ enum Action {
 
 /// Where the engine gets the document from.
 #[derive(Clone)]
-enum Source {
+pub enum Source {
     Empty(DocKind),
     Design(String),
     File(PathBuf),
@@ -156,7 +133,7 @@ enum Source {
 
 /// What we may do with the file the document came from.
 #[derive(Default)]
-enum Access {
+pub enum Access {
     /// Nothing is held: no file yet, or being saved.
     #[default]
     Free,
@@ -223,26 +200,26 @@ fn save_interruption_notice(restored: bool, recovery_lost: bool) -> &'static str
 pub struct Editor<M: Module> {
     /// What Writer or Impress has of its own.
     pub module: M,
-    ctx: egui::Context,
-    texts: Texts,
+    pub ctx: egui::Context,
+    pub texts: Texts,
     /// The system's, for the units and for new documents.
     locale: String,
     document_language: String,
     engine_program: EngineProgram,
-    engine: Option<Engine>,
-    state: State,
+    pub engine: Option<Engine>,
+    pub state: State,
     /// Number of the current document in the protocol.
-    doc: u32,
+    pub doc: u32,
     document: Document,
     /// Presentation Copy transactions, in engine reply order.
     copy_guards: Vec<CopyGuard>,
     /// Latest Copy started and latest dispatched error not superseded by success.
     copy_serial: u64,
     copy_error_serial: Option<u64>,
-    view: View,
-    drawing: Drawing,
+    pub view: View,
+    pub drawing: Drawing,
     /// Whether a presentation has already been fitted to its first image.
-    fitted: bool,
+    pub fitted: bool,
     /// Kept apart from `document`, which an engine restart replaces.
     access: Access,
     /// The document's file as we loaded or wrote it, also kept across restarts.
@@ -271,21 +248,21 @@ pub struct Editor<M: Module> {
     superseded: Option<Orphan>,
     /// Back up after this long without input, or after this long at all.
     backup_delay: (f64, f64),
-    notice: Option<String>,
+    pub notice: Option<String>,
     crashed_at: f64,
     /// What is being loaded, to try once more if LibreOffice dies over it.
     source: Source,
     retried: bool,
     closing: bool,
     title: String,
-    format: Formatting,
-    helper_missing: bool,
+    pub format: Formatting,
+    pub helper_missing: bool,
     shared_decks: decks::Decks,
-    ribbon: Ribbon,
+    pub ribbon: Ribbon,
     palette: Palette,
     /// The navigation pane, while shown.
-    navigation: Option<Navigation>,
-    dialog: Option<Dialog>,
+    pub navigation: Option<Navigation>,
+    pub dialog: Option<Dialog>,
     /// The app-owned, localized help window.
     help_visible: bool,
     /// Word's window "Find and Replace".
@@ -302,19 +279,19 @@ pub struct Editor<M: Module> {
     paste_contents_pending: bool,
     shortcuts: Vec<Shortcut>,
     /// The document had the keyboard in the last frame.
-    view_focused: bool,
+    pub view_focused: bool,
     /// A paste was asked for; `true` for text only.
     pasting: Option<bool>,
     /// System text when an object was copied, to recognise our own paste.
-    object_clipboard: Option<String>,
-    object_copied: bool,
+    pub object_clipboard: Option<String>,
+    pub object_copied: bool,
     /// The PDF to open for printing once it is written.
     printing: Option<PathBuf>,
     recent: Recent,
-    review: Review,
+    pub review: Review,
     /// LibreOffice's suggestions for the last right click.
     spelling: Vec<(String, Cmd)>,
-    settings: Settings,
+    pub settings: Settings,
     tips: Tips,
     ruler: Ruler,
     /// When to read the formatting for the ruler again.
@@ -432,11 +409,6 @@ impl<M: Module> Editor<M> {
         self.request(Action::NewDesign(name.to_owned()));
     }
 
-    /// For the message of a test that waits in vain.
-    pub fn describe(&self) -> String {
-        self.module.describe()
-    }
-
     /// How new windows and other programs are started. Without a launcher a
     /// new document replaces this one.
     pub fn open_programs_with(&mut self, launcher: Launcher) {
@@ -524,7 +496,7 @@ impl<M: Module> Editor<M> {
 
     /// Runs a command of the ribbon by its id, such as "bold".
     pub fn run(&mut self, id: &str) {
-        self.run_command(commands::command(id));
+        self.run_command(M::PROFILE.command(id));
     }
 
     /// What LibreOffice reports for a command such as "Bold" or "StyleApply".
@@ -564,7 +536,7 @@ impl<M: Module> Editor<M> {
         self.dialog.is_some() || self.module.has_dialog()
     }
 
-    fn deck_is(&self, id: &str) -> bool {
+    pub fn deck_is(&self, id: &str) -> bool {
         self.settings.sidebar.as_deref() == Some(id)
     }
 
@@ -690,7 +662,7 @@ impl<M: Module> Editor<M> {
         }
     }
 
-    fn request(&mut self, action: Action) {
+    pub fn request(&mut self, action: Action) {
         M::flush(self);
         if self.route_to_program(&action) {
             return;
@@ -908,13 +880,13 @@ impl<M: Module> Editor<M> {
         self.state = State::Loading;
     }
 
-    fn send(&mut self, request: &Request) {
+    pub fn send(&mut self, request: &Request) {
         if let Some(engine) = &mut self.engine {
             engine.send(request);
         }
     }
 
-    fn edit(&mut self, edit: Edit) {
+    pub fn edit(&mut self, edit: Edit) {
         if !matches!(self.state, State::Open(_)) {
             return;
         }
@@ -949,7 +921,7 @@ impl<M: Module> Editor<M> {
     }
 
     /// Whether an own-clipboard match can safely select LibreOffice's native paste.
-    fn native_clipboard_ready(&self) -> bool {
+    pub fn native_clipboard_ready(&self) -> bool {
         self.copy_error_serial.is_none() && self.copy_guards.is_empty()
     }
 
@@ -969,7 +941,7 @@ impl<M: Module> Editor<M> {
 
     /// Assume a change until LibreOffice says otherwise, so that closing right
     /// after typing still asks.
-    fn mark_changed(&mut self) {
+    pub fn mark_changed(&mut self) {
         let time = self.ctx.input(|i| i.time);
         self.document.modified = true;
         self.document.changes += 1;
@@ -1116,7 +1088,7 @@ impl<M: Module> Editor<M> {
     }
 
     /// Restarts the engine with the latest backup, or else the saved file.
-    fn engine_lost(&mut self) {
+    pub fn engine_lost(&mut self) {
         // Capture loss before marking the interrupted save as unsaved. The
         // stored value survives a deferred show and further loading crashes.
         let recovery_lost = self.interrupted_save.map_or_else(
@@ -1720,7 +1692,7 @@ impl<M: Module> Editor<M> {
         }
     }
 
-    fn perform_cmd(&mut self, cmd: Cmd) {
+    pub fn perform_cmd(&mut self, cmd: Cmd) {
         match cmd {
             Cmd::Run(command) => self.run_command(command),
             Cmd::With { name, arguments } => self.command_with(name, arguments),
@@ -1734,17 +1706,17 @@ impl<M: Module> Editor<M> {
         }
     }
 
-    fn cancel_drawing(&mut self) {
+    pub fn cancel_drawing(&mut self) {
         self.drawing.cancel();
         let _ = self.drawing.take_actions();
     }
 
-    fn command_with(&mut self, name: &str, arguments: String) {
+    pub fn command_with(&mut self, name: &str, arguments: String) {
         M::command_with(self, name, arguments);
     }
 
     /// Sends a command with arguments to the document, and remembers a search.
-    fn send_command(&mut self, name: String, arguments: String) {
+    pub fn send_command(&mut self, name: String, arguments: String) {
         let replaces = name == ".uno:ExecuteSearch" && arguments.contains("\"value\":3");
         if name == ".uno:ExecuteSearch"
             && let Ok(values) = serde_json::from_str::<serde_json::Value>(&arguments)
@@ -2406,7 +2378,7 @@ impl<M: Module> Editor<M> {
     }
 
     /// A question waits for an answer.
-    fn is_busy(&self) -> bool {
+    pub fn is_busy(&self) -> bool {
         self.confirm.is_some()
             || self.overwrite.is_some()
             || self.dialog.is_some()
@@ -2600,6 +2572,7 @@ impl<M: Module> Editor<M> {
                     &self.texts,
                     &self.format,
                     parts,
+                    M::PROFILE,
                     self.helper_missing,
                     &mut zoom,
                     &mut out,
@@ -2792,10 +2765,35 @@ impl<M: Module> Editor<M> {
 }
 
 /// The current system text, if the clipboard can be read on this platform.
-fn system_clipboard() -> Option<String> {
+pub fn system_clipboard() -> Option<String> {
     arboard::Clipboard::new()
         .ok()
         .and_then(|mut clipboard| clipboard.get_text().ok())
+}
+
+impl<M: Module> common::window::Window for Editor<M> {
+    fn show(&mut self, ui: &mut egui::Ui) {
+        Editor::show(self, ui);
+    }
+
+    fn is_complete(&self) -> bool {
+        Editor::is_complete(self)
+    }
+
+    fn describe(&self) -> String {
+        format!(
+            "error {:?}, notice {:?}, path {:?}, modified {}, complete {}, context {:?}, object {:?}, cursor {:?}, {}",
+            self.error(),
+            self.notice(),
+            self.path(),
+            self.is_modified(),
+            self.is_complete(),
+            self.context(),
+            self.object(),
+            self.cursor(),
+            self.module.describe(),
+        )
+    }
 }
 
 impl<M: Module> eframe::App for Editor<M> {
@@ -2807,6 +2805,7 @@ impl<M: Module> eframe::App for Editor<M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::module::testing::{Slides, Text};
 
     fn test_engine() -> EngineProgram {
         EngineProgram {
@@ -2815,12 +2814,11 @@ mod tests {
         }
     }
 
-    fn copy_editor(name: &str) -> Editor<ImpressModule> {
+    fn copy_editor(name: &str) -> Editor<Slides> {
         let ctx = egui::Context::default();
         let backups =
             std::env::temp_dir().join(format!("libregui-copy-{name}-{}", std::process::id()));
-        let mut editor =
-            Editor::<ImpressModule>::new(&ctx, test_engine(), messages::texts("en"), backups);
+        let mut editor = Editor::<Slides>::new(&ctx, test_engine(), messages::texts("en"), backups);
         editor.state = State::Open((100, 100));
         editor
     }
@@ -2840,7 +2838,7 @@ mod tests {
     }
 
     fn copy_finished(
-        editor: &mut Editor<ImpressModule>,
+        editor: &mut Editor<Slides>,
         prior_modified: Option<bool>,
         dispatched: bool,
         error: Option<String>,
@@ -3134,7 +3132,7 @@ mod tests {
         assert_eq!(editor.notice(), Some(expected.as_str()));
     }
 
-    fn backed_up(editor: &mut Editor<ImpressModule>, generation: u64, flushed: bool) {
+    fn backed_up(editor: &mut Editor<Slides>, generation: u64, flushed: bool) {
         let doc = editor.doc;
         editor.handle(Reply::BackedUp {
             doc,
@@ -3302,38 +3300,9 @@ mod tests {
     fn quit_closes_the_window_when_no_changes_are_pending() {
         let ctx = egui::Context::default();
         let backups = std::env::temp_dir().join(format!("libregui-quit-{}", std::process::id()));
-        let mut editor =
-            Editor::<WriterModule>::new(&ctx, test_engine(), messages::texts("en"), backups);
+        let mut editor = Editor::<Text>::new(&ctx, test_engine(), messages::texts("en"), backups);
         editor.run_gui(Gui::Quit);
         assert!(editor.closing);
         assert!(editor.confirm.is_none());
-    }
-
-    #[test]
-    fn missing_helper_blocks_the_show_shortcut() {
-        let ctx = egui::Context::default();
-        let backups =
-            std::env::temp_dir().join(format!("libregui-helper-missing-{}", std::process::id()));
-        let mut editor =
-            Editor::<ImpressModule>::new(&ctx, test_engine(), messages::texts("en"), backups);
-        editor.state = State::Open((19_200, 10_800));
-        editor.module.slides.push(Slide {
-            name: "Slide 1".into(),
-            hash: "one".into(),
-            visible: true,
-            selected: true,
-        });
-        editor.helper_missing = true;
-
-        for id in ["show-start", "show-here", "show-presenter"] {
-            editor.notice = None;
-            editor.run(id);
-            assert!(editor.module.show.is_none(), "{id}");
-            assert_eq!(
-                editor.notice.as_deref(),
-                Some("The LibreOffice Python extension is missing. This command is unavailable."),
-                "{id}"
-            );
-        }
     }
 }

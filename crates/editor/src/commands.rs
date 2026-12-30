@@ -10,7 +10,6 @@ use eframe::egui::{Key, Modifiers};
 use serde_json::{Value, json};
 
 use crate::module::Profile;
-use crate::slide_commands::SLIDE_COMMANDS;
 use common::i18n::Texts;
 use common::keys::{self, parse};
 use common::settings::Settings;
@@ -189,12 +188,14 @@ pub struct Command {
     pub place: (&'static str, &'static str),
 }
 
-macro_rules! commands {
+#[macro_export]
+#[doc(hidden)]
+macro_rules! __commands {
     ($($tab:literal $group:literal { $($id:literal, $run:expr;)* })*) => {
-        &[$($(Command { id: $id, run: $run, place: ($tab, $group) },)*)*]
+        &[$($($crate::commands::Command { id: $id, run: $run, place: ($tab, $group) },)*)*]
     };
 }
-pub(crate) use commands;
+pub use crate::__commands as commands;
 
 use Gui as G;
 use Run::{
@@ -493,7 +494,7 @@ pub static COMMANDS: &[Command] = commands! {
 };
 
 /// Commands of the shared table that presentations have.
-pub(crate) const SHARED: &[&str] = &[
+pub const SHARED: &[&str] = &[
     "new",
     "new-presentation",
     "new-design",
@@ -579,7 +580,7 @@ pub(crate) const SHARED: &[&str] = &[
 /// Slide commands that the editor wraps in text selection when an object is
 /// selected. The ribbon must leave them clickable even if UNO reports the
 /// unwrapped command as unavailable in that context.
-pub(crate) const SLIDE_NEEDS_TEXT: &[&str] = &[
+pub const SLIDE_NEEDS_TEXT: &[&str] = &[
     "bullets",
     "case-sentence",
     "case-lower",
@@ -593,12 +594,10 @@ pub(crate) const SLIDE_NEEDS_TEXT: &[&str] = &[
     "lines-two",
 ];
 
-pub fn all() -> impl Iterator<Item = &'static Command> {
-    COMMANDS.iter().chain(SLIDE_COMMANDS)
-}
-
+/// The editor's command `id`; a program's own are in its [`Profile`].
 pub fn command(id: &str) -> &'static Command {
-    all()
+    COMMANDS
+        .iter()
         .find(|c| c.id == id)
         .unwrap_or_else(|| panic!("unknown command {id}"))
 }
@@ -625,7 +624,7 @@ impl Command {
 /// Keys that must not fall through to LibreOffice in Impress. Some would open
 /// a native dialog; others would trigger a different PowerPoint command. An
 /// effective localized command gets first chance to consume its event.
-pub(crate) const BLOCKED_SLIDES: &[(Modifiers, Key)] = &[
+pub const BLOCKED_SLIDES: &[(Modifiers, Key)] = &[
     (Modifiers::COMMAND, Key::B),
     (Modifiers::COMMAND, Key::I),
     (Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::U),
@@ -676,7 +675,10 @@ pub type Shortcut = keys::Shortcut<&'static Command>;
 /// Ctrl+S match Ctrl+Shift+S too.
 pub fn shortcuts(texts: &Texts, profile: Profile) -> Vec<Shortcut> {
     let mut found = Vec::new();
-    for command in all().filter(|command| command.fits(profile) && !TYPED.contains(&command.id)) {
+    for command in profile
+        .all()
+        .filter(|command| command.fits(profile) && !TYPED.contains(&command.id))
+    {
         let own = profile
             .keys_attribute
             .and_then(|attribute| texts.attribute(command.id, attribute));
@@ -712,7 +714,8 @@ pub fn search(texts: &Texts, query: &str, profile: Profile) -> Vec<&'static Comm
     if query.is_empty() {
         return Vec::new();
     }
-    let mut found: Vec<(u8, &Command)> = all()
+    let mut found: Vec<(u8, &Command)> = profile
+        .all()
         .filter(|command| command.fits(profile))
         .filter(|c| c.id != "command-search")
         .filter_map(|command| {
@@ -735,41 +738,8 @@ pub fn search(texts: &Texts, query: &str, profile: Profile) -> Vec<&'static Comm
     found.into_iter().map(|(_, command)| command).collect()
 }
 
-/// Word's features that are not here, each with the messages "missing-…" for
-/// its name, the words it is searched by and what to do instead.
-pub const MISSING: [&str; 17] = [
-    "mail-merge",
-    "smart-art",
-    "dictate",
-    "translate",
-    "read-aloud",
-    "themes",
-    "thesaurus",
-    "macros",
-    "copilot",
-    "drawing",
-    "chart",
-    "equation",
-    "pictograms",
-    "screenshot",
-    "online-video",
-    "citation",
-    "share",
-];
-
-/// PowerPoint features with a useful alternative in a presentation.
-pub const MISSING_SLIDES: [&str; 7] = [
-    "smartart",
-    "morph",
-    "designer",
-    "record",
-    "video",
-    "slide-compare",
-    "section",
-];
-
-/// Those of [`MISSING`] whose name or search terms contain every word of
-/// `query`.
+/// Those features the program lacks whose name or search terms contain every
+/// word of `query`.
 pub fn missing(texts: &Texts, query: &str, profile: Profile) -> Vec<&'static str> {
     let query = query.trim().to_lowercase();
     if query.len() < 3 {
@@ -788,82 +758,71 @@ pub fn missing(texts: &Texts, query: &str, profile: Profile) -> Vec<&'static str
         .collect()
 }
 
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
+/// What every program checks about its commands, in its own tests.
+pub mod check {
+    use std::collections::{BTreeMap, BTreeSet};
 
-    use super::*;
-    use crate::{ImpressModule, Module, WriterModule};
-    use protocol::DocKind;
+    use common::i18n::Texts;
+    use common::keys::parse;
 
-    const WRITER: Profile = WriterModule::PROFILE;
-    const IMPRESS: Profile = ImpressModule::PROFILE;
-    use common::keys::{consume_exact, key_text_for, next_size};
-    use eframe::egui::{Event, InputState};
+    use crate::module::Profile;
 
-    #[test]
-    fn every_command_has_a_name_and_readable_keys() {
+    /// `texts` gives the program's messages of a locale.
+    pub fn every_command_has_a_name_and_readable_keys(
+        profile: Profile,
+        texts: impl Fn(&str) -> Texts,
+    ) {
         for locale in ["de", "en"] {
-            let texts = Texts::new(locale);
-            for profile in [WRITER, IMPRESS] {
-                let kind = profile.kind;
-                let mut used = BTreeMap::new();
-                for command in all().filter(|command| command.fits(profile)) {
-                    assert_ne!(
-                        texts.get(command.id),
-                        command.id,
-                        "{locale}: {}",
-                        command.id
-                    );
-                    let (tab, group) = command.place;
-                    assert_ne!(texts.get(tab), tab, "{locale}");
-                    assert!(group.is_empty() || texts.get(group) != group, "{locale}");
-                    let keys = profile
-                        .keys_attribute
-                        .and_then(|attribute| texts.attribute(command.id, attribute))
-                        .or_else(|| texts.attribute(command.id, "keys"))
-                        .unwrap_or_default();
-                    for keys in keys.split_whitespace() {
-                        assert!(parse(keys).is_some(), "{locale}: {keys}");
-                        let other = used.insert(keys.to_owned(), command.id);
-                        assert_eq!(
-                            other, None,
-                            "{locale} {kind:?}: {keys} twice, {}",
-                            command.id
-                        );
-                    }
+            let texts = texts(locale);
+            let mut used = BTreeMap::new();
+            for command in profile.all().filter(|command| command.fits(profile)) {
+                assert_ne!(
+                    texts.get(command.id),
+                    command.id,
+                    "{locale}: {}",
+                    command.id
+                );
+                let (tab, group) = command.place;
+                assert_ne!(texts.get(tab), tab, "{locale}");
+                assert!(group.is_empty() || texts.get(group) != group, "{locale}");
+                let keys = profile
+                    .keys_attribute
+                    .and_then(|attribute| texts.attribute(command.id, attribute))
+                    .or_else(|| texts.attribute(command.id, "keys"))
+                    .unwrap_or_default();
+                for keys in keys.split_whitespace() {
+                    assert!(parse(keys).is_some(), "{locale}: {keys}");
+                    let other = used.insert(keys.to_owned(), command.id);
+                    assert_eq!(other, None, "{locale}: {keys} twice, {}", command.id);
                 }
             }
         }
     }
 
-    #[test]
-    fn command_ids_are_unique_and_shared_commands_exist() {
-        let mut ids = std::collections::BTreeSet::new();
-        for command in all() {
+    pub fn command_ids_are_unique(profile: Profile) {
+        let mut ids = BTreeSet::new();
+        for command in profile.all() {
             assert!(ids.insert(command.id), "duplicate command {}", command.id);
-        }
-        for id in SHARED {
-            assert!(COMMANDS.iter().any(|command| command.id == *id), "{id}");
         }
     }
 
-    #[test]
-    fn every_command_explains_itself() {
+    pub fn every_command_explains_itself(profile: Profile, texts: impl Fn(&str) -> Texts) {
         for locale in ["de", "en"] {
-            let texts = Texts::new(locale);
-            for command in all() {
+            let texts = texts(locale);
+            for command in profile.all() {
                 let hint = texts.attribute(command.id, "hint").unwrap_or_default();
                 assert!(hint.ends_with('.'), "{locale}: {} has no hint", command.id);
             }
         }
     }
 
-    #[test]
-    fn what_is_not_there_is_named_with_an_alternative() {
+    pub fn every_missing_feature_has_an_alternative(
+        profile: Profile,
+        texts: impl Fn(&str) -> Texts,
+    ) {
         for locale in ["de", "en"] {
-            let texts = Texts::new(locale);
-            for id in MISSING.into_iter().chain(MISSING_SLIDES) {
+            let texts = texts(locale);
+            for id in profile.missing {
                 let key = format!("missing-{id}");
                 assert_ne!(texts.get(&key), key, "{locale}");
                 assert!(
@@ -872,28 +831,30 @@ mod tests {
                 );
             }
         }
-        let german = Texts::new("de");
-        assert_eq!(missing(&german, "Serienbrief", WRITER), ["mail-merge"]);
-        assert_eq!(
-            missing(&Texts::new("en"), "thesaurus", WRITER),
-            ["thesaurus"]
-        );
-        assert!(missing(&german, "fett", WRITER).is_empty());
-        assert_eq!(missing(&german, "Morphen", IMPRESS), ["morph"]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::messages::texts;
+    use crate::module::Module;
+    use crate::module::testing::{Slides, Text};
+    use common::keys::{consume_exact, next_size};
+    use eframe::egui::{Event, InputState};
+
+    #[test]
+    fn command_ids_are_unique_and_shared_commands_exist() {
+        check::command_ids_are_unique(Text::PROFILE);
+        for id in SHARED {
+            assert!(COMMANDS.iter().any(|command| command.id == *id), "{id}");
+        }
     }
 
     #[test]
-    fn word_terms_find_commands() {
-        let first = |locale, query| search(&Texts::new(locale), query, WRITER)[0].id;
-        assert_eq!(first("de", "Querformat"), "landscape");
-        assert_eq!(first("de", "Word-Dokument"), "save-docx");
-        assert_eq!(first("de", "fett"), "bold");
-        assert_eq!(first("en", "page break"), "page-break");
-        assert!(search(&Texts::new("de"), "  ", WRITER).is_empty());
-        assert_eq!(
-            search(&Texts::new("en"), "new presentation", IMPRESS)[0].id,
-            "new-presentation"
-        );
+    fn every_command_explains_itself() {
+        check::every_command_explains_itself(Text::PROFILE, texts);
+        check::every_command_explains_itself(Slides::PROFILE, texts);
     }
 
     #[test]
@@ -955,39 +916,5 @@ mod tests {
             Modifiers::COMMAND | Modifiers::SHIFT | Modifiers::ALT,
         )];
         assert!(!consume_exact(&mut input, Modifiers::COMMAND, Key::Plus));
-    }
-
-    #[test]
-    fn slides_show_every_key_combination_without_changing_writer() {
-        let german = Texts::new("de");
-        assert_eq!(
-            key_text_for(&german, "save-as", DocKind::Text).as_deref(),
-            Some("Strg+Umschalt+S")
-        );
-        assert_eq!(
-            key_text_for(&german, "save-as", DocKind::Slides).as_deref(),
-            Some("Strg+Umschalt+S / F12")
-        );
-        assert_eq!(
-            key_text_for(&german, "zoom-in", DocKind::Slides).as_deref(),
-            Some("Strg+Plus")
-        );
-        assert_eq!(
-            key_text_for(&german, "formula", DocKind::Slides).as_deref(),
-            Some("Alt+=")
-        );
-        let formula = shortcuts(&german, IMPRESS)
-            .into_iter()
-            .find(|shortcut| shortcut.command.id == "formula")
-            .expect("formula shortcut");
-        assert_eq!(formula.modifiers, Modifiers::ALT);
-        assert_eq!(formula.key, Key::Equals);
-    }
-
-    #[test]
-    fn more_modifiers_come_first() {
-        let shortcuts = shortcuts(&Texts::new("de"), WRITER);
-        let place = |id| shortcuts.iter().position(|s| s.command.id == id).unwrap();
-        assert!(place("bold") < place("save"));
     }
 }

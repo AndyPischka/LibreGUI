@@ -2327,6 +2327,27 @@ const CELL_MENU: [&str; 15] = [
 /// What the menu adds inside a PivotTable.
 const PIVOT_MENU: [&str; 4] = ["", "pivot-refresh", "pivot-delete", "pivot-fields"];
 
+impl common::window::Window for SheetEditor {
+    fn show(&mut self, ui: &mut Ui) {
+        SheetEditor::show(self, ui);
+    }
+
+    fn is_complete(&self) -> bool {
+        SheetEditor::is_complete(self)
+    }
+
+    fn describe(&self) -> String {
+        format!(
+            "error {:?}, notice {:?}, at {:?}, formula {:?}, complete {}",
+            self.error(),
+            self.notice(),
+            self.address(),
+            self.formula(),
+            self.is_complete(),
+        )
+    }
+}
+
 impl eframe::App for SheetEditor {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.show(ui);

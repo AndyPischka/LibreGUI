@@ -9,7 +9,8 @@
 
 use common::i18n::Texts;
 use common::programs::{Program, Start};
-use editor::{Editor, WriterModule};
+use editor::Editor;
+use writer::WriterModule;
 
 /// What this executable is; the three programs differ only in these
 /// constants and in the argument of `engine`.

@@ -30,7 +30,7 @@ durchgeführt.
    Oberfläche folgt der Systemsprache; `LIBREGUI_LANG=en` stellt auf Englisch.
 3. Einmal selbst alle zehn Aufgaben durchspielen.
 4. Latenz messen:
-   `cargo test --release -p editor --test editor -- --ignored --nocapture`
+   `cargo test --release -p writer --test editor -- --ignored --nocapture`
 
 **Vor jeder Person:**
 

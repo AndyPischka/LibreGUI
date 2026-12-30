@@ -8,7 +8,6 @@
 use common::keys;
 use common::widgets::{focus_ring, icon_button};
 use eframe::egui::{self, Key, Modifiers, RichText, Ui, WidgetInfo, vec2};
-use protocol::DocKind;
 
 use crate::commands::{self, Cmd};
 use crate::find::{Query, Search};
@@ -30,7 +29,7 @@ pub struct Palette {
 }
 
 /// The stable search-field ID used by pane traversal.
-pub(crate) fn navigation_focus_id() -> egui::Id {
+pub fn navigation_focus_id() -> egui::Id {
     egui::Id::unique("navigation-search")
 }
 
@@ -141,7 +140,7 @@ pub fn title(
                 if !QUICK.contains(&id) {
                     continue;
                 }
-                let command = commands::command(id);
+                let command = profile.command(id);
                 // New and open need no document.
                 let possible = command.fits(profile)
                     && (matches!(id, "new" | "new-presentation" | "open")
@@ -263,11 +262,13 @@ fn numbers(text: &str) -> Vec<&str> {
 }
 
 /// Page or slide, words and language on the left, zoom on the right.
+#[allow(clippy::too_many_arguments)]
 pub fn status(
     ui: &mut Ui,
     texts: &Texts,
     format: &Formatting,
     slides: Option<(u32, usize)>,
+    profile: Profile,
     helper_missing: bool,
     zoom: &mut f32,
     out: &mut Vec<Cmd>,
@@ -310,17 +311,12 @@ pub fn status(
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let kind = if slides.is_some() {
-                DocKind::Slides
-            } else {
-                DocKind::Text
-            };
             let mut button = |ui: &mut Ui, label: String, id: &str| {
-                let button = ui
-                    .small_button(label)
-                    .on_hover_text(keys::hint_for(texts, id, kind));
+                let button =
+                    ui.small_button(label)
+                        .on_hover_text(keys::hint_for(texts, id, profile.kind));
                 if button.clicked() {
-                    out.push(Cmd::id(id));
+                    out.push(Cmd::Run(profile.command(id)));
                 }
             };
             let (label, id) = if slides.is_some() {
@@ -351,16 +347,16 @@ pub fn status(
             if slides.is_some() {
                 let mut view = |ui: &mut Ui, id: &str| {
                     let label = texts.get(id);
-                    let enabled = !helper_missing || !needs_slide_helper(commands::command(id));
+                    let enabled = !helper_missing || !needs_slide_helper(profile.command(id));
                     let button = ui
                         .add_enabled_ui(enabled, |ui| {
                             icon_button(ui, texts, id, &label, false, vec2(24.0, 22.0))
-                                .on_hover_text(keys::hint_for(texts, id, DocKind::Slides))
+                                .on_hover_text(keys::hint_for(texts, id, profile.kind))
                         })
                         .inner;
                     focus_ring(ui, &button);
                     if button.clicked() {
-                        out.push(Cmd::id(id));
+                        out.push(Cmd::Run(profile.command(id)));
                     }
                 };
                 // Right-to-left layout: these appear as Notes, Normal, Sorter,
@@ -532,10 +528,9 @@ pub fn menu_entries(
             ui.separator();
             continue;
         }
-        let command = commands::command(id);
-        if !command.fits(profile) {
+        let Some(command) = profile.find(id) else {
             continue;
-        }
+        };
         let keys = keys::key_text_for(texts, id, profile.kind);
         let enabled =
             !profile.object_text || !matches!(id, "delete-rows" | "delete-columns") || cursor;
@@ -544,49 +539,5 @@ pub fn menu_entries(
             out.push(Cmd::Run(command));
             ui.close();
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use eframe::egui::Role;
-    use egui_kittest::Harness;
-    use egui_kittest::kittest::{NodeT as _, Queryable as _};
-
-    use super::*;
-
-    #[test]
-    fn missing_helper_disables_only_helper_dependent_slide_status_buttons() {
-        let texts = Texts::new("en");
-        let format = Formatting::default();
-        let mut zoom = 1.0;
-        let mut out = Vec::new();
-        let labels =
-            ["show-start", "view-sorter", "view-normal", "view-notes"].map(|id| texts.get(id));
-        let mut harness = Harness::builder()
-            .with_context_setup(common::icons::install)
-            .build_ui(|ui| {
-                status(ui, &texts, &format, Some((0, 1)), true, &mut zoom, &mut out);
-            });
-        harness.step();
-
-        for (label, disabled) in labels.into_iter().zip([true, false, false, true]) {
-            let node = harness
-                .query_all_by(|node| {
-                    node.role() == Role::Button && node.label().as_deref() == Some(&label)
-                })
-                .last()
-                .unwrap_or_else(|| panic!("missing status button {label}"));
-            assert_eq!(
-                node.accesskit_node().is_disabled(),
-                disabled,
-                "unexpected enabled state for {label}"
-            );
-        }
-        drop(harness);
-        assert!(
-            out.is_empty(),
-            "merely painting status must not run commands"
-        );
     }
 }

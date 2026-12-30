@@ -16,7 +16,7 @@ use common::sidebar::Deck;
 use eframe::egui::{self, Key, Modifiers, Ui};
 use protocol::{Area, DocKind, Edit, Reply};
 
-use crate::commands::{Command, Gui, Shortcut};
+use crate::commands::{COMMANDS, Command, Gui, Shortcut};
 use crate::dialogs::{Dialog, Kind};
 use crate::ribbon::{Group, Ribbon, Tab};
 use crate::state::{Effect, Formatting, SlideInfo};
@@ -39,6 +39,26 @@ pub struct Profile {
     pub tabs: fn(&Formatting) -> Vec<Tab>,
     pub groups: fn(Tab) -> &'static [Group],
     pub properties: fn(&Formatting) -> &'static [Group],
+}
+
+impl Profile {
+    /// The editor's commands and the program's own.
+    pub fn all(self) -> impl Iterator<Item = &'static Command> {
+        COMMANDS.iter().chain(self.commands)
+    }
+
+    /// The command `id`, whether or not it fits.
+    pub fn command(self, id: &str) -> &'static Command {
+        self.all()
+            .find(|command| command.id == id)
+            .unwrap_or_else(|| panic!("unknown command {id}"))
+    }
+
+    /// The command `id`, if it fits the program.
+    pub fn find(self, id: &str) -> Option<&'static Command> {
+        self.all()
+            .find(|command| command.id == id && command.fits(self))
+    }
 }
 
 /// A view of the whole document with a zoom of its own, such as the slide
@@ -252,22 +272,44 @@ pub trait Module: Default + Sized + 'static {
     fn viewports(_editor: &mut Editor<Self>, _ui: &mut Ui) {}
 }
 
+/// Modules with nothing of their own, for the tests of the editor itself.
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-
+pub(crate) mod testing {
     use super::*;
-    use crate::{ImpressModule, WriterModule};
 
-    #[test]
-    fn modules_have_no_command_twice() {
-        fn check<M: Module>() {
-            let mut seen = BTreeSet::new();
-            for command in crate::commands::COMMANDS.iter().chain(M::COMMANDS) {
-                assert!(seen.insert(command.id), "twice: {}", command.id);
+    macro_rules! stub {
+        ($name:ident, $program:ident, $kind:ident, $save_copy:literal, $object_text:literal) => {
+            #[derive(Default)]
+            pub(crate) struct $name;
+
+            impl Module for $name {
+                const PROGRAM: Program = Program::$program;
+                const KIND: DocKind = DocKind::$kind;
+                const COMMANDS: &'static [Command] = &[];
+                const MISSING: &'static [&'static str] = &[];
+                const SAVE_COPY: &'static str = $save_copy;
+                const FORMATS: &'static [&'static str] = &["odt", "odp"];
+                const OBJECT_TEXT: bool = $object_text;
+
+                fn tabs(_format: &Formatting) -> Vec<Tab> {
+                    vec![Tab::Home]
+                }
+
+                fn groups(_tab: Tab) -> &'static [Group] {
+                    &[]
+                }
+
+                fn properties(_format: &Formatting) -> &'static [Group] {
+                    &[]
+                }
+
+                fn usual_format(_settings: &Settings) -> &str {
+                    Self::FORMATS[0]
+                }
             }
-        }
-        check::<WriterModule>();
-        check::<ImpressModule>();
+        };
     }
+
+    stub!(Text, Writer, Text, "save-docx", false);
+    stub!(Slides, Impress, Slides, "save-pptx", true);
 }

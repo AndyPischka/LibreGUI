@@ -15,7 +15,7 @@ const DRAG_THRESHOLD: f32 = 4.0;
 
 /// Work the parent must do after the view has handled a drawing gesture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Action {
+pub enum Action {
     /// Run the catalog command with this exact id. If `area` is present, follow
     /// the insert with `.uno:TransformDialog` for that frame; otherwise the
     /// insert keeps LibreOffice's centered default size and position.
@@ -28,7 +28,7 @@ pub(crate) enum Action {
 /// Pointer input for one frame. `inside` only gates the initial press; an
 /// active drag continues outside the view until its release.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Pointer {
+pub struct Pointer {
     pub position: Pos2,
     pub origin: Pos2,
     pub zoom: f32,
@@ -41,7 +41,7 @@ pub(crate) struct Pointer {
 
 /// The active insertion gesture, if any.
 #[derive(Debug, Default)]
-pub(crate) struct Drawing {
+pub struct Drawing {
     state: State,
     actions: Vec<Action>,
 }
@@ -71,7 +71,7 @@ struct TextDrag {
 
 impl Drawing {
     /// Arms shape insertion without sending its UNO command yet.
-    pub(crate) fn begin(&mut self, command: &'static str) {
+    pub fn begin(&mut self, command: &'static str) {
         self.state = State::Shape(Shape {
             command,
             start: Pos2::ZERO,
@@ -82,12 +82,12 @@ impl Drawing {
     }
 
     /// Arms the mouse passthrough used after the parent sends `.uno:Text`.
-    pub(crate) fn begin_text(&mut self) {
+    pub fn begin_text(&mut self) {
         self.state = State::Text(None);
     }
 
     /// Cancels the active gesture without completing it.
-    pub(crate) fn cancel(&mut self) -> bool {
+    pub fn cancel(&mut self) -> bool {
         let active = self.active();
         self.state = State::Idle;
         active
@@ -96,7 +96,7 @@ impl Drawing {
     /// Cancels with Escape. LibreOffice already received `.uno:Text` and any
     /// text mouse events, so it also needs the key; shape insertion has not
     /// sent UNO yet and needs no document edit.
-    pub(crate) fn escape(&mut self) -> Option<Edit> {
+    pub fn escape(&mut self) -> Option<Edit> {
         let edit = match &self.state {
             State::Text(_) => Some(Edit::Key {
                 character: 0,
@@ -108,17 +108,17 @@ impl Drawing {
         edit
     }
 
-    pub(crate) fn active(&self) -> bool {
+    pub fn active(&self) -> bool {
         !matches!(self.state, State::Idle)
     }
 
-    pub(crate) fn shape_active(&self) -> bool {
+    pub fn shape_active(&self) -> bool {
         matches!(self.state, State::Shape(_))
     }
 
     /// The dragged frame to paint, in twips. Armed clicks and text passthrough
     /// have no preview.
-    pub(crate) fn preview(&self) -> Option<Area> {
+    pub fn preview(&self) -> Option<Area> {
         match &self.state {
             State::Shape(shape) => shape.area,
             _ => None,
@@ -126,13 +126,13 @@ impl Drawing {
     }
 
     /// Takes completed shape insertions, leaving the queue empty.
-    pub(crate) fn take_actions(&mut self) -> Vec<Action> {
+    pub fn take_actions(&mut self) -> Vec<Action> {
         std::mem::take(&mut self.actions)
     }
 
     /// Handles one frame of pointer input. Text passthrough returns the
     /// `Edit::Mouse` to forward; shape completion is queued as an [`Action`].
-    pub(crate) fn pointer(&mut self, pointer: Pointer) -> Option<Edit> {
+    pub fn pointer(&mut self, pointer: Pointer) -> Option<Edit> {
         let (edit, finished) = match &mut self.state {
             State::Idle => (None, false),
             State::Shape(shape) => {
@@ -228,7 +228,7 @@ fn modifiers(pointer: Pointer) -> i32 {
 }
 
 /// Converts screen points to document twips using the view's origin and zoom.
-pub(crate) fn twips(origin: Pos2, position: Pos2, zoom: f32) -> (i32, i32) {
+pub fn twips(origin: Pos2, position: Pos2, zoom: f32) -> (i32, i32) {
     let twips = (position - origin) * (TWIPS_PER_POINT / zoom);
     (twips.x.round() as i32, twips.y.round() as i32)
 }

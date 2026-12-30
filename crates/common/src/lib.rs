@@ -27,6 +27,7 @@ pub mod settings;
 pub mod sidebar;
 pub mod theme;
 pub mod widgets;
+pub mod window;
 
 /// Where the programs keep backups.
 pub fn backup_dir() -> PathBuf {

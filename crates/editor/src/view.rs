@@ -96,7 +96,7 @@ pub struct View {
     /// The complete object selection on a slide.
     pub object: Option<Object>,
     /// Response to focus when F6 selects the document pane.
-    pub(crate) focus_id: Option<Id>,
+    pub focus_id: Option<Id>,
     object_drag: Option<ObjectDrag>,
     slides: bool,
     /// The slide shown; 0 in a text document.
@@ -369,7 +369,7 @@ impl View {
                     (self.on_screen(origin, area), index)
                 })
                 .collect();
-            crate::animation::paint_badges(ui, &badges, ui.visuals().selection.bg_fill);
+            paint_badges(ui, &badges, ui.visuals().selection.bg_fill);
             let label = beside.texts.get("document-label");
             ui.ctx()
                 .accesskit_node_builder(response.id, |node| node.set_label(label));
@@ -1108,4 +1108,21 @@ fn focus(ui: &egui::Ui, id: Id, clicked: bool) -> bool {
         }
         focused
     })
+}
+
+/// Draws the effect number at the upper-left corner of its target object.
+fn paint_badges(ui: &egui::Ui, badges: &[(egui::Rect, usize)], color: egui::Color32) {
+    let painter = ui.painter();
+    for &(rect, number) in badges {
+        let at = rect.left_top();
+        let badge = egui::Rect::from_min_size(at, egui::vec2(18.0, 16.0));
+        painter.rect_filled(badge, 2.0, color);
+        painter.text(
+            badge.center(),
+            egui::Align2::CENTER_CENTER,
+            (number + 1).to_string(),
+            egui::FontId::proportional(10.0),
+            ui.visuals().extreme_bg_color,
+        );
+    }
 }

@@ -165,7 +165,7 @@ const SLIDE_BACKGROUND: Paint = Paint {
     clear: None,
 };
 
-pub(crate) const LAYOUTS: &[&str] = &[
+pub const LAYOUTS: &[&str] = &[
     "layout-title",
     "layout-content",
     "layout-two",
@@ -182,14 +182,14 @@ pub(crate) const LAYOUTS: &[&str] = &[
 /// The placeholders draw the same catalog for applying a layout and for
 /// inserting a slide. Coordinates are x, y, width and height in slide fractions.
 #[derive(Clone, Copy)]
-struct LayoutPreview {
-    id: &'static str,
-    insert_id: &'static str,
+pub struct LayoutPreview {
+    pub id: &'static str,
+    pub insert_id: &'static str,
     number: i32,
     boxes: &'static [[f32; 4]],
 }
 
-const LAYOUT_PREVIEWS: &[LayoutPreview] = &[
+pub const LAYOUT_PREVIEWS: &[LayoutPreview] = &[
     LayoutPreview {
         id: "layout-title",
         insert_id: "slide-new-layout-title",
@@ -290,7 +290,7 @@ const LAYOUT_PREVIEWS: &[LayoutPreview] = &[
     },
 ];
 
-const SHAPES: &[&str] = &[
+pub const SHAPES: &[&str] = &[
     "shape-rectangle",
     "shape-round-rectangle",
     "shape-quadrat",
@@ -362,7 +362,7 @@ const SHAPES: &[&str] = &[
     "shape-cloud-callout",
 ];
 /// Localized heading and half-open range in [`SHAPES`].
-const SHAPE_GROUPS: &[(&str, usize, usize)] = &[
+pub const SHAPE_GROUPS: &[(&str, usize, usize)] = &[
     ("shape-group-rectangles", 0, 4),
     ("shape-group-basic", 4, 22),
     ("shape-group-arrows", 22, 34),
@@ -1670,11 +1670,9 @@ impl Draw<'_> {
 
     fn item(&mut self, ui: &mut Ui, item: Item, tiles: usize) {
         let fits = match item {
-            C(_, id) => commands::command(id).fits(self.profile),
-            M(_, _, ids) => ids
-                .iter()
-                .any(|id| commands::command(id).fits(self.profile)),
-            NewSlide => commands::command("slide-new").fits(self.profile),
+            C(_, id) => self.profile.find(id).is_some(),
+            M(_, _, ids) => ids.iter().any(|id| self.profile.find(id).is_some()),
+            NewSlide => self.profile.find("slide-new").is_some(),
             _ => true,
         };
         if !fits {
@@ -1797,7 +1795,7 @@ impl Draw<'_> {
         id: &str,
         add: impl FnOnce(&mut Ui, &Texts, &'static Command, bool) -> Response,
     ) -> Response {
-        let command = commands::command(id);
+        let command = self.profile.command(id);
         let on = self.is_on(command);
         let texts = self.texts;
         let response = ui
@@ -1826,7 +1824,7 @@ impl Draw<'_> {
 
     /// A menu entry: icon, name and keys.
     fn entry(&mut self, ui: &mut Ui, id: &str) {
-        if !commands::command(id).fits(self.profile) {
+        if self.profile.find(id).is_none() {
             return;
         }
         let kind = self.profile.kind;
@@ -2207,7 +2205,7 @@ impl Draw<'_> {
 
 /// Whether a UNO-with-arguments transition is the current one. In particular,
 /// Cover and Uncover share type and subtype and differ only by direction.
-fn transition_selected(command: &Command, info: Option<&SlideInfo>) -> bool {
+pub fn transition_selected(command: &Command, info: Option<&SlideInfo>) -> bool {
     let Some(info) = info else {
         return false;
     };
@@ -2299,7 +2297,7 @@ fn paint_layout_preview(
 }
 
 /// The slide-background palette shared by the ribbon and context menus.
-pub(crate) fn slide_background_menu(ui: &mut Ui, texts: &Texts, current: i32) -> Option<i32> {
+pub fn slide_background_menu(ui: &mut Ui, texts: &Texts, current: i32) -> Option<i32> {
     let mut choose = None;
     if ui.button(texts.get("color-none")).clicked() {
         choose = Some(-1);
@@ -2388,158 +2386,43 @@ fn paint_tile(
     );
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{ImpressModule, Module, WriterModule};
-
-    const WRITER: Profile = WriterModule::PROFILE;
-    const IMPRESS: Profile = ImpressModule::PROFILE;
-
-    #[test]
-    fn every_ribbon_command_resolves_for_both_document_kinds() {
-        let tabs = [
-            Tab::Home,
-            Tab::Insert,
-            Tab::Design,
-            Tab::Layout,
-            Tab::References,
-            Tab::Review,
-            Tab::View,
-            Tab::TableDesign,
-            Tab::Table,
-            Tab::Picture,
-            Tab::SlideHome,
-            Tab::SlideInsert,
-            Tab::SlideDesign,
-            Tab::Transitions,
-            Tab::Animations,
-            Tab::SlideShow,
-            Tab::SlideReview,
-            Tab::SlideView,
-            Tab::ShapeFormat,
-            Tab::PictureFormat,
-            Tab::SlideMaster,
-        ];
-        for profile in [WRITER, IMPRESS] {
-            for tab in tabs {
-                for group in (profile.groups)(tab) {
-                    for column in group.columns() {
-                        for row in *column {
-                            for item in *row {
-                                match *item {
-                                    C(_, id) => {
-                                        commands::command(id);
-                                    }
-                                    M(_, _, ids) => {
-                                        for id in ids {
-                                            commands::command(id);
-                                        }
-                                    }
-                                    _ => {}
-                                }
-                            }
-                        }
-                    }
-                }
+/// The commands on the groups that `tab` has in this program.
+pub fn commands_on(profile: Profile, tab: Tab) -> Vec<&'static str> {
+    let mut ids = Vec::new();
+    for group in (profile.groups)(tab) {
+        for item in group.columns().iter().copied().flatten().copied().flatten() {
+            match *item {
+                C(_, id) => ids.push(id),
+                M(_, _, members) => ids.extend(members),
+                _ => {}
             }
         }
     }
+    ids
+}
 
-    fn possible(profile: Profile, format: &Formatting, helper_missing: bool, id: &str) -> bool {
-        let texts = Texts::new("en");
-        let info = SlideInfo::default();
-        let mut tips = Tips::default();
-        let mut out = Vec::new();
-        let draw = Draw {
-            tab: Tab::SlideHome,
-            tips: &mut tips,
-            level: Level::Off,
-            texts: &texts,
-            format,
-            profile,
-            slide_info: Some(&info),
-            helper_missing,
-            narrow: false,
-            out: &mut out,
-        };
-        draw.is_possible(commands::command(id))
-    }
-
-    #[test]
-    fn layout_and_shape_catalogs_resolve_every_command() {
-        assert_eq!(LAYOUTS.len(), LAYOUT_PREVIEWS.len());
-        for preview in LAYOUT_PREVIEWS {
-            assert!(commands::command(preview.id).fits(IMPRESS));
-            let insert = commands::command(preview.insert_id);
-            assert!(insert.fits(IMPRESS));
-            assert!(!insert.fits(WRITER));
-        }
-        assert_eq!(SHAPES.len(), 69);
-        let mut next = 0;
-        for &(_, start, end) in SHAPE_GROUPS {
-            assert_eq!(start, next, "gap or overlap in the shape catalog");
-            assert!(start < end && end <= SHAPES.len());
-            for id in &SHAPES[start..end] {
-                assert!(commands::command(id).fits(IMPRESS));
-            }
-            next = end;
-        }
-        assert_eq!(next, SHAPES.len());
-    }
-
-    #[test]
-    fn transition_selection_includes_direction() {
-        let info = SlideInfo {
-            transition_type: 36,
-            transition_subtype: 99,
-            transition_direction: false,
-            ..SlideInfo::default()
-        };
-        assert!(transition_selected(
-            commands::command("transition-uncover"),
-            Some(&info)
-        ));
-        assert!(!transition_selected(
-            commands::command("transition-cover"),
-            Some(&info)
-        ));
-        assert!(!transition_selected(
-            commands::command("transition-uncover"),
-            None
-        ));
-    }
-
-    #[test]
-    fn helper_state_and_text_wrapping_drive_enablement() {
-        let format = Formatting::default();
-        assert!(!possible(IMPRESS, &format, true, "transition-fade"));
-        assert!(!possible(IMPRESS, &format, true, "transition-all"));
-        assert!(!possible(IMPRESS, &format, true, "slide-footer"));
-        for id in ["show-start", "show-here", "show-presenter", "view-notes"] {
-            assert!(!possible(IMPRESS, &format, true, id), "{id}");
-            assert!(possible(IMPRESS, &format, false, id), "{id}");
-        }
-        assert!(possible(IMPRESS, &format, true, "slide-new"));
-        assert!(possible(IMPRESS, &format, true, "bold"));
-
-        let mut format = Formatting {
-            object: Some(protocol::Object {
-                area: protocol::Area {
-                    x: 0,
-                    y: 0,
-                    width: 100,
-                    height: 100,
-                },
-                angle: 0,
-                kind: 33,
-            }),
-            ..Formatting::default()
-        };
-        format
-            .states
-            .insert("DefaultBullet".into(), "disabled".into());
-        assert!(possible(IMPRESS, &format, false, "bullets"));
-        assert!(!possible(WRITER, &format, false, "bullets"));
-    }
+/// Whether the ribbon offers `command` as something to click in this state.
+pub fn enabled(
+    profile: Profile,
+    texts: &Texts,
+    format: &Formatting,
+    slide_info: &SlideInfo,
+    helper_missing: bool,
+    command: &Command,
+) -> bool {
+    let mut tips = Tips::default();
+    let mut out = Vec::new();
+    let draw = Draw {
+        tab: Tab::default(),
+        tips: &mut tips,
+        level: Level::Off,
+        texts,
+        format,
+        profile,
+        slide_info: Some(slide_info),
+        helper_missing,
+        narrow: false,
+        out: &mut out,
+    };
+    draw.is_possible(command)
 }

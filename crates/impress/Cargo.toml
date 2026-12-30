@@ -14,3 +14,12 @@ editor = { path = "../editor" }
 common = { path = "../common" }
 eframe = { workspace = true }
 engine-host = { path = "../engine-host" }
+protocol = { path = "../protocol" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+image.workspace = true
+test-support = { path = "../test-support" }
+zip.workspace = true

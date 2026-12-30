@@ -21,4 +21,5 @@ serde_json.workspace = true
 egui_kittest.workspace = true
 fluent-bundle.workspace = true
 image.workspace = true
+test-support = { path = "../test-support" }
 zip.workspace = true

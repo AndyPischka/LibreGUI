@@ -19,7 +19,7 @@ Dependencies point downwards only.
 
 | Crate | Role |
 |---|---|
-| `writer`, `impress` | The programs for text documents and presentations; thin mains over `editor`. |
+| `writer`, `impress` | The programs for text documents and presentations; their tabs, dialogs and texts, on `editor`. |
 | `editor` | The editor library of Writer and Impress, on `common`. |
 | `calc` | The spreadsheet, a program of its own, on `common` only. |
 | `common` | What all three programs share: texts, looks, widgets, dialog frames, keys, the engine connection (`engine.rs`), `programs.rs` for starting the programs, and the sidebar. |
@@ -27,6 +27,7 @@ Dependencies point downwards only.
 | `protocol` | The message types and their framing. No LibreOffice, no egui. |
 | `lok` | Safe API over LibreOfficeKit; thread and process quirks live here. |
 | `lok-sys` | FFI bindings mirroring the LibreOfficeKit headers. |
+| `test-support` | The harness of the window tests of all three programs. Not part of the product. |
 | `xtask` | Development tasks. Not part of the product. |
 
 `common`, `editor`, `calc`, `writer` and `impress` also depend on `engine-host`, to be able
@@ -37,13 +38,15 @@ reasons are in [ADR 0006](docs/adr/0006-calc.md), the plan is in
 
 ## Inside `common` and `editor`
 
-- `editor/src/commands.rs` is the single table of Writer's and Impress's commands.
-  Ribbon, keyboard, menus and command search read it.
+- `editor/src/commands.rs` is the table of the commands Writer and Impress share
+  and of Writer's; Impress's own are in `impress/src/slide_commands.rs`. Ribbon,
+  keyboard, menus and command search read them through the module's `Profile`.
 - `Editor<M: Module>` holds what both programs do; `M` (`editor/src/module.rs`)
   adds what only Writer or Impress has: tabs, panels, dialogs, keys and replies
   of its own. A window stays the program it was started as.
 - Texts: `common/src/i18n.rs` with `common/locales/` holds what all programs
-  show; `editor` and `calc` load their own `locales/` on top. A message has one home.
+  show; `editor` and `calc` load their own `locales/` on top, `writer` and `impress`
+  theirs on top of `editor`. A message has one home.
 - `common/src/programs.rs` starts new windows and hands documents of another
   kind to their program: a program starts the executable beside itself, with
   what it opens on the command line. Each window has its own engine.

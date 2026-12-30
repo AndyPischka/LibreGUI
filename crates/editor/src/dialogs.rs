@@ -1977,7 +1977,7 @@ mod tests {
                 allow_column_width,
             });
             let mut out = Vec::new();
-            dialog.apply(&Texts::new("en"), Answer::Ok, &mut out);
+            dialog.apply(&crate::messages::texts("en"), Answer::Ok, &mut out);
             let (name, _) = command(out.remove(0));
             assert_eq!(name, expected);
         }
