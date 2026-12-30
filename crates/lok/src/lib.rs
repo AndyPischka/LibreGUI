@@ -440,6 +440,15 @@ unsafe extern "C" fn forward_event(kind: c_int, payload: *const c_char, data: *m
 /// Largest canvas edge in pixels that `paint_tile` accepts.
 pub const MAX_CANVAS: u32 = 8192;
 
+/// How often [`Document::activate_view`] tries to give Impress its view back.
+const ACTIVATIONS: usize = 5;
+
+/// Whether the answer of `getPartInfo` is about a selected slide.
+fn is_selected(info: &str) -> bool {
+    info.split_once("\"selected\":")
+        .is_some_and(|(_, value)| value.trim_start_matches([' ', '"']).starts_with('1'))
+}
+
 impl Document<'_> {
     /// Must be called once before the first `paint_tile`. `options` is a JSON
     /// object of view settings such as ".uno:Author", or "{}". UNO commands
@@ -707,6 +716,10 @@ impl Document<'_> {
     /// On Windows the hidden document window never gets activated by itself, so
     /// [`Document::post_command`] fails. LibreOffice only activates a frame when
     /// the view *changes*, hence the short-lived second view.
+    ///
+    /// Now and then Impress takes the second view for its own and has none when
+    /// that is gone: it then reports the first slide as the current one for
+    /// good and none as selected. Another change of views repairs this.
     pub fn activate_view(&self) -> Result<(), Error> {
         if self.activated.load(Ordering::Acquire) {
             return Ok(());
@@ -715,12 +728,17 @@ impl Document<'_> {
         let set = entry!(self.raw, DocumentClass, setView)?;
         let create = entry!(self.raw, DocumentClass, createView)?;
         let destroy = entry!(self.raw, DocumentClass, destroyView)?;
-        ui_thread::run(|| unsafe {
-            let view = get(self.raw.as_ptr());
-            let temporary = create(self.raw.as_ptr());
-            set(self.raw.as_ptr(), view);
-            destroy(self.raw.as_ptr(), temporary);
-        })?;
+        for _ in 0..ACTIVATIONS {
+            ui_thread::run(|| unsafe {
+                let view = get(self.raw.as_ptr());
+                let temporary = create(self.raw.as_ptr());
+                set(self.raw.as_ptr(), view);
+                destroy(self.raw.as_ptr(), temporary);
+            })?;
+            if !self.is_presentation()? || is_selected(&self.part_info(self.part()?)?) {
+                break;
+            }
+        }
         self.activated.store(true, Ordering::Release);
         Ok(())
     }
@@ -1066,6 +1084,20 @@ impl Drop for Document<'_> {
 #[cfg(test)]
 mod version_tests {
     use super::{has_old_tables, load_options};
+
+    #[test]
+    fn a_selected_slide_is_recognized() {
+        use super::is_selected;
+
+        assert!(is_selected(
+            r#"{ "visible": 1, "selected": 1, "width": 33867 }"#
+        ));
+        assert!(is_selected(r#"{"selected":"1"}"#));
+        assert!(!is_selected(
+            r#"{ "visible": 1, "selected": 0, "width": 1 }"#
+        ));
+        assert!(!is_selected(r#"{ "visible": 1 }"#));
+    }
 
     #[test]
     fn only_an_older_libreoffice_is_told_the_form_factor() {

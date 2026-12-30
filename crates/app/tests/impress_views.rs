@@ -77,6 +77,24 @@ fn saved_slide_is_hidden(content: &str, slide: &str) -> bool {
         .contains("presentation:visibility=\"hidden\"")
 }
 
+/// LibreOffice sometimes loses its view while it opens a presentation. It then
+/// reports the first slide as the current one for good.
+#[test]
+fn every_new_presentation_follows_its_slides() {
+    if !installed() {
+        return;
+    }
+    let files = temporary("impress-view-kept");
+    for _ in 0..4 {
+        let mut harness = gui(files.join("backups"), "de");
+        new_presentation(&mut harness);
+        editor(&mut harness).run("slide-new");
+        run_until(&mut harness, "second slide", |editor| {
+            editor.current_slide() == 1 && editor.slides().len() == 2 && editor.slides()[1].selected
+        });
+    }
+}
+
 #[test]
 fn sorter_drag_changes_the_saved_slide_order() {
     if !installed() {
