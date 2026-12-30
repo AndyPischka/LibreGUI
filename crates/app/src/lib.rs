@@ -587,7 +587,9 @@ impl Editor {
 
     /// `true` once a document is shown and nothing visible is missing.
     pub fn is_complete(&self) -> bool {
-        matches!(self.state, State::Open(_)) && self.view.complete && !self.saving
+        // The slide sorter does not paint the page, so it never completes it.
+        let painted = self.view.complete || self.mode == Mode::Sorter;
+        matches!(self.state, State::Open(_)) && painted && !self.saving
     }
 
     pub fn error(&self) -> Option<&str> {

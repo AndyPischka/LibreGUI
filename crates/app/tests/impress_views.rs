@@ -91,7 +91,10 @@ fn sorter_drag_changes_the_saved_slide_order() {
         editor(&mut harness).run("slide-new");
         ready_slides(&mut harness, count);
     }
-    assert_eq!(editor(&mut harness).current_slide(), 3);
+    // The number of slides can be known before the new slide is shown.
+    run_until(&mut harness, "slide four", |editor| {
+        editor.current_slide() == 3
+    });
 
     // Hiding slide four gives its identity a marker that survives in ODP.
     editor(&mut harness).run("slide-hide");
