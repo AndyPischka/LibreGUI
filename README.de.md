@@ -2,6 +2,9 @@
 
 [English](README.md) | Deutsch
 
+> **Hinweis:** LibreGUI ist ein rein exploratives Projekt, ein Versuch, um zu
+> sehen, was möglich ist. Mit Ecken, Kanten und Richtungswechseln ist zu rechnen.
+
 ## Projektvision
 
 **Vertraut wie Microsoft Office, frei wie LibreOffice, schnell und schlank.**

@@ -2,6 +2,9 @@
 
 English | [Deutsch](README.de.md)
 
+> **Note:** LibreGUI is purely an exploratory project, an experiment to see what
+> is possible. Expect rough edges and changes of direction.
+
 ## Project vision
 
 **Familiar like Microsoft Office, free like LibreOffice, fast and lean.**
