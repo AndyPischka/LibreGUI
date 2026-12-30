@@ -9,9 +9,10 @@ license.workspace = true
 libc = "0.2"
 lok = { path = "../lok" }
 png = "0.17"
-url = "2"
+url.workspace = true
 protocol = { path = "../protocol" }
-serde_json = "1"
+serde_json.workspace = true
+zip.workspace = true
 
 # Own `main`: LibreOffice needs `lok::exit_process` instead of a normal return.
 [[test]]
@@ -21,8 +22,3 @@ harness = false
 [[test]]
 name = "slides"
 harness = false
-
-[dependencies.zip]
-version = "2"
-default-features = false
-features = ["deflate"]

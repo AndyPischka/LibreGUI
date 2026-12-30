@@ -7,7 +7,7 @@ license.workspace = true
 
 [dependencies]
 lok-sys = { path = "../lok-sys" }
-url = "2"
+url.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [
