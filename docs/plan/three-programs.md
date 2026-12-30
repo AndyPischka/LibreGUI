@@ -4,8 +4,9 @@
 > or superpowers:executing-plans to implement this plan task by task. Steps use
 > checkbox (`- [ ]`) syntax for tracking.
 
-Status: proposed, for [issue #31](https://github.com/AndyPischka/LibreGUI/issues/31).
-Nothing here is implemented yet.
+Status: decisions made on 2026-12-30, for
+[issue #31](https://github.com/AndyPischka/LibreGUI/issues/31). Implementation has not
+started and waits for the maintainer's go-ahead.
 
 **Goal:** Writer, Impress and Calc are three executables. Everything two of them
 need lives in a library; a program holds only what is its own.
@@ -26,24 +27,26 @@ module of their own; Calc keeps its own window and builds on `common` only.
 | `app` uses `rfd` 0.18, Calc 0.17 | Two versions of the same library are built |
 | A stripped Linux release build is 28 MB (`libregui`), 28 MB (`libregui-calc`), 1.6 MB (`libregui-engine`) | Three programs and the engine: about 86 MB |
 
-## Decisions to confirm
+## Decisions
 
-The plan is written for the recommended answers. Only 1 would change its structure.
+Made by the maintainer.
 
 1. **Shared libraries are Cargo crates, linked into each program.** The source
    exists once, each executable stands alone. The alternative, one shared
    `.dll`/`.so` beside the programs, would save up to about 55 MB. But Rust has no
    stable library interface: all files would have to come from the same build,
-   and Windows limits a DLL to 65,535 exports. Not recommended.
-2. **Names:** `libregui-writer`, `libregui-impress`, `libregui-calc`, and the shared
-   `libregui-engine`. The name `libregui` stays free for a start window (#4).
+   and Windows limits a DLL to 65,535 exports. Rejected.
+2. **Names:** the programs are `writer`, `impress` and `calc` (`writer.exe` and so on);
+   the shared engine stays `libregui-engine`. Window titles are "LibreGUI Writer",
+   "LibreGUI Impress" and "LibreGUI Calc". Windows' calculator is also called
+   `calc.exe`: programs start each other by their full path only, never by name.
 3. **A file of another kind opens in its own program.** Opening `talk.odp` in Writer
    starts Impress; Writer keeps its document.
 
 ## Target
 
 ```
-libregui-writer   libregui-impress   libregui-calc      programs
+     writer            impress            calc           programs
         \            /                    |
            editor                         |             library: pages, ribbon, dialogs
                 \                        /
@@ -104,7 +107,7 @@ splitting the canvas would copy more than it separates.
 **Files:** create `docs/adr/0008-three-programs.md`; modify `docs/adr/0006-calc.md`
 (status line), `Cargo.toml`, `crates/app/Cargo.toml`, `crates/calc/Cargo.toml`.
 
-- [ ] Write ADR 0008 from "Decisions to confirm" and "Target". Rejected: one program
+- [ ] Write ADR 0008 from "Decisions" and "Target". Rejected: one program
       for everything (reasons in ADR 0006), a shared DLL, three independent copies.
 - [ ] Point ADR 0006 to it: "Uses `crates/app` as a library" is superseded by 0008.
 - [ ] Move versions used by several crates to `[workspace.dependencies]`: `rfd`
@@ -132,7 +135,7 @@ and Impress are still the same library, each with a fixed `DocKind`.
 pub enum Program { Writer, Impress, Calc }
 impl Program {
     pub fn for_file(path: &Path) -> Option<Program>;   // by extension, None if unknown
-    pub fn executable(self) -> io::Result<PathBuf>;    // beside current_exe(), with EXE_SUFFIX
+    pub fn executable(self) -> io::Result<PathBuf>;    // full path beside current_exe(), with EXE_SUFFIX
     pub fn open(self, start: &Start) -> io::Result<()>;
 }
 pub enum Start { New, File(PathBuf), Design(String) }  // replaces window::Start
@@ -179,6 +182,8 @@ pub fn serve_if_asked();   // with --engine: serves and never returns
       file over. "New presentation" in Writer starts Impress. Texts:
       `program-missing`, and `program-writer`, `program-impress`, `program-calc`.
 - [ ] The file dialog offers the program's own types first, then all files.
+- [ ] Rename Calc's program from `libregui-calc` to `calc`, also in its tests
+      (`CARGO_BIN_EXE_calc`) and in the documents.
 - [ ] The three `main.rs` differ only in module, title ("LibreGUI Writer", "LibreGUI
       Impress", "LibreGUI Calc") and `engine()` argument. A wrong file on the command
       line starts the right program and ends this one, without a window.
@@ -297,7 +302,7 @@ pub struct Editor<M: Module> { pub module: M, /* shared state */ }
 pub trait Window { fn show(&mut self, ui: &mut Ui); fn is_complete(&self) -> bool; fn describe(&self) -> String; }
 ```
 
-The path of the program comes from the test itself (`env!("CARGO_BIN_EXE_libregui-impress")`):
+The path of the program comes from the test itself (`env!("CARGO_BIN_EXE_impress")`):
 Cargo sets it only within the crate that builds the program.
 
 - [ ] Create `test-support`, use it in all three programs, delete the copies.
@@ -365,8 +370,8 @@ impl OpenFile {
       licenses and the icon font's license into `dist/`. It replaces only a
       `dist/` that it made itself (marker file) and stops otherwise.
 - [ ] `xtask` has its own list of names, so that it need not build egui. Unit test
-      `dist_lists_every_program`: every `[[bin]]` in `crates/*/Cargo.toml` whose name
-      starts with `libregui-` is in it.
+      `dist_lists_every_program`: it holds `writer`, `impress`, `calc` and
+      `libregui-engine`, and each is a program of a crate in the workspace.
 - [ ] By hand on Windows, from `dist/`: start all three, open each kind from each
       program; the engine in the Task Manager is `libregui-engine.exe`. Then delete
       it: the programs still work.
