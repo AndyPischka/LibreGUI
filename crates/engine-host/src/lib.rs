@@ -190,8 +190,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut initial = None;
     // Keys, clicks or commands may still be in LibreOffice's queue.
     let mut queued = false;
-    // One of them is a command.
+    // One of them is a command, or a key that LibreOffice turns into one.
     let mut commanded = false;
+    let mut shortcut = false;
     // View settings for every document loaded.
     let mut options = String::from("{}");
     // Only Calc says how numbers are written; Writer leaves it to the system.
@@ -252,7 +253,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         // LibreOffice runs keys, clicks and commands later, from a queue of
         // its own. Commands, saving and what else looks at the document must
         // not overtake them; nor may keys and clicks overtake a command, which
-        // LibreOffice can put off once more.
+        // LibreOffice can put off once more. Among themselves shortcuts, such
+        // as the arrow keys, keep their order.
         let types = matches!(
             &input,
             Input::Request(Request::Edit {
@@ -287,12 +289,19 @@ fn run() -> Result<(), Box<dyn Error>> {
                         }
                 )
             );
-        if (waits && queued || types && commanded)
+        let is_shortcut = matches!(
+            &input,
+            Input::Request(Request::Edit { edit: Edit::Key { code, .. }, .. })
+                if runs_as_command(*code)
+        );
+        if (waits && queued || types && (commanded || shortcut && !is_shortcut))
             && let Some((_, document)) = &open
         {
             queued = ask(document, &work, c"libregui:flush").is_none();
             commanded = false;
+            shortcut = false;
         }
+        shortcut |= is_shortcut;
         commanded |= matches!(
             &input,
             Input::Request(Request::Edit {
@@ -782,6 +791,14 @@ fn lok_area(area: protocol::Area) -> lok::Area {
         width: area.width,
         height: area.height,
     }
+}
+
+/// Whether LibreOffice may look for a command behind a key, which it then runs
+/// later. Characters and a plain Enter go straight into the document.
+fn runs_as_command(code: i32) -> bool {
+    /// `com.sun.star.awt.Key.RETURN`
+    const RETURN: i32 = 1280;
+    !matches!(code, 0 | RETURN)
 }
 
 /// The open document, if the request is meant for it.

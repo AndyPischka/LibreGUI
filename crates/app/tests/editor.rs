@@ -152,6 +152,33 @@ fn write_format_and_save() {
     assert!(!editor(&mut harness).is_modified());
 }
 
+/// LibreOffice runs a shortcut later than a character that follows it, which
+/// then replaced the selection the shortcut was to leave.
+#[test]
+fn typing_does_not_overtake_a_shortcut() {
+    if !installed() {
+        return;
+    }
+    let (files, mut harness) = new_document("typing-after-shortcut", "de", 1100.0);
+    let harness = &mut harness;
+    for round in 0..8 {
+        text(harness, &format!("row{round}"));
+        press(harness, Modifiers::NONE, Key::Home);
+        press(harness, Modifiers::SHIFT, Key::End);
+        settle(harness);
+        // Both reach LibreOffice in one go, as when somebody types fast.
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::End);
+        harness.key_press_modifiers(Modifiers::NONE, Key::Enter);
+        settle(harness);
+    }
+    let path = files.join("rows.odt");
+    save(harness, &path);
+    let saved = content(&path).to_lowercase();
+    for round in 0..8 {
+        assert!(saved.contains(&format!("row{round}")), "{round}: {saved}");
+    }
+}
+
 #[test]
 fn unsaved_changes_are_asked_about() {
     if !installed() {
