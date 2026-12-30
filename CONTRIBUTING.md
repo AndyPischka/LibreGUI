@@ -17,7 +17,8 @@ More people are more than welcome. LibreGUI complements LibreOffice; see the
 ## Make a change
 
 - Open an issue first for anything larger than a small fix.
-- Branch from `main`, and open a pull request. It is merged when CI is green.
+- Branch from `main`, and open a pull request. It is merged when CI is green;
+  CI does not run for changes to Markdown files alone.
 - Write commit subjects as imperative English sentences, for example
   "Add a sort command to tables".
 - Conventions, pitfalls and the definition of done are in

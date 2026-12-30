@@ -6,10 +6,14 @@
 # locally; remote results are required before claiming Linux/macOS support.
 # LibreOffice tests use the version the platform's package manager offers.
 name: CI
+# Changes to Markdown files alone, such as plans, need no build. If `main` ever
+# requires this check, such pull requests would wait for it forever.
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md"]
   pull_request:
+    paths-ignore: ["**.md"]
 
 jobs:
   test:
