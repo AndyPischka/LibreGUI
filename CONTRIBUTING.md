@@ -30,7 +30,7 @@ More people are more than welcome. LibreGUI complements LibreOffice; see the
 |---|---|---|
 | Unit tests | next to the code | No LibreOffice needed. |
 | Engine tests | `crates/engine-host/tests` | Real LibreOffice. |
-| Editor tests | `crates/app/tests` | The editor in `egui_kittest` with a real engine. Screenshots go to `out/`. |
+| Editor tests | `crates/editor/tests` | The editor in `egui_kittest` with a real engine. Screenshots go to `out/`. |
 | User tests | [docs/test/nutzertest.md](docs/test/nutzertest.md) | By hand, with Word users. |
 
 LibreOffice is not mocked: the point of the tests is how it really behaves. Tests

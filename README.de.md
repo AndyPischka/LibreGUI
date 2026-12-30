@@ -94,7 +94,7 @@ cargo run -p calc -- datei.ods               # Tabelle öffnen
 
 Die Oberfläche folgt der Systemsprache (Deutsch oder Englisch); unter Datei →
 Optionen lässt sie sich festlegen; `LIBREGUI_LANG=en` ersetzt für den Start die
-Systemsprache. Texte: `crates/app/locales/`.
+Systemsprache. Texte: `crates/editor/locales/`.
 
 ## Seitenleiste und Erweiterungen
 
@@ -340,8 +340,8 @@ Rückmeldungen von LibreOffice. Das Dokument wird nicht gespeichert.
 | `engine-host` | Engine-Prozess, in dem LibreOffice läuft; Render-Testprogramm |
 | `protocol` | Nachrichten zwischen GUI und Engine |
 | `writer`, `impress` | Die Programme für Textdokumente und Präsentationen |
-| `app` | Editor-Bibliothek von Writer und Impress; startet die Programme und die Engine |
-| `calc` | Tabellenkalkulation; verwendet `app` als Bibliothek |
+| `editor` | Editor-Bibliothek von Writer und Impress; startet die Programme und die Engine |
+| `calc` | Tabellenkalkulation; verwendet `common` |
 
 Die Header unter `crates/lok-sys/include` stammen aus
 `libreoffice-26.8.4.1` und stehen unter der MPL 2.0. 26.8 hat Einträge aus der
@@ -362,4 +362,4 @@ Lizenzen, damit das LibreOffice-Projekt ihn übernehmen kann.
 
 Ausnahmen: `crates/lok-sys`, abgeleitet aus den LibreOfficeKit-Headern, steht nur
 unter der MPL 2.0. Die mitgelieferte Schrift Fluent System Icons steht unter der
-[MIT-Lizenz](crates/app/assets/FluentSystemIcons-LICENSE).
+[MIT-Lizenz](crates/editor/assets/FluentSystemIcons-LICENSE).

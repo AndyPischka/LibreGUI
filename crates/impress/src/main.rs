@@ -7,14 +7,13 @@
 // No console window behind the GUI in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use app::DocKind;
 use common::i18n::Texts;
 use common::programs::{Program, Start};
+use editor::{Editor, ImpressModule};
 
 /// What this executable is; the three programs differ only in these
 /// constants and in the argument of `engine`.
 const PROGRAM: Program = Program::Impress;
-const KIND: DocKind = DocKind::Slides;
 const TITLE: &str = "LibreGUI Impress";
 const IGNORE_DISPLAY_SCALING: bool = false;
 
@@ -42,12 +41,9 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             let texts = Texts::from_system();
             let mut editor =
-                app::Editor::new(&cc.egui_ctx, KIND, engine, texts, common::backup_dir());
+                Editor::<ImpressModule>::new(&cc.egui_ctx, engine, texts, common::backup_dir());
             match &start {
-                Start::New => match KIND {
-                    DocKind::Text => editor.new_document(),
-                    DocKind::Slides => editor.new_presentation(),
-                },
+                Start::New => editor.new_presentation(),
                 Start::File(path) => editor.open(path.clone()),
                 Start::Design(name) => editor.new_presentation_from_design(name),
             }

@@ -106,7 +106,7 @@ cargo run -p calc -- file.ods                # open a spreadsheet
 
 The interface follows the system language (German or English). You can fix it
 under File → Options; `LIBREGUI_LANG=en` overrides the system language for one
-run. Texts live in `crates/app/locales/`.
+run. Texts live in `crates/editor/locales/`.
 
 ## Sidebar and extensions
 
@@ -320,8 +320,8 @@ LibreOffice's callbacks. The document is not saved.
 | `engine-host` | Engine process in which LibreOffice runs; render test program |
 | `protocol` | Messages between GUI and engine |
 | `writer`, `impress` | The programs for text documents and presentations |
-| `app` | Editor library of Writer and Impress; starts the programs and the engine |
-| `calc` | Spreadsheet; uses `app` as a library |
+| `editor` | Editor library of Writer and Impress; starts the programs and the engine |
+| `calc` | Spreadsheet; uses `common` |
 
 The headers under `crates/lok-sys/include` come from `libreoffice-26.8.4.1` and
 are licensed under the MPL 2.0. 26.8 removed entries from the middle of the
@@ -341,4 +341,4 @@ that the LibreOffice project can adopt it.
 
 Exceptions: `crates/lok-sys`, derived from the LibreOfficeKit headers, is MPL 2.0
 only. The bundled Fluent System Icons font is under the
-[MIT License](crates/app/assets/FluentSystemIcons-LICENSE).
+[MIT License](crates/editor/assets/FluentSystemIcons-LICENSE).

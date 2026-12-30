@@ -25,12 +25,12 @@ durchgeführt.
 ## Vorbereitung
 
 1. Rechner mit LibreOffice 26.8, deutschem Word und deutscher Tastatur.
-2. LibreGUI bauen: `cargo build --release -p app`. Das Programm liegt dann unter
-   `target\release\libregui.exe`. Die Oberfläche folgt der Systemsprache;
-   `LIBREGUI_LANG=en` stellt auf Englisch.
+2. LibreGUI bauen: `cargo build --release -p writer -p impress`. Die Programme
+   liegen dann unter `target\release` (`writer.exe`, `impress.exe`). Die
+   Oberfläche folgt der Systemsprache; `LIBREGUI_LANG=en` stellt auf Englisch.
 3. Einmal selbst alle zehn Aufgaben durchspielen.
 4. Latenz messen:
-   `cargo test --release -p app --test editor -- --ignored --nocapture`
+   `cargo test --release -p editor --test editor -- --ignored --nocapture`
 
 **Vor jeder Person:**
 

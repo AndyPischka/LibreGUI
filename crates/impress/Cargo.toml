@@ -10,7 +10,7 @@ name = "impress"
 path = "src/main.rs"
 
 [dependencies]
-app = { path = "../app" }
+editor = { path = "../editor" }
 common = { path = "../common" }
 eframe = { workspace = true }
 engine-host = { path = "../engine-host" }

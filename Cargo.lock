@@ -181,28 +181,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "app"
-version = "0.1.0"
-dependencies = [
- "arboard",
- "common",
- "eframe",
- "egui_kittest",
- "engine-host",
- "fluent-bundle",
- "image",
- "libc",
- "protocol",
- "rfd",
- "serde",
- "serde_json",
- "sys-locale",
- "unic-langid",
- "url",
- "zip",
-]
-
-[[package]]
 name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -838,6 +816,28 @@ checksum = "31bcbef0d4263a63eb32c4834e5d711613035ce1333468e107d928923e21e6e2"
 dependencies = [
  "bytemuck",
  "emath",
+]
+
+[[package]]
+name = "editor"
+version = "0.1.0"
+dependencies = [
+ "arboard",
+ "common",
+ "eframe",
+ "egui_kittest",
+ "engine-host",
+ "fluent-bundle",
+ "image",
+ "libc",
+ "protocol",
+ "rfd",
+ "serde",
+ "serde_json",
+ "sys-locale",
+ "unic-langid",
+ "url",
+ "zip",
 ]
 
 [[package]]
@@ -1697,8 +1697,8 @@ dependencies = [
 name = "impress"
 version = "0.1.0"
 dependencies = [
- "app",
  "common",
+ "editor",
  "eframe",
  "engine-host",
 ]
@@ -4438,8 +4438,8 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 name = "writer"
 version = "0.1.0"
 dependencies = [
- "app",
  "common",
+ "editor",
  "eframe",
  "engine-host",
 ]

@@ -17,7 +17,7 @@ cargo run -p impress
 cargo run -p calc
 ```
 
-A single test file: `cargo test -p app --test impress_panes`. Setup requirements
+A single test file: `cargo test -p editor --test impress_panes`. Setup requirements
 and testing strategy are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Map
@@ -25,8 +25,8 @@ and testing strategy are in [CONTRIBUTING.md](CONTRIBUTING.md).
 | Path | Contents |
 |---|---|
 | `crates/common` | What all three programs share |
-| `crates/app` | The editor library of Writer and Impress; `tests/` drives it against a real LibreOffice |
-| `crates/writer`, `crates/impress` | The programs (`cargo run -p writer`, `cargo run -p impress`), thin mains over `app` |
+| `crates/editor` | The editor library of Writer and Impress; `tests/` drives it against a real LibreOffice |
+| `crates/writer`, `crates/impress` | The programs (`cargo run -p writer`, `cargo run -p impress`), thin mains over `editor` |
 | `crates/calc` | The spreadsheet (`cargo run -p calc`), built on `common` |
 | `crates/engine-host` | Engine process, and the Python helper extension in `helper/` |
 | `crates/protocol` | Messages between the two |
@@ -40,8 +40,8 @@ Older specifications and plans are in German.
 
 - Code, comments, commit messages and new documentation are in English. The
   maintainer may write to you in German; answer in German then.
-- Every interface text exists in German and English, in `crates/common/locales/` (all programs), `crates/app/locales/` or `crates/calc/locales/`.
-- Commands are defined once, in `crates/app/src/commands.rs`.
+- Every interface text exists in German and English, in `crates/common/locales/` (all programs), `crates/editor/locales/` or `crates/calc/locales/`.
+- Commands are defined once, in `crates/editor/src/commands.rs`.
 - The interface follows Microsoft Office: Word for Writer and for dialogs,
   PowerPoint for Impress, Excel (Microsoft 365) for Calc. Where Office has no
   model, follow LibreOffice. Do not copy Microsoft's texts.
