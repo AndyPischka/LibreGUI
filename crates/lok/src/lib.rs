@@ -297,15 +297,16 @@ impl Office {
     /// "de-DE". It then holds for all of LibreOffice.
     pub fn load_in(&self, path: &Path, language: &str) -> Result<Document<'_>, Error> {
         let url = file_url(path)?;
-        let raw = if language.is_empty() {
-            let load = entry!(self.raw, OfficeClass, documentLoad)?;
-            ui_thread::run(|| unsafe { load(self.raw.as_ptr(), url.as_ptr()) })?
-        } else {
-            let options = CString::new(format!("Language={language}"));
-            let options = options.map_err(|_| Error::InvalidText)?;
-            let load = entry!(self.raw, OfficeClass, documentLoadWithOptions)?;
-            ui_thread::run(|| unsafe { load(self.raw.as_ptr(), url.as_ptr(), options.as_ptr()) })?
-        };
+        // Without the form factor LibreOffice 26.2 does not report the
+        // arguments of the function that is being typed into a cell.
+        let mut options = String::from("DeviceFormFactor=desktop");
+        if !language.is_empty() {
+            options = format!("Language={language},{options}");
+        }
+        let options = CString::new(options).map_err(|_| Error::InvalidText)?;
+        let load = entry!(self.raw, OfficeClass, documentLoadWithOptions)?;
+        let raw =
+            ui_thread::run(|| unsafe { load(self.raw.as_ptr(), url.as_ptr(), options.as_ptr()) })?;
         self.finish_load(raw)
     }
 
