@@ -55,6 +55,10 @@ Target crate layout:
 
 ## Consequences
 
+- The versions used by several crates are centralized in the workspace root.
+  `calc` was raised from `rfd` 0.17 to 0.18 with the maintainer's approval, so
+  that only one version is built; 0.18 replaces the Linux ashpd portal backend
+  with its own D-Bus client and raises the MSRV to 1.92.
 - About 5,000 lines move to `common`, about 5,500 to `impress`; `writer` stays
   under 1,000. `calc` no longer depends on `editor`.
 - `view`, `objects` and `drawing` stay in `editor` although Impress uses more
