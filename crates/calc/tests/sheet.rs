@@ -13,6 +13,35 @@ use common::*;
 use eframe::egui::{Event, Key, Modifiers, PointerButton, pos2, vec2};
 use egui_kittest::kittest::Queryable as _;
 
+/// LibreOffice runs a command later than a click that follows it.
+#[test]
+fn a_click_does_not_overtake_a_command() {
+    if !installed() {
+        return;
+    }
+    let (_, mut harness) = new_document("click-after-command", "de");
+    let harness = &mut harness;
+    let at = editor(harness).cell_rect(1, 1).center();
+    let button = |pressed| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    event(harness, Event::PointerMoved(at));
+    for round in 0..8 {
+        put(harness, "B3", "=B2*2");
+        // Both reach LibreOffice in one go, as on a busy computer.
+        editor(harness).go_to("B3");
+        harness.event(button(true));
+        harness.step();
+        harness.event(button(false));
+        harness.step();
+        settle(harness);
+        assert_eq!(editor(harness).address(), "B2", "round {round}");
+    }
+}
+
 #[test]
 fn typing_selecting_and_saving() {
     if !installed() {

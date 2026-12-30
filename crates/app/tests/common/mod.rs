@@ -66,7 +66,7 @@ pub fn run_until(harness: &mut Gui<'_>, what: &str, mut done: impl FnMut(&mut Ed
         if start.elapsed() > Duration::from_secs(60) {
             let editor = editor(harness);
             panic!(
-                "timed out: {what}, error {:?}, notice {:?}, path {:?}, modified {}, complete {}, context {:?}, object {:?}, cursor {:?}",
+                "timed out: {what}, error {:?}, notice {:?}, path {:?}, modified {}, complete {}, context {:?}, object {:?}, cursor {:?}, slide {} of {:?}",
                 editor.error(),
                 editor.notice(),
                 editor.path(),
@@ -75,6 +75,13 @@ pub fn run_until(harness: &mut Gui<'_>, what: &str, mut done: impl FnMut(&mut Ed
                 editor.context(),
                 editor.object(),
                 editor.cursor(),
+                editor.current_slide(),
+                // Whether each slide is selected.
+                editor
+                    .slides()
+                    .iter()
+                    .map(|slide| slide.selected)
+                    .collect::<Vec<_>>(),
             );
         }
         thread::sleep(Duration::from_millis(10));
