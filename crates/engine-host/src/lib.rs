@@ -236,6 +236,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                 },
             },
         };
+        if let Some((_, document)) = &open {
+            document.reclaim_view()?;
+        }
         let Some(input) = input else {
             match &open {
                 Some((doc, document)) => {
