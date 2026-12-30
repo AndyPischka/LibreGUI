@@ -37,6 +37,9 @@ reasons are in [ADR 0006](docs/adr/0006-calc.md), the plan is in
 - `commands.rs` is the single table of commands. Ribbon, keyboard, menus and
   command search read it.
 - `i18n.rs` and `locales/` hold all texts.
+- `window.rs` opens a new document in a window of its own: the program starts
+  again, with the kind of document on the command line. Each window has its own
+  engine.
 - Views that only paint (`sorter.rs`, `show.rs`) stay free of engine calls.
 - `sidebar.rs` is the frame of the sidebar; `decks.rs` gathers what `app` and
   `calc` share, from the `deck_*.rs` files and `extension_panels.rs`. They exchange JSON with the helper through

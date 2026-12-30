@@ -75,7 +75,8 @@ Writer can write and format text, handle tables and images, set up pages, manage
 comments and tracked changes, check spelling, and create tables of contents and
 footnotes. It saves as `.odt`, `.docx` or PDF, prints, and keeps backups for
 recovery. It also has key tips, a mini toolbar, the format painter, a ruler and a
-dark theme (M1 to M5 in the [plan](docs/plan/writer-gui.md)). The
+dark theme (M1 to M5 in the [plan](docs/plan/writer-gui.md)). A new document
+opens in a window of its own and leaves the open one as it is. The
 [user test](docs/test/nutzertest.md) with Word users has not been run yet.
 
 The target platforms are Windows, Linux and macOS. **So far it has only been

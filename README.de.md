@@ -75,7 +75,8 @@ Stand Writer: schreiben, formatieren, Tabellen, Bilder, Seite einrichten, Kommen
 Änderungsverfolgung, Rechtschreibung, Inhaltsverzeichnis und Fußnoten; speichern
 als `.odt`, `.docx` oder PDF, drucken, Sicherungen und Wiederherstellung, dazu
 Zugriffstasten, Minisymbolleiste, Format übertragen, Lineal und dunkler Stil (M1
-bis M5 im [Plan](docs/plan/writer-gui.md)). Der
+bis M5 im [Plan](docs/plan/writer-gui.md)). Ein neues Dokument öffnet sich in
+einem eigenen Fenster; das geöffnete bleibt, wie es ist. Der
 [Nutzertest](docs/test/nutzertest.md) mit Word-Nutzern steht noch aus.
 
 Ziel sind Windows, Linux und macOS. **Gebaut und getestet ist bisher nur

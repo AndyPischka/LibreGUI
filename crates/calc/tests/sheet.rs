@@ -6,6 +6,9 @@
 
 mod common;
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use common::*;
 use eframe::egui::{Event, Key, Modifiers, PointerButton, pos2, vec2};
 use egui_kittest::kittest::Queryable as _;
@@ -466,4 +469,24 @@ fn function_names_are_offered_while_typing() {
     text(harness, "abs");
     settle(harness);
     assert!(harness.query_by_label("ABS").is_none());
+}
+
+#[test]
+fn a_new_workbook_gets_a_window_of_its_own() {
+    if !installed() {
+        return;
+    }
+    let (_files, mut harness) = new_document("new-window", "de");
+    let opened = Rc::new(Cell::new(0));
+    let count = Rc::clone(&opened);
+    editor(&mut harness).open_new_in(Box::new(move || {
+        count.set(count.get() + 1);
+        Ok(())
+    }));
+    put(&mut harness, "A1", "bleibt hier");
+    editor(&mut harness).new_document();
+    settle(&mut harness);
+    assert_eq!(opened.get(), 1);
+    go(&mut harness, "A1");
+    assert_eq!(editor(&mut harness).formula(), "bleibt hier");
 }

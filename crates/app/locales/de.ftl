@@ -7,6 +7,7 @@ open = Öffnen …
     .hint = Öffnet ein vorhandenes Dokument.
     .tip = O
 open-hint = Dokument öffnen (Strg+O) oder hierher ziehen
+new-window-failed = Das neue Fenster ließ sich nicht öffnen: { $detail }
 new = Neu
     .keys = Ctrl+N
     .search = neues leeres dokument

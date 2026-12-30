@@ -7,11 +7,14 @@
 
 mod common;
 
+use std::cell::RefCell;
 use std::fs;
 use std::path::Path;
+use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use app::window::Start;
 use common::*;
 use eframe::egui::{self, Event, ImeEvent, Key, Modifiers};
 use egui_kittest::kittest::{NodeT as _, Queryable};
@@ -669,4 +672,36 @@ fn typing_latency() {
         "median {:?}, 95% {:?}, max {:?}",
         times[30], times[56], times[59]
     );
+}
+
+#[test]
+fn a_new_document_gets_a_window_of_its_own() {
+    if !installed() {
+        return;
+    }
+    let files = temporary("new-window");
+    let mut harness = gui(files.join("backups"), "de");
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    let record = Rc::clone(&opened);
+    editor(&mut harness).open_new_in(Box::new(move |start| {
+        record.borrow_mut().push(start.clone());
+        Ok(())
+    }));
+
+    // A window without a document shows the new one itself.
+    editor(&mut harness).new_document();
+    ready(&mut harness);
+    assert_eq!(*opened.borrow(), []);
+
+    text(&mut harness, "Bleibt hier");
+    settle(&mut harness);
+    let generation = editor(&mut harness).document_generation();
+    editor(&mut harness).run("new");
+    editor(&mut harness).run("new-presentation");
+    settle(&mut harness);
+    assert_eq!(*opened.borrow(), [Start::Text, Start::Slides]);
+    // The document is neither replaced nor asked about.
+    assert_eq!(editor(&mut harness).document_generation(), generation);
+    assert!(editor(&mut harness).is_modified());
+    assert!(harness.query_by_label("Nicht speichern").is_none());
 }

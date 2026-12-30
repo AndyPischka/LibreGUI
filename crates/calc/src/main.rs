@@ -14,6 +14,7 @@ fn main() -> eframe::Result {
         engine_host::serve();
     }
     let program = std::env::current_exe().map_err(|e| eframe::Error::AppCreation(e.into()))?;
+    let window = program.clone();
     eframe::run_native(
         "LibreGUI Calc",
         eframe::NativeOptions::default(),
@@ -25,6 +26,11 @@ fn main() -> eframe::Result {
                 Some(path) => editor.open(PathBuf::from(path)),
                 None => editor.new_document(),
             }
+            // Only now: the first workbook belongs in this window.
+            editor.open_new_in(Box::new(move || {
+                std::process::Command::new(&window).spawn()?;
+                Ok(())
+            }));
             Ok(Box::new(editor))
         }),
     )
