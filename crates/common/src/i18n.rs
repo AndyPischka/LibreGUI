@@ -259,6 +259,8 @@ mod tests {
                 include_str!("extension_manager.rs"),
                 include_str!("extension_panels.rs"),
                 include_str!("sidebar.rs"),
+                include_str!("icons.rs"),
+                include_str!("palette.rs"),
             ],
             LANGUAGES[0].1,
         );

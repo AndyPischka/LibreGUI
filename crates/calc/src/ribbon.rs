@@ -372,6 +372,25 @@ impl Ribbon {
     }
 }
 
+/// Tab and group a command stands in, as message ids.
+pub fn place(id: &str) -> (&'static str, &'static str) {
+    for tab in TABS {
+        for group in tab.groups {
+            let items = group.columns.iter().flat_map(|c| c.iter());
+            let holds = items.flat_map(|r| r.iter()).any(|item| match item {
+                Big(command) | Small(command) | Icon(command) => *command == id,
+                Menu(_, _, entries) => entries.contains(&id),
+                Color(..) | FontName | FontSize => false,
+            });
+            if holds {
+                return (tab.id, group.id);
+            }
+        }
+    }
+    let file = if FILE.contains(&id) { "tab-file" } else { "" };
+    (file, "")
+}
+
 /// The groups of the Start tab that the Properties deck of the sidebar shows.
 const PROPERTIES: [&str; 3] = ["group-font", "group-alignment", "group-number"];
 
@@ -414,7 +433,7 @@ impl Draw<'_> {
     fn group(&mut self, ui: &mut Ui, group: &Group) {
         ui.push_id(group.id, |ui| {
             ui.vertical(|ui| {
-                ui.horizontal_top(|ui| {
+                let columns = ui.horizontal_top(|ui| {
                     ui.set_min_height(76.0);
                     for column in group.columns {
                         ui.vertical(|ui| {
@@ -429,12 +448,29 @@ impl Draw<'_> {
                         });
                     }
                 });
-                ui.horizontal(|ui| {
-                    let name = egui::RichText::new(self.texts.get(group.id)).small();
-                    ui.weak(name);
-                    self.more(ui, group);
-                });
+                self.caption(ui, group, columns.response.rect.width());
             });
+        });
+    }
+
+    /// The name of a group in the middle below it, the button for its dialog
+    /// in the corner.
+    fn caption(&mut self, ui: &mut Ui, group: &Group, width: f32) {
+        const CORNER: f32 = 22.0;
+        let name = self.texts.get(group.id);
+        let font = egui::TextStyle::Small.resolve(ui.style());
+        let color = ui.visuals().weak_text_color();
+        let text = ui.painter().layout_no_wrap(name.clone(), font, color);
+        // The corner counts on both sides, so that the name stays in the middle.
+        let width = width.max(text.size().x + 2.0 * CORNER);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 18.0), egui::Sense::hover());
+        ui.put(
+            rect,
+            egui::Label::new(egui::RichText::new(name).small().weak()),
+        );
+        let corner = egui::Rect::from_min_max(rect.right_top() - egui::vec2(CORNER, 0.0), rect.max);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(corner), |ui| {
+            self.more(ui, group);
         });
     }
 

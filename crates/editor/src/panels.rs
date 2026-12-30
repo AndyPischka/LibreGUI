@@ -6,8 +6,10 @@
 //! pane, status bar and context menu.
 
 use common::keys;
+use common::palette::Found;
+pub use common::palette::Palette;
 use common::widgets::{focus_ring, icon_button};
-use eframe::egui::{self, Key, Modifiers, RichText, Ui, WidgetInfo, vec2};
+use eframe::egui::{self, Key, RichText, Ui, WidgetInfo, vec2};
 
 use crate::commands::{self, Cmd};
 use crate::find::{Query, Search};
@@ -18,15 +20,6 @@ use crate::view::{ZOOM_MAX, ZOOM_MIN};
 use common::i18n::Texts;
 use common::icons;
 use common::settings::QUICK;
-
-/// The search field for commands.
-#[derive(Default)]
-pub struct Palette {
-    pub query: String,
-    selected: usize,
-    /// Take the keyboard in the next frame.
-    pub focus: bool,
-}
 
 /// The stable search-field ID used by pane traversal.
 pub fn navigation_focus_id() -> egui::Id {
@@ -166,92 +159,19 @@ pub fn title(
             ui.label(RichText::new(format!("– {status}")).weak());
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            palette.show(ui, texts, profile, out);
+            let found = |query: &str| {
+                let commands = commands::search(texts, query, profile).into_iter();
+                let commands = commands.map(|command| Found {
+                    id: command.id,
+                    place: command.place,
+                });
+                (commands.collect(), commands::missing(texts, query, profile))
+            };
+            if let Some(id) = palette.show(ui, texts, found) {
+                out.push(Cmd::Run(profile.command(id)));
+            }
         });
     });
-}
-
-impl Palette {
-    fn show(&mut self, ui: &mut Ui, texts: &Texts, profile: Profile, out: &mut Vec<Cmd>) {
-        let results = commands::search(texts, &self.query, profile);
-        let results = &results[..results.len().min(8)];
-        let missing = commands::missing(texts, &self.query, profile);
-        let missing = &missing[..missing.len().min(3)];
-        self.selected = self.selected.min(results.len().saturating_sub(1));
-        // Before the field sees them.
-        let id = egui::Id::unique("command-search");
-        let focused = ui.memory(|m| m.has_focus(id));
-        let mut run = None;
-        if focused {
-            ui.input_mut(|i| {
-                if i.consume_key(Modifiers::NONE, Key::ArrowDown) {
-                    self.selected = (self.selected + 1).min(results.len().saturating_sub(1));
-                }
-                if i.consume_key(Modifiers::NONE, Key::ArrowUp) {
-                    self.selected = self.selected.saturating_sub(1);
-                }
-                if i.consume_key(Modifiers::NONE, Key::Enter) {
-                    run = results.get(self.selected).copied();
-                }
-                if i.consume_key(Modifiers::NONE, Key::Escape) {
-                    self.query.clear();
-                }
-            });
-        }
-        let field = egui::TextEdit::singleline(&mut self.query)
-            .id(id)
-            .hint_text(texts.get("command-field"))
-            .desired_width(240.0);
-        let field = ui.add(field);
-        name(ui, &field, texts.get("command-field"));
-        if std::mem::take(&mut self.focus) {
-            field.request_focus();
-        }
-        if field.changed() {
-            self.selected = 0;
-        }
-        if self.query.trim().is_empty() {
-            return;
-        }
-        let area = egui::Area::new(egui::Id::unique("command-results"))
-            .order(egui::Order::Foreground)
-            .pivot(egui::Align2::RIGHT_TOP)
-            .fixed_pos(field.rect.right_bottom())
-            .show(ui.ctx(), |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.set_width(360.0);
-                    if results.is_empty() && missing.is_empty() {
-                        ui.label(texts.get("no-command"));
-                    }
-                    for (i, command) in results.iter().enumerate() {
-                        let (tab, group) = command.place;
-                        let mut place = texts.get(tab);
-                        if !group.is_empty() {
-                            place = format!("{place} › {}", texts.get(group));
-                        }
-                        let button =
-                            egui::Button::selectable(i == self.selected, texts.get(command.id))
-                                .right_text(RichText::new(place).small())
-                                .min_size(vec2(360.0, 0.0));
-                        if ui.add(button).clicked() {
-                            run = Some(command);
-                        }
-                    }
-                    for id in missing {
-                        let key = format!("missing-{id}");
-                        ui.strong(texts.with("not-yet", "name", &texts.get(&key)));
-                        ui.label(texts.attribute(&key, "instead").unwrap_or_default());
-                    }
-                });
-            });
-        if let Some(command) = run {
-            out.push(Cmd::Run(command));
-            self.query.clear();
-            field.surrender_focus();
-        } else if field.lost_focus() && !area.response.contains_pointer() {
-            self.query.clear();
-        }
-    }
 }
 
 /// The first number in texts such as "3 words, 14 characters".

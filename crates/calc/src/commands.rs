@@ -8,6 +8,7 @@
 
 use common::i18n::Texts;
 use common::keys::parse;
+use common::palette::{Found, rank};
 use eframe::egui::{Key, Modifiers};
 
 use crate::forms::{self, Form};
@@ -59,6 +60,8 @@ pub enum Own {
     PreviousSheet,
     FormulaBar,
     DarkMode,
+    /// Puts the cursor into the command search.
+    CommandSearch,
     Functions,
     /// A chart of the kind the helper knows, such as "column".
     Chart(&'static str),
@@ -291,6 +294,7 @@ pub static COMMANDS: &[Command] = &[
     c("chart-column-stacked", Do(O::StackedChart("column"))),
     c("chart-bar-stacked", Do(O::StackedChart("bar"))),
     c("print", Do(O::Print)),
+    c("command-search", Do(O::CommandSearch)),
     // New commands go above this line.
 ];
 
@@ -299,6 +303,21 @@ pub fn command(id: &str) -> &'static Command {
         .iter()
         .find(|command| command.id == id)
         .unwrap_or_else(|| panic!("unknown command {id}"))
+}
+
+/// The commands the search field offers for `query`, the best first.
+pub fn search(texts: &Texts, query: &str) -> Vec<Found> {
+    let mut found: Vec<_> = COMMANDS
+        .iter()
+        .filter(|command| command.id != "command-search")
+        .filter_map(|command| Some((rank(texts, command.id, query)?, command.id)))
+        .collect();
+    found.sort_by_key(|(rank, _)| *rank);
+    let found = found.into_iter().map(|(_, id)| Found {
+        id,
+        place: crate::ribbon::place(id),
+    });
+    found.collect()
 }
 
 impl Command {

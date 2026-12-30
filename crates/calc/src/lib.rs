@@ -29,6 +29,7 @@ use common::forms::{self as dialogs, Answer, Shape};
 use common::i18n::Texts;
 use common::input::Translator;
 use common::lock::FileLock;
+use common::palette::Palette;
 use common::programs::{EngineProgram, Launcher, Program, Start};
 use common::recent::Recent;
 use common::settings::Settings;
@@ -249,6 +250,7 @@ pub struct SheetEditor {
     show_formula: bool,
     dark: bool,
     ribbon: Ribbon,
+    palette: Palette,
     dialog: Option<Dialog>,
     popup: Option<Popup>,
     /// The entries of a validation and where they are shown.
@@ -337,6 +339,7 @@ impl SheetEditor {
             focus_formula: false,
             show_formula: true,
             dark: false,
+            palette: Palette::default(),
             ribbon: Ribbon {
                 tab: 0,
                 left: 0,
@@ -1232,6 +1235,30 @@ impl SheetEditor {
         }
     }
 
+    /// Name and state of the workbook, and at the right the command search.
+    fn title_row(&mut self, ui: &mut Ui, open: bool, out: &mut Vec<Act>) {
+        ui.horizontal(|ui| {
+            if open {
+                let status = self.texts.get(if self.file.read_only {
+                    "read-only"
+                } else if self.is_modified() {
+                    "unsaved"
+                } else {
+                    "saved"
+                });
+                ui.strong(self.name());
+                ui.label(egui::RichText::new(format!("– {status}")).weak());
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let texts = &self.texts;
+                let found = |query: &str| (commands::search(texts, query), Vec::new());
+                if let Some(id) = self.palette.show(ui, texts, found) {
+                    out.push(Act::Run(command(id)));
+                }
+            });
+        });
+    }
+
     // --- Commands --------------------------------------------------------
 
     fn perform(&mut self, act: Act) {
@@ -1322,6 +1349,7 @@ impl SheetEditor {
                 self.dark ^= true;
                 common::theme::apply(&self.ctx, self.dark);
             }
+            Own::CommandSearch => self.palette.focus = true,
             Own::Options => {
                 self.settings.reload();
                 self.dialog = Some(Dialog::Options(self.settings.context_icons, true));
@@ -2191,6 +2219,7 @@ impl SheetEditor {
 
         let mut out = Vec::new();
         let open = matches!(self.state, State::Open);
+        egui::Panel::top("title").show(ui, |ui| self.title_row(ui, open, &mut out));
         egui::Panel::top("ribbon").show(ui, |ui| {
             let mut draw = Draw {
                 texts: &self.texts,

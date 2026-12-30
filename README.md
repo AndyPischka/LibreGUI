@@ -222,7 +222,7 @@ Known limitations:
 ## Calc
 
 The spreadsheet is a program of its own, laid out like Excel: ribbon, formula bar,
-grid and sheet tabs. It is new, so treat it as a preview: it has passed the
+grid and sheet tabs, with command search (Alt+Q) at the top right. It is new, so treat it as a preview: it has passed the
 acceptance by hand on Windows, and has not been tried on Linux or macOS.
 
 It covers entry and selection, formatting, borders and number formats, cell styles

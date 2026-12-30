@@ -47,6 +47,8 @@ reasons are in [ADR 0006](docs/adr/0006-calc.md), the plan is in
 - Texts: `common/src/i18n.rs` with `common/locales/` holds what all programs
   show; `editor` and `calc` load their own `locales/` on top, `writer` and `impress`
   theirs on top of `editor`. A message has one home.
+- `common/src/palette.rs` is the command search at the top right; each program
+  says what a query finds.
 - `common/src/programs.rs` starts new windows and hands documents of another
   kind to their program: a program starts the executable beside itself, with
   what it opens on the command line. Each window has its own engine.

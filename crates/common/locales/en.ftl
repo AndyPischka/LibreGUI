@@ -280,3 +280,19 @@ gallery-theme = Theme
 gallery-more = More
 gallery-empty = There are no pictures to show.
 gallery-error = The gallery could not be read: { $detail }
+
+# The title row and its command search
+command-search = Search Commands
+    .keys = Alt+Q
+    .search = tell me help
+    .hint = Finds any command by its name.
+command-field = Search commands (Alt+Q)
+no-command = No command found.
+not-yet = { $name } is not available here.
+saved = Saved
+read-only = read-only
+
+# The letters on the buttons for bold, italic and underline
+bold-letter = B
+italic-letter = I
+underline-letter = U

@@ -231,7 +231,7 @@ Bildschirmfotos landen in `out/`.
 ## Calc
 
 Die Tabellenkalkulation ist ein eigenes Programm, aufgebaut wie Excel: Menüband,
-Bearbeitungsleiste, Raster und Blattregister. Sie ist neu und deshalb als
+Bearbeitungsleiste, Raster und Blattregister, oben rechts die Befehlssuche (Alt+Q). Sie ist neu und deshalb als
 Vorschau zu verstehen: Unter Windows hat sie die Abnahme von Hand bestanden,
 unter Linux und macOS ist sie noch nicht ausprobiert.
 

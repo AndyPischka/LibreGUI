@@ -21,6 +21,7 @@ pub mod icons;
 pub mod input;
 pub mod keys;
 pub mod lock;
+pub mod palette;
 pub mod programs;
 pub mod recent;
 pub mod settings;

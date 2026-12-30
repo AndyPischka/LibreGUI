@@ -280,3 +280,19 @@ gallery-theme = Thema
 gallery-more = Mehr
 gallery-empty = Es sind keine Bilder vorhanden.
 gallery-error = Die Galerie konnte nicht gelesen werden: { $detail }
+
+# The title row and its command search
+command-search = Befehl suchen
+    .keys = Alt+Q
+    .search = tell me hilfe
+    .hint = Findet jeden Befehl über seinen Namen.
+command-field = Befehl suchen (Alt+Q)
+no-command = Kein Befehl gefunden.
+not-yet = { $name } gibt es hier nicht.
+saved = Gespeichert
+read-only = schreibgeschützt
+
+# The letters on the buttons for bold, italic and underline
+bold-letter = F
+italic-letter = K
+underline-letter = U

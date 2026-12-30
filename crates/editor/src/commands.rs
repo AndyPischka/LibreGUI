@@ -718,21 +718,7 @@ pub fn search(texts: &Texts, query: &str, profile: Profile) -> Vec<&'static Comm
         .all()
         .filter(|command| command.fits(profile))
         .filter(|c| c.id != "command-search")
-        .filter_map(|command| {
-            let name = texts.get(command.id).to_lowercase();
-            let terms = texts.attribute(command.id, "search").unwrap_or_default();
-            let all = format!("{name} {}", terms.to_lowercase());
-            let rank = if name.starts_with(&query) {
-                0
-            } else if name.contains(&query) {
-                1
-            } else if query.split_whitespace().all(|word| all.contains(word)) {
-                2
-            } else {
-                return None;
-            };
-            Some((rank, command))
-        })
+        .filter_map(|command| Some((common::palette::rank(texts, command.id, &query)?, command)))
         .collect();
     found.sort_by_key(|(rank, _)| *rank);
     found.into_iter().map(|(_, command)| command).collect()
