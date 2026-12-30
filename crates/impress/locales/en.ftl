@@ -500,3 +500,5 @@ formula-invalid = The formula is incomplete. Check brackets, quotes and operator
 formula-error = The formula could not be changed: { $detail }
 formula-readback = LibreOffice did not return the entered formula. The dialog remains open.
 masters-empty = No master slides to show.
+chart-data = Chart data
+chart-data-close = Close data window

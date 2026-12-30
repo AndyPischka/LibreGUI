@@ -21,6 +21,7 @@ use eframe::egui;
 use protocol::{Area, Edit, PaneKind, Reply, Request, Slide};
 use serde_json::Value;
 
+use crate::chart_data::{self, ChartData};
 use crate::designs::{DesignDialog, DesignEvent};
 use crate::formula::{FormulaDialog, FormulaEvent};
 use crate::show_view::ShowView;
@@ -49,6 +50,7 @@ pub struct ImpressModule {
     pub(crate) slides: Vec<Slide>,
     pub(crate) thumbnails: Thumbnails,
     pub(crate) sorter: sorter::Sorter,
+    chart_data: ChartData,
     /// Properties of the current slide, asked for after it settles.
     pub(crate) slide_info: SlideInfo,
     pub(crate) slide_info_pending: bool,
@@ -277,6 +279,7 @@ impl SlideEditor for Editor<ImpressModule> {
 
 /// The same, for this crate itself.
 pub(crate) trait Presentation {
+    fn show_chart_data(&mut self);
     fn ask_slide_info(&mut self);
     fn ask_show_info(&mut self);
     fn ask_formula(&mut self);
@@ -324,6 +327,17 @@ pub(crate) trait Presentation {
 }
 
 impl Presentation for Editor<ImpressModule> {
+    fn show_chart_data(&mut self) {
+        let data = &mut self.module.chart_data;
+        let look = std::mem::take(&mut data.look).then(chart_data::read);
+        let asked = data.show(&self.ctx, &self.texts);
+        for request in look.into_iter().chain(asked) {
+            let action = request.to_string();
+            let doc = self.doc;
+            self.send(&Request::Sidebar { doc, action });
+        }
+    }
+
     fn ask_slide_info(&mut self) {
         if self.module.mode != Mode::Normal
             || self.module.slide_info_pending
@@ -1761,6 +1775,7 @@ impl Module for ImpressModule {
     fn before_frame(editor: &mut Editor<Self>) {
         editor.poll_slide_info();
         editor.poll_panes();
+        editor.show_chart_data();
     }
 
     fn keys(editor: &mut Editor<Self>, ctx: &egui::Context) {
@@ -1815,6 +1830,12 @@ impl Module for ImpressModule {
         // Python helper actions have no native view-shell ID. Impress otherwise
         // rejects their undo under LibreOfficeKit. Repair keeps the normal
         // dispatch and slide-sorter synchronization while allowing that action.
+        // An extension's command may open a data sheet.
+        if let Edit::Command(name) = &edit
+            && !name.starts_with(".uno:")
+        {
+            editor.module.chart_data.look = true;
+        }
         let edit = match edit {
             Edit::Command(name) if name == ".uno:Undo" => Edit::CommandWith {
                 name,
@@ -1841,6 +1862,13 @@ impl Module for ImpressModule {
 
     fn reply(editor: &mut Editor<Self>, reply: Reply) -> Option<Reply> {
         let current = editor.doc;
+        if let Reply::Sidebar { doc, json } = &reply
+            && *doc == current
+            && editor.module.chart_data.receive(json)
+        {
+            editor.ctx.request_repaint();
+            return None;
+        }
         match reply {
             Reply::Invalidated { doc, part, area } if doc == current => {
                 editor.module.thumbnails.invalidate(part);

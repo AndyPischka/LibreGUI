@@ -319,9 +319,57 @@ def act(window, number, what, value):
         later(lambda: control.setText(str(value)))
 
 
+def data_sheet():
+    """The spreadsheet an extension has opened for a chart's data, if any. The
+    engine opens no other document without a location."""
+    desktop = context().ServiceManager.createInstanceWithContext(
+        "com.sun.star.frame.Desktop", context())
+    components = desktop.getComponents().createEnumeration()
+    while components.hasMoreElements():
+        component = components.nextElement()
+        service = "com.sun.star.sheet.SpreadsheetDocument"
+        if (hasattr(component, "supportsService")
+                and component.supportsService(service) and not component.getURL()):
+            return component
+    return None
+
+
+def chart_data(request):
+    """Reads, changes or closes the data sheet; the extension that opened it
+    redraws its chart after every change."""
+    calc = data_sheet()
+    answer = {"Op": "chart-data", "Cells": None}
+    if calc is None:
+        return answer
+    if request["Do"] == "close":
+        calc.close(True)
+        return answer
+    sheet = calc.Sheets.getByIndex(0)
+    if request["Do"] == "set":
+        cell = sheet.getCellByPosition(request["Column"], request["Row"])
+        value = request["Value"]
+        try:
+            cell.setValue(float(value.strip().replace(",", ".")))
+        except ValueError:
+            if value.startswith("="):
+                cell.setFormula(value)
+            else:
+                cell.setString(value)
+    cursor = sheet.createCursor()
+    cursor.gotoEndOfUsedArea(False)
+    end = cursor.getRangeAddress()
+    answer["Cells"] = [
+        [sheet.getCellByPosition(column, row).getString()
+         for column in range(min(end.EndColumn + 1, 25))]
+        for row in range(min(end.EndRow + 1, 100))]
+    return answer
+
+
 def handle(controller, document, request):
     """One request of the GUI; the result is what it gets back."""
     operation = request["Op"]
+    if operation == "chart-data":
+        return chart_data(request)
     if operation in MODULES:
         return MODULES[operation].handle(controller, document, request)
     if operation == "decks":

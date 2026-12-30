@@ -46,6 +46,7 @@ mod tests {
                 include_str!("formula.rs"),
                 include_str!("lib.rs"),
                 include_str!("module.rs"),
+                include_str!("chart_data.rs"),
                 include_str!("notes.rs"),
                 include_str!("show.rs"),
                 include_str!("show_view.rs"),

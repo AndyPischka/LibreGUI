@@ -8,6 +8,8 @@
 mod common;
 
 use common::*;
+use eframe::egui::{Key, Modifiers};
+use egui_kittest::kittest::Queryable as _;
 use protocol::Edit;
 
 #[test]
@@ -33,9 +35,33 @@ fn a_librecharts_chart_keeps_the_slide() {
     let image = harness.render().expect("render");
     let empty = image.get_pixel(image.width() * 23 / 100, image.height() * 78 / 100);
     assert_eq!(&empty.0[..3], [255, 255, 255], "the slide is gone");
+    // The data of the chart opens in a window; a change redraws the chart.
+    for _ in 0..20 {
+        if harness.query_by_label("B2").is_some() {
+            break;
+        }
+        settle(&mut harness);
+    }
+    let cell = harness.get_by_label("B2");
+    cell.focus();
+    harness.step();
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    text(&mut harness, "4711");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    for _ in 0..4 {
+        settle(&mut harness);
+    }
+    screenshot(&mut harness, "chart-data.png");
+    harness.get_by_label("Datenfenster schließen").click();
+    settle(&mut harness);
+    assert!(harness.query_by_label("B2").is_none());
+
     // Commands still go to the presentation.
     editor(&mut harness).run("slide-new");
     run_until(&mut harness, "a second slide", |editor| {
         editor.slides().len() == 2
     });
+    let path = files.join("chart.odp");
+    save(&mut harness, &path);
+    assert!(xml(&path, "content.xml").contains("4711"));
 }

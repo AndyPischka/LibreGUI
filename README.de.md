@@ -140,6 +140,10 @@ der Kaltstart großer Präsentationen das 3-Sekunden-Ziel verfehlen, und native
 Vollbild-/Zweitmonitor-Darstellung ist nicht geprüft. Linux, macOS, Wayland und
 eine physische deutsche Tastatur sind ebenfalls nicht als verifiziert ausgewiesen.
 
+Öffnet eine Erweiterung wie LibreCharts ein Datenblatt zu einem Diagramm, zeigt
+Impress dessen Zellen in einem kleinen Fenster; das Diagramm folgt jeder
+Änderung.
+
 ## Writer
 
 Die Writer-Oberfläche ist wie in Word aufgebaut: Menüband mit den Registern Start,

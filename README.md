@@ -149,6 +149,9 @@ of large presentations can miss the 3-second target, and native full-screen and
 second-monitor display is untested. Linux, macOS, Wayland and a physical German
 keyboard are likewise not verified.
 
+When an extension such as LibreCharts opens a data sheet for a chart, Impress
+shows its cells in a small window; the chart follows each change.
+
 ## Writer
 
 The Writer interface is laid out like Word: a ribbon with the Home, Insert,

@@ -5,6 +5,7 @@
 //! Impress: what the editor does not do for presentations.
 
 mod animation;
+mod chart_data;
 mod deck_masters;
 mod designs;
 mod formula;
