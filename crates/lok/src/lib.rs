@@ -92,6 +92,21 @@ static OLD_TABLES: AtomicBool = AtomicBool::new(false);
 static IGNORE_SCALING: AtomicBool = AtomicBool::new(false);
 static SCALING_IGNORED: AtomicBool = AtomicBool::new(false);
 
+/// The options for loading a document, `old` being a LibreOffice before 26.8.
+fn load_options(language: &str, old: bool) -> String {
+    let mut options = Vec::new();
+    if !language.is_empty() {
+        options.push(format!("Language={language}"));
+    }
+    // Without the form factor, LibreOffice before 26.8 does not report the
+    // arguments of the function being typed into a cell. 26.8 no longer knows
+    // the option and would hand it to the import filter.
+    if old {
+        options.push("DeviceFormFactor=desktop".to_owned());
+    }
+    options.join(",")
+}
+
 /// Reads from `getVersionInfo`'s JSON whether the version precedes 26.8.
 fn has_old_tables(version_info: &str) -> Option<bool> {
     let (_, rest) = version_info.split_once("\"ProductVersion\"")?;
@@ -297,16 +312,15 @@ impl Office {
     /// "de-DE". It then holds for all of LibreOffice.
     pub fn load_in(&self, path: &Path, language: &str) -> Result<Document<'_>, Error> {
         let url = file_url(path)?;
-        // Without the form factor LibreOffice 26.2 does not report the
-        // arguments of the function that is being typed into a cell.
-        let mut options = String::from("DeviceFormFactor=desktop");
-        if !language.is_empty() {
-            options = format!("Language={language},{options}");
-        }
-        let options = CString::new(options).map_err(|_| Error::InvalidText)?;
-        let load = entry!(self.raw, OfficeClass, documentLoadWithOptions)?;
-        let raw =
-            ui_thread::run(|| unsafe { load(self.raw.as_ptr(), url.as_ptr(), options.as_ptr()) })?;
+        let options = load_options(language, OLD_TABLES.load(Ordering::Relaxed));
+        let raw = if options.is_empty() {
+            let load = entry!(self.raw, OfficeClass, documentLoad)?;
+            ui_thread::run(|| unsafe { load(self.raw.as_ptr(), url.as_ptr()) })?
+        } else {
+            let options = CString::new(options).map_err(|_| Error::InvalidText)?;
+            let load = entry!(self.raw, OfficeClass, documentLoadWithOptions)?;
+            ui_thread::run(|| unsafe { load(self.raw.as_ptr(), url.as_ptr(), options.as_ptr()) })?
+        };
         self.finish_load(raw)
     }
 
@@ -1051,7 +1065,16 @@ impl Drop for Document<'_> {
 
 #[cfg(test)]
 mod version_tests {
-    use super::has_old_tables;
+    use super::{has_old_tables, load_options};
+
+    #[test]
+    fn only_an_older_libreoffice_is_told_the_form_factor() {
+        assert_eq!(load_options("", false), "");
+        assert_eq!(load_options("de-DE", false), "Language=de-DE");
+        assert_eq!(load_options("", true), "DeviceFormFactor=desktop");
+        let both = "Language=de-DE,DeviceFormFactor=desktop";
+        assert_eq!(load_options("de-DE", true), both);
+    }
 
     #[test]
     fn the_version_decides_the_table_layout() {
