@@ -9,7 +9,7 @@ default-run = "engine-host"
 [dependencies]
 libc = "0.2"
 lok = { path = "../lok" }
-png = "0.17"
+png = "0.18"
 url.workspace = true
 protocol = { path = "../protocol" }
 serde_json.workspace = true
