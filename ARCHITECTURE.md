@@ -49,6 +49,9 @@ reasons are in [ADR 0006](docs/adr/0006-calc.md), the plan is in
   theirs on top of `editor`. A message has one home.
 - `common/src/palette.rs` is the command search at the top right; each program
   says what a query finds.
+- `common/src/file.rs` holds the open document's path, lock and state on disk,
+  `backup.rs` the backups and when they are due, `recent.rs` the list of each
+  program.
 - `common/src/programs.rs` starts new windows and hands documents of another
   kind to their program: a program starts the executable beside itself, with
   what it opens on the command line. Each window has its own engine.

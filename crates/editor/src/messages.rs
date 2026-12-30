@@ -43,7 +43,6 @@ mod tests {
         let messages = [COMMON[0].1, LANGUAGES[0].1].join("\n");
         check::all_used(
             &[
-                include_str!("backup.rs"),
                 include_str!("commands.rs"),
                 include_str!("dialogs.rs"),
                 include_str!("drawing.rs"),

@@ -7,6 +7,7 @@
 
 use std::path::PathBuf;
 
+pub mod backup;
 pub mod deck_gallery;
 pub mod deck_navigator;
 pub mod deck_styles;
@@ -14,13 +15,13 @@ pub mod decks;
 pub mod engine;
 pub mod extension_manager;
 pub mod extension_panels;
+pub mod file;
 pub mod forms;
 pub mod glyphs;
 pub mod i18n;
 pub mod icons;
 pub mod input;
 pub mod keys;
-pub mod lock;
 pub mod palette;
 pub mod programs;
 pub mod recent;

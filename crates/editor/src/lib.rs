@@ -4,7 +4,6 @@
 
 //! The editor: commands, files, backups and the conversation with the engine.
 
-mod backup;
 pub mod commands;
 pub mod dialogs;
 pub mod drawing;
@@ -22,24 +21,24 @@ pub mod state;
 mod tiles;
 pub mod view;
 
+use common::backup::{self, Orphan, Schedule, Session};
 use common::decks;
 use common::engine;
+use common::file::{OpenFile, SaveCheck};
 use common::forms;
 use common::forms::{Answer, Shape};
 use common::icons;
 use common::input;
 use common::keys;
 use common::keys::consume_exact;
-use common::lock;
 use common::programs;
-use common::recent;
 use common::settings;
 use common::sidebar;
 use common::theme;
 use common::widgets;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::TryRecvError;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 use widgets::open_with_system;
 
 use common::i18n::Texts;
@@ -47,20 +46,18 @@ use eframe::egui::{self, Vec2, ViewportCommand};
 pub use protocol::DocKind;
 use protocol::{Area, Edit, Loss, Object, Reply, Request};
 
-use backup::{Orphan, Session};
 use commands::{Cmd, Command, Gui, Run, Shortcut};
+use common::recent::Recent;
 use dialogs::{Dialog, Info, Kind};
 use drawing::Drawing;
 use engine::Engine;
 use find::{Find, Page, Query};
 use input::Translator;
 use keytips::{Act, Level, Tips};
-use lock::FileLock;
 use module::DeckParts;
 pub use module::{Module, Profile};
 use panels::{Navigation, Palette};
 use programs::{EngineProgram, Launcher, Program, Start};
-use recent::Recent;
 use review::Review;
 use ribbon::Ribbon;
 use ruler::Ruler;
@@ -131,29 +128,16 @@ pub enum Source {
     File(PathBuf),
 }
 
-/// What we may do with the file the document came from.
-#[derive(Default)]
-pub enum Access {
-    /// Nothing is held: no file yet, or being saved.
-    #[default]
-    Free,
-    Locked(FileLock),
-    /// Another program has it: saving needs another name.
-    ReadOnly,
-}
-
-/// Tells whether a file has been written since we last saw it.
-type Stamp = (SystemTime, u64);
-
-fn stamp(path: &Path) -> Option<Stamp> {
-    let metadata = std::fs::metadata(path).ok()?;
-    Some((metadata.modified().ok()?, metadata.len()))
+/// The format of backups, which keeps everything.
+fn backup_extension(kind: DocKind) -> &'static str {
+    match kind {
+        DocKind::Text => "odt",
+        DocKind::Slides => "odp",
+    }
 }
 
 #[derive(Default)]
 struct Document {
-    /// Where it is saved; `None` until it has been saved once.
-    path: Option<PathBuf>,
     /// LibreOffice reports unsaved changes.
     modified: bool,
     /// Unsaved although LibreOffice does not know: recovered or save failed.
@@ -163,12 +147,9 @@ struct Document {
     /// The changes the latest backup was asked for, and confirmed to hold.
     requested: u64,
     backed_up: u64,
-    /// Generation confirmed in the backup file and in document.path separately.
+    /// Generation confirmed in the backup file and in the document's file separately.
     backup_generation: u64,
     saved_generation: u64,
-    /// Time of the first change without a backup and of the latest change.
-    first_change: Option<f64>,
-    last_change: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -220,10 +201,8 @@ pub struct Editor<M: Module> {
     pub drawing: Drawing,
     /// Whether a presentation has already been fitted to its first image.
     pub fitted: bool,
-    /// Kept apart from `document`, which an engine restart replaces.
-    access: Access,
-    /// The document's file as we loaded or wrote it, also kept across restarts.
-    seen: Option<Stamp>,
+    /// The document's path, lock and state on disk, also kept across restarts.
+    file: OpenFile,
     /// Someone else wrote the file; whether to overwrite it is being asked.
     overwrite: Option<PathBuf>,
     translator: Translator,
@@ -246,8 +225,8 @@ pub struct Editor<M: Module> {
     /// A recovered backup that a newer save has overtaken, kept until that file
     /// has opened.
     superseded: Option<Orphan>,
-    /// Back up after this long without input, or after this long at all.
-    backup_delay: (f64, f64),
+    /// When the next backup is due.
+    schedule: Schedule,
     pub notice: Option<String>,
     crashed_at: f64,
     /// What is being loaded, to try once more if LibreOffice dies over it.
@@ -315,7 +294,7 @@ impl<M: Module> Editor<M> {
         texts.extend(M::LANGUAGES);
         let mut module = M::default();
         module.configure(&settings);
-        let session = Session::start(&backups);
+        let session = Session::start(&backups, backup_extension(M::KIND));
         if let Err(error) = &session {
             eprintln!("no backups: {error}");
         }
@@ -347,7 +326,7 @@ impl<M: Module> Editor<M> {
             object_copied: false,
             printing: None,
             // Next to the directory of the backups.
-            recent: Recent::load(backups.with_file_name("recent.txt")),
+            recent: Recent::of(M::PROGRAM, &backups),
             review: Review::default(),
             spelling: Vec::new(),
             settings,
@@ -368,8 +347,7 @@ impl<M: Module> Editor<M> {
             view: View::default(),
             drawing: Drawing::default(),
             fitted: false,
-            access: Access::Free,
-            seen: None,
+            file: OpenFile::default(),
             overwrite: None,
             translator: Translator::default(),
             confirm: None,
@@ -377,12 +355,12 @@ impl<M: Module> Editor<M> {
             saving: false,
             save_generation: None,
             interrupted_save: None,
-            orphans: backup::orphans(&backups, backup::extension(M::KIND)),
+            orphans: backup::orphans(&backups, backup_extension(M::KIND)),
             session: session.ok(),
             recovered: None,
             launcher: None,
             superseded: None,
-            backup_delay: (2.0, 30.0),
+            schedule: Schedule::default(),
             notice: None,
             crashed_at: f64::NEG_INFINITY,
             source: Source::Empty(M::KIND),
@@ -444,7 +422,7 @@ impl<M: Module> Editor<M> {
     }
 
     pub fn path(&self) -> Option<&Path> {
-        self.document.path.as_deref()
+        self.file.path()
     }
 
     pub fn zoom(&self) -> f32 {
@@ -486,12 +464,13 @@ impl<M: Module> Editor<M> {
 
     /// Whether the document was opened while another program had it.
     pub fn is_read_only(&self) -> bool {
-        matches!(self.access, Access::ReadOnly)
+        self.file.is_read_only()
     }
 
     /// Seconds without input, and at most, until changes are backed up.
     pub fn set_backup_delay(&mut self, idle: f64, at_most: f64) {
-        self.backup_delay = (idle, at_most);
+        self.schedule.idle = idle;
+        self.schedule.at_most = at_most;
     }
 
     /// Runs a command of the ribbon by its id, such as "bold".
@@ -631,11 +610,11 @@ impl<M: Module> Editor<M> {
             self.notice = Some(self.texts.get("extensions-save-first"));
             return;
         }
-        let source = match &self.document.path {
+        let path = self.path().map(Path::to_path_buf);
+        let source = match &path {
             Some(path) => Source::File(path.clone()),
             None => Source::Empty(M::KIND),
         };
-        let path = self.document.path.clone();
         self.engine = None;
         self.doc += 1;
         self.load(source, path);
@@ -750,7 +729,7 @@ impl<M: Module> Editor<M> {
                 self.document = Document::default();
                 self.reset_copy_state();
                 self.view.reset();
-                self.access = Access::Free;
+                self.file = OpenFile::default();
                 self.state = State::Empty;
                 self.engine = None;
                 self.saving = false;
@@ -760,7 +739,7 @@ impl<M: Module> Editor<M> {
             }
             Action::CloseWindow => {
                 self.forget_backups();
-                self.access = Access::Free;
+                self.file.release();
                 self.closing = true;
                 self.ctx.send_viewport_cmd(ViewportCommand::Close);
             }
@@ -770,7 +749,7 @@ impl<M: Module> Editor<M> {
     /// The current document is saved or given up.
     fn forget_backups(&mut self) {
         if let Some(session) = &self.session {
-            session.remove(self.doc, M::KIND);
+            session.remove(self.doc);
         }
         if let Some(orphan) = self.recovered.take() {
             orphan.remove();
@@ -781,40 +760,29 @@ impl<M: Module> Editor<M> {
         self.forget_backups();
         self.notice = None;
         // Release first, so that the same file can be opened again.
-        self.access = Access::Free;
-        self.seen = path.as_deref().and_then(stamp);
+        self.file.release();
+        self.file = OpenFile::acquire(path.as_deref());
         self.overwrite = None;
         self.retried = false;
         self.interrupted_save = None;
         self.superseded = None;
-        self.start(source, path.clone());
-        if let Some(path) = path {
-            self.lock(&path);
+        self.start(source);
+        self.say_if_read_only();
+    }
+
+    /// Notes that somebody else has the file.
+    fn say_if_read_only(&mut self) {
+        if self.file.is_read_only() {
+            let name = self.name();
+            self.notice = Some(self.texts.with("opened-read-only", "name", &name));
         }
     }
 
-    /// Holds the document's file, or notes that someone else does.
-    fn lock(&mut self, path: &Path) {
-        self.access = match FileLock::acquire(path) {
-            Ok(lock) => Access::Locked(lock),
-            // A missing file is reported when loading it.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Access::Free,
-            Err(e) => {
-                eprintln!("{}: {e}", path.display());
-                let name = self.name();
-                self.notice = Some(self.texts.with("opened-read-only", "name", &name));
-                Access::ReadOnly
-            }
-        };
-    }
-
-    fn start(&mut self, source: Source, path: Option<PathBuf>) {
+    fn start(&mut self, source: Source) {
         M::flush(self);
         self.doc += 1;
-        self.document = Document {
-            path,
-            ..Document::default()
-        };
+        self.document = Document::default();
+        self.schedule.reset();
         self.reset_copy_state();
         self.view.reset();
         self.drawing = Drawing::default();
@@ -945,13 +913,12 @@ impl<M: Module> Editor<M> {
         let time = self.ctx.input(|i| i.time);
         self.document.modified = true;
         self.document.changes += 1;
-        self.document.first_change.get_or_insert(time);
-        self.document.last_change = time;
+        self.schedule.changed(time);
     }
 
     /// Saves where the document came from, or asks for a place.
     pub fn save(&mut self) {
-        match self.document.path.clone() {
+        match self.path().map(Path::to_path_buf) {
             Some(path) if !self.is_read_only() => self.save_to(path),
             _ => self.save_as(),
         }
@@ -960,7 +927,7 @@ impl<M: Module> Editor<M> {
     fn save_as(&mut self) {
         // As the document is, so that a Word file does not quietly turn into
         // something else; a new one gets the chosen format.
-        let own = self.document.path.as_deref().and_then(Path::extension);
+        let own = self.file.path().and_then(Path::extension);
         let own = own.and_then(|e| e.to_str()).map(str::to_lowercase);
         let first = match own.as_deref() {
             Some("odt") => "odt",
@@ -1016,15 +983,16 @@ impl<M: Module> Editor<M> {
             name.push(self.usual_format());
             path.set_file_name(name);
         }
-        // Gone is fine, changed is not: someone else's work would be lost.
-        if self.path() == Some(&path)
-            && !self.is_read_only()
-            && stamp(&path).is_some_and(|now| Some(now) != self.seen)
-        {
-            self.overwrite = Some(path);
-            return;
-        }
-        if let Err(key) = self.release_for_saving(&path) {
+        let refused = match self.file.check_save(&path) {
+            SaveCheck::Ready => None,
+            SaveCheck::ChangedOnDisk => {
+                self.overwrite = Some(path);
+                return;
+            }
+            SaveCheck::ReadOnly => Some("save-read-only"),
+            SaveCheck::InUse => Some("save-in-use"),
+        };
+        if let Some(key) = refused {
             self.notice = Some(self.texts.get(key));
             self.after_save = None;
             return;
@@ -1036,24 +1004,8 @@ impl<M: Module> Editor<M> {
         self.send(&Request::Save { doc, path });
     }
 
-    /// Makes sure nobody else has `target` and lets go of it, so that the
-    /// engine can replace it. On failure returns the key of the message.
-    fn release_for_saving(&mut self, target: &Path) -> Result<(), &'static str> {
-        if self.is_read_only() && self.path() == Some(target) {
-            return Err("save-read-only");
-        }
-        match &self.access {
-            Access::Locked(lock) if lock.path() == target => self.access = Access::Free,
-            _ if target.exists() => {
-                FileLock::acquire(target).map_err(|_| "save-in-use")?;
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
     fn name(&self) -> String {
-        match self.document.path.as_deref().and_then(Path::file_name) {
+        match self.file.path().and_then(Path::file_name) {
             Some(name) => name.to_string_lossy().into_owned(),
             None => self.texts.get("untitled"),
         }
@@ -1119,7 +1071,7 @@ impl<M: Module> Editor<M> {
         if matches!(self.state, State::Loading) && !self.retried {
             self.retried = true;
             let unsaved = self.document.unsaved;
-            self.start(self.source.clone(), self.document.path.clone());
+            self.start(self.source.clone());
             self.document.unsaved = unsaved;
             if let Some(interruption) = interruption {
                 self.notice = Some(self.texts.get(save_interruption_notice(
@@ -1139,15 +1091,12 @@ impl<M: Module> Editor<M> {
             return;
         }
 
-        let backup = self
-            .session
-            .as_ref()
-            .map(|session| session.file(self.doc, M::KIND));
+        let backup = self.session.as_ref().map(|session| session.file(self.doc));
         let backup = backup.filter(|file| file.exists());
         // A recovered document has no backup of its own yet.
         let recovered = self.recovered.as_ref().map(|orphan| orphan.file.clone());
         let backup = backup.or_else(|| recovered.filter(|file| file.exists()));
-        let path = self.document.path.clone();
+        let path = self.path().map(Path::to_path_buf);
         let saved_generation = self.document.saved_generation;
         let backup_generation = self.document.backup_generation;
         // Starting again changes both.
@@ -1173,17 +1122,16 @@ impl<M: Module> Editor<M> {
             self.superseded = self.recovered.take();
         }
         // Keeps the backup of `previous` until the new document is saved.
-        self.start(source, path.clone());
+        self.start(source);
         // The crash may have come while saving, with the file released.
-        if let (Access::Free, Some(path)) = (&self.access, &path) {
-            self.lock(path);
-        }
+        self.file.hold();
+        self.say_if_read_only();
         if restored {
             self.document.unsaved = true;
             if let Some(session) = &self.session
-                && session.file(previous, kind).exists()
+                && session.file(previous).exists()
             {
-                let file = session.file(previous, kind);
+                let file = session.file(previous);
                 self.recovered = Some(Orphan {
                     file,
                     original: None,
@@ -1232,7 +1180,7 @@ impl<M: Module> Editor<M> {
                 if kind != M::KIND {
                     let program = Program::for_kind(kind);
                     let name = self.texts.get(program.text_key());
-                    let path = self.document.path.clone();
+                    let path = self.path().map(Path::to_path_buf);
                     self.perform(Action::CloseDocument);
                     match (self.launcher.as_mut(), path) {
                         (Some(launch), Some(path)) => {
@@ -1273,7 +1221,7 @@ impl<M: Module> Editor<M> {
                 // Loaded from its own file, not from a backup.
                 if matches!(self.state, State::Loading)
                     && let Source::File(file) = &self.source
-                    && self.document.path.as_ref() == Some(file)
+                    && self.file.path() == Some(file.as_path())
                 {
                     self.recent.add(file);
                 }
@@ -1516,7 +1464,8 @@ impl<M: Module> Editor<M> {
                     eprintln!("backup failed: {error}");
                     // Try again after the next pause.
                     self.document.requested = 0;
-                    self.document.last_change = self.ctx.input(|i| i.time);
+                    let time = self.ctx.input(|i| i.time);
+                    self.schedule.postpone(time);
                 }
             },
             // Replies for a document that has been replaced.
@@ -1559,15 +1508,13 @@ impl<M: Module> Editor<M> {
                 // LibreOffice may already count the document as saved.
                 self.document.unsaved = true;
                 self.after_save = None;
-                if let (Access::Free, Some(own)) = (&self.access, self.document.path.clone()) {
-                    self.lock(&own);
-                }
+                self.file.hold();
+                self.say_if_read_only();
                 self.notice = Some(self.texts.with("save-failed", "detail", &error));
             }
             None => {
-                self.access = Access::Free;
-                self.lock(&path);
-                self.seen = stamp(&path);
+                self.file.saved(&path);
+                self.say_if_read_only();
                 self.recent.add(&path);
                 if !lost.is_empty() {
                     let what: Vec<String> = lost
@@ -1583,7 +1530,6 @@ impl<M: Module> Editor<M> {
                     let what = what.join(", ");
                     self.notice = Some(self.texts.with("saved-with-loss", "what", &what));
                 }
-                self.document.path = Some(path);
                 self.document.modified = edited_later;
                 self.document.unsaved = false;
                 self.interrupted_save = None;
@@ -1616,24 +1562,22 @@ impl<M: Module> Editor<M> {
             return;
         }
         let time = self.ctx.input(|i| i.time);
-        let (idle, at_most) = self.backup_delay;
-        let first = document.first_change.unwrap_or(time);
-        let wait = (document.last_change + idle).min(first + at_most) - time;
+        let wait = self.schedule.wait(time);
         if wait > 0.0 {
             self.ctx
                 .request_repaint_after(Duration::from_secs_f64(wait));
             return;
         }
         document.requested = document.changes;
-        if time - document.last_change < INPUT_PENDING {
+        if self.schedule.quiet(time) < INPUT_PENDING {
             // Forced by typing without a pause: back up once more later.
             document.requested -= 1;
         }
-        document.first_change = None;
-        session.remember(self.doc, M::KIND, document.path.as_deref());
+        self.schedule.taken();
+        session.remember(self.doc, self.file.path());
         let request = Request::Backup {
             doc: self.doc,
-            path: session.file(self.doc, M::KIND),
+            path: session.file(self.doc),
             generation: document.changes,
         };
         self.send(&request);
@@ -2307,7 +2251,7 @@ impl<M: Module> Editor<M> {
                 match answer {
                     Answer::Ok => self.save_as(),
                     Answer::Extra => {
-                        self.seen = stamp(&path);
+                        self.file.accept_disk();
                         self.save_to(path);
                     }
                     Answer::Cancel => self.after_save = None,
@@ -2336,12 +2280,8 @@ impl<M: Module> Editor<M> {
                     // start.
                     self.orphans.clear();
                     let source = Source::File(orphan.file.clone());
-                    let backed_up = stamp(&orphan.file);
                     self.load(source, orphan.original.clone());
-                    // Written after the backup: not what we would replace.
-                    if self.seen.zip(backed_up).is_some_and(|(s, b)| s.0 > b.0) {
-                        self.seen = None;
-                    }
+                    self.file.restored_from(&orphan.file);
                     self.document.unsaved = true;
                     self.recovered = Some(orphan);
                 }
@@ -3095,10 +3035,10 @@ mod tests {
             .session
             .as_ref()
             .expect("test session")
-            .file(editor.doc, DocKind::Slides);
+            .file(editor.doc);
         std::fs::write(&path, b"newer save").expect("save fixture");
         std::fs::write(&backup, b"older backup").expect("backup fixture");
-        editor.document.path = Some(path.clone());
+        editor.file = OpenFile::acquire(Some(&path.clone()));
         editor.document.changes = 2;
         editor.document.requested = 1;
         editor.document.backed_up = 1;
@@ -3117,10 +3057,10 @@ mod tests {
             .session
             .as_ref()
             .expect("test session")
-            .file(editor.doc, DocKind::Slides);
+            .file(editor.doc);
         std::fs::write(&path, b"older save").expect("save fixture");
         std::fs::write(&backup, b"newer backup").expect("backup fixture");
-        editor.document.path = Some(path);
+        editor.file = OpenFile::acquire(Some(&path));
         editor.document.changes = 2;
         editor.document.requested = 2;
         editor.document.backed_up = 2;
@@ -3146,7 +3086,7 @@ mod tests {
     fn a_backup_that_may_lack_input_does_not_count() {
         let mut editor = copy_editor("unflushed-backup");
         // Forced while still typing: due at once, and marked for a second one.
-        editor.backup_delay = (0.0, 0.0);
+        editor.set_backup_delay(0.0, 0.0);
         editor.edit(Edit::Key {
             character: 120,
             code: 0,
@@ -3174,7 +3114,7 @@ mod tests {
             file: old.clone(),
             original: None,
         });
-        editor.document.path = Some(saved.clone());
+        editor.file = OpenFile::acquire(Some(&saved.clone()));
         editor.document.changes = 2;
         editor.document.saved_generation = 1;
         editor.document.modified = true;

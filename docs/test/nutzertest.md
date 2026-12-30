@@ -37,7 +37,7 @@ durchgeführt.
 - Den Ordner [material/de](material/de) (oder [material/en](material/en)) zweimal
   frisch kopieren, einmal für Word, einmal für LibreGUI.
 - LibreGUI beenden, dann unter `%LOCALAPPDATA%\LibreGUI` die Dateien
-  `recent.txt` und `settings.json` löschen.
+  `recent*.txt` und `settings.json` löschen.
 - Bietet LibreGUI beim Start eine Wiederherstellung an: verwerfen.
 
 ## Ablauf

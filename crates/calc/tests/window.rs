@@ -42,3 +42,23 @@ fn the_search_at_the_top_right_runs_a_command() {
     press(&mut harness, Modifiers::NONE, Key::Enter);
     state_is(&mut harness, "Bold", "true");
 }
+
+#[test]
+fn options_keep_what_another_program_saved() {
+    use ::common::settings::Settings;
+
+    let files = temporary("options");
+    let mut harness = gui(files.join("backups"), "en");
+    editor(&mut harness).run("options");
+    for _ in 0..3 {
+        harness.step();
+    }
+    // Writer changes a setting while the dialog is open.
+    let store = files.join("settings.json");
+    Settings::load(store.clone()).change(|settings| settings.ruler = true);
+    click_label(&mut harness, "Show icons in context menus");
+    click_label(&mut harness, "OK");
+
+    let saved = Settings::load(store);
+    assert!(saved.ruler && !saved.context_icons);
+}

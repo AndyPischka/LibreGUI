@@ -5,7 +5,6 @@
 //! The window of a spreadsheet: files, commands, the conversation with the
 //! engine, and what surrounds the sheet.
 
-mod backup;
 mod commands;
 mod deck_functions;
 mod filter;
@@ -21,14 +20,15 @@ mod suggest;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::TryRecvError;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
+use common::backup::{self, Orphan, Schedule, Session};
 use common::decks::Decks;
 use common::engine::Engine;
+use common::file::{OpenFile, SaveCheck};
 use common::forms::{self as dialogs, Answer, Shape};
 use common::i18n::Texts;
 use common::input::Translator;
-use common::lock::FileLock;
 use common::palette::Palette;
 use common::programs::{EngineProgram, Launcher, Program, Start};
 use common::recent::Recent;
@@ -38,7 +38,6 @@ use eframe::egui::{self, Event, Key, Modifiers, Ui, ViewportCommand};
 use protocol::{CalcReply, CalcRequest, DocKind, Edit, Reply, Request, Sheet};
 use serde_json::{Map, Value, json};
 
-use backup::{Orphan, Session};
 use commands::{Command, Own, Run, command};
 use deck_functions::FunctionsDeck;
 use filter::Popup;
@@ -55,8 +54,6 @@ const LANGUAGES: [(&str, &str); 2] = [
 /// The first one is the default.
 const SAVE_EXTENSIONS: [&str; 4] = ["ods", "xlsx", "xls", "csv"];
 const OPEN_EXTENSIONS: [&str; 8] = ["ods", "fods", "ots", "xlsx", "xlsm", "xls", "csv", "tsv"];
-/// Back up after this long without input, or after this long at all.
-const BACKUP: (f64, f64) = (2.0, 30.0);
 /// An engine that has not answered for this long is stuck in a dialog of
 /// LibreOffice and is started again.
 const STUCK: Duration = Duration::from_secs(90);
@@ -188,13 +185,8 @@ enum Dialog {
 
 #[derive(Default)]
 struct File {
-    /// `None` until it has been saved once.
-    path: Option<PathBuf>,
-    /// Held while open; `None` if somebody else has it or while saving.
-    lock: Option<FileLock>,
-    read_only: bool,
-    /// As we loaded or wrote it.
-    seen: Option<(SystemTime, u64)>,
+    /// Path, lock and the state on disk.
+    disk: OpenFile,
     modified: bool,
     /// Comes from a backup, so LibreOffice takes it for unchanged.
     unsaved: bool,
@@ -203,13 +195,7 @@ struct File {
     changes: u64,
     requested: u64,
     backed_up: u64,
-    first_change: Option<f64>,
-    last_change: f64,
-}
-
-fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
-    let metadata = std::fs::metadata(path).ok()?;
-    Some((metadata.modified().ok()?, metadata.len()))
+    schedule: Schedule,
 }
 
 pub struct SheetEditor {
@@ -320,11 +306,11 @@ impl SheetEditor {
             after_save: None,
             overwrite: None,
             question: None,
-            orphans: backup::orphans(&backups),
-            session: Session::start(&backups).ok(),
+            orphans: backup::orphans(&backups, "ods"),
+            session: Session::start(&backups, "ods").ok(),
             recovered: None,
             crashed_at: f64::NEG_INFINITY,
-            recent: Recent::load(backups.with_file_name("recent-sheets.txt")),
+            recent: Recent::of(Program::Calc, &backups),
             notice: None,
             closing: false,
             title: String::new(),
@@ -405,7 +391,7 @@ impl SheetEditor {
     }
 
     pub fn path(&self) -> Option<&Path> {
-        self.file.path.as_deref()
+        self.file.disk.path()
     }
 
     /// Such as "B2" or "A1:C4".
@@ -576,7 +562,7 @@ impl SheetEditor {
             }
             After::CloseWindow => {
                 self.forget_backups();
-                self.file.lock = None;
+                self.file.disk.release();
                 self.closing = true;
                 self.ctx.send_viewport_cmd(ViewportCommand::Close);
             }
@@ -605,14 +591,13 @@ impl SheetEditor {
     fn start(&mut self, source: Option<PathBuf>, path: Option<PathBuf>) {
         self.doc += 1;
         self.file = File {
-            seen: path.as_deref().and_then(stamp),
+            disk: OpenFile::acquire(path.as_deref()),
             ..File::default()
         };
         if let Some(path) = &path {
-            self.lock(path);
+            self.say_if_read_only();
             self.recent.add(path);
         }
-        self.file.path = path;
         self.saving = false;
         self.after_save = None;
         let zoom = self.grid.zoom;
@@ -659,36 +644,32 @@ impl SheetEditor {
         self.state = State::Loading;
     }
 
-    /// Holds the file, or notes that somebody else does.
-    fn lock(&mut self, path: &Path) {
-        match FileLock::acquire(path) {
-            Ok(lock) => self.file.lock = Some(lock),
-            // Reported when loading it.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => {
-                self.file.read_only = true;
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                self.notice = Some(self.texts.with("opened-read-only", "name", &name));
-            }
+    /// Notes that somebody else has the file.
+    fn say_if_read_only(&mut self) {
+        if let Some(path) = self.file.disk.path()
+            && self.file.disk.is_read_only()
+        {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            self.notice = Some(self.texts.with("opened-read-only", "name", &name));
         }
     }
 
     fn save(&mut self) {
-        match self.file.path.clone() {
-            Some(path) if !self.file.read_only => self.save_to(path),
+        match self.file.disk.path().map(Path::to_path_buf) {
+            Some(path) if !self.file.disk.is_read_only() => self.save_to(path),
             _ => self.save_as(),
         }
     }
 
     fn name(&self) -> String {
-        match self.file.path.as_deref().and_then(Path::file_name) {
+        match self.file.disk.path().and_then(Path::file_name) {
             Some(name) => name.to_string_lossy().into_owned(),
             None => self.texts.get("untitled-sheet"),
         }
     }
 
     fn save_as(&mut self) {
-        let own = self.file.path.as_deref().and_then(Path::extension);
+        let own = self.file.disk.path().and_then(Path::extension);
         let own = own
             .and_then(|e| e.to_str())
             .unwrap_or_default()
@@ -725,21 +706,14 @@ impl SheetEditor {
             name.push(".ods");
             path.set_file_name(name);
         }
-        let own = self.path() == Some(&path);
-        let changed = stamp(&path).is_some_and(|now| Some(now) != self.file.seen);
-        if own && !self.file.read_only && changed {
-            self.overwrite = Some(path);
-            return;
-        }
-        let refused = if own && self.file.read_only {
-            Some("save-read-only")
-        } else if own {
-            self.file.lock = None;
-            None
-        } else if path.exists() && FileLock::acquire(&path).is_err() {
-            Some("save-in-use")
-        } else {
-            None
+        let refused = match self.file.disk.check_save(&path) {
+            SaveCheck::Ready => None,
+            SaveCheck::ChangedOnDisk => {
+                self.overwrite = Some(path);
+                return;
+            }
+            SaveCheck::ReadOnly => Some("save-read-only"),
+            SaveCheck::InUse => Some("save-in-use"),
         };
         if let Some(key) = refused {
             self.notice = Some(self.texts.get(key));
@@ -758,18 +732,14 @@ impl SheetEditor {
         if let Some(error) = error {
             self.after_save = None;
             self.file.modified = true;
-            if let Some(own) = self.file.path.clone() {
-                self.lock(&own);
-            }
+            self.file.disk.hold();
+            self.say_if_read_only();
             self.notice = Some(self.texts.with("save-failed", "detail", &error));
             return;
         }
-        self.file.lock = None;
-        self.file.read_only = false;
-        self.lock(&path);
-        self.file.seen = stamp(&path);
+        self.file.disk.saved(&path);
+        self.say_if_read_only();
         self.recent.add(&path);
-        self.file.path = Some(path);
         self.file.modified = false;
         self.file.unsaved = false;
         self.file.requested = self.file.changes;
@@ -819,8 +789,7 @@ impl SheetEditor {
         let time = self.ctx.input(|i| i.time);
         self.file.modified = true;
         self.file.changes += 1;
-        self.file.first_change.get_or_insert(time);
-        self.file.last_change = time;
+        self.file.schedule.changed(time);
     }
 
     fn back_up(&mut self) {
@@ -832,16 +801,15 @@ impl SheetEditor {
             return;
         }
         let time = self.ctx.input(|i| i.time);
-        let first = file.first_change.unwrap_or(time);
-        let wait = (file.last_change + BACKUP.0).min(first + BACKUP.1) - time;
+        let wait = file.schedule.wait(time);
         if wait > 0.0 {
             self.ctx
                 .request_repaint_after(Duration::from_secs_f64(wait));
             return;
         }
         file.requested = file.changes;
-        file.first_change = None;
-        session.remember(self.doc, file.path.as_deref());
+        file.schedule.taken();
+        session.remember(self.doc, file.disk.path());
         let request = Request::Backup {
             doc: self.doc,
             path: session.file(self.doc),
@@ -862,13 +830,13 @@ impl SheetEditor {
             }
             return;
         }
-        let path = self.file.path.clone();
+        let path = self.file.disk.path().map(Path::to_path_buf);
         let backup = self.session.as_ref().map(|session| session.file(self.doc));
         let backup = backup.filter(|file| file.exists());
         let backup = backup.or_else(|| self.recovered.as_ref().map(|o| o.file.clone()));
         let restored = backup.is_some();
         let lost = self.file.modified && self.file.changes > self.file.backed_up;
-        self.file.lock = None;
+        self.file.disk.release();
         self.start(backup.clone().or_else(|| path.clone()), path);
         if let Some(file) = backup {
             self.file.unsaved = true;
@@ -1052,7 +1020,8 @@ impl SheetEditor {
                 if error.is_some() {
                     // Tried again after the next pause.
                     self.file.requested = 0;
-                    self.file.last_change = self.ctx.input(|i| i.time);
+                    let time = self.ctx.input(|i| i.time);
+                    self.file.schedule.postpone(time);
                 } else if flushed {
                     // Without the flush the backup may lack the last input.
                     self.file.backed_up = self.file.backed_up.max(generation);
@@ -1239,7 +1208,7 @@ impl SheetEditor {
     fn title_row(&mut self, ui: &mut Ui, open: bool, out: &mut Vec<Act>) {
         ui.horizontal(|ui| {
             if open {
-                let status = self.texts.get(if self.file.read_only {
+                let status = self.texts.get(if self.file.disk.is_read_only() {
                     "read-only"
                 } else if self.is_modified() {
                     "unsaved"
@@ -1923,9 +1892,9 @@ impl SheetEditor {
                     ui.checkbox(icons, label);
                 });
                 if answer == Some(Answer::Ok) {
-                    self.settings.reload();
-                    self.settings.context_icons = *icons;
-                    self.settings.save();
+                    let icons = *icons;
+                    self.settings
+                        .change(|settings| settings.context_icons = icons);
                 }
                 answer.is_none()
             }
@@ -2004,7 +1973,7 @@ impl SheetEditor {
                 match answer {
                     Answer::Ok => self.save_as(),
                     Answer::Extra => {
-                        self.file.seen = stamp(&path);
+                        self.file.disk.accept_disk();
                         self.save_to(path);
                     }
                     Answer::Cancel => self.after_save = None,
@@ -2024,6 +1993,7 @@ impl SheetEditor {
                     // The others are offered at the next start.
                     self.orphans.clear();
                     self.load(Some(orphan.file.clone()), orphan.original.clone());
+                    self.file.disk.restored_from(&orphan.file);
                     self.file.unsaved = true;
                     self.recovered = Some(orphan);
                 }
@@ -2144,7 +2114,7 @@ impl SheetEditor {
             self.notice = Some(self.texts.get("extensions-save-first"));
             return;
         }
-        let path = self.file.path.clone();
+        let path = self.file.disk.path().map(Path::to_path_buf);
         self.engine = None;
         self.load(path.clone(), path);
     }
