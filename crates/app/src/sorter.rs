@@ -8,7 +8,7 @@
 //! turns input into [`Action`]s, so it does not need an engine or command
 //! dispatcher of its own.
 
-use crate::widgets::accent;
+use common::widgets::accent;
 use eframe::egui::{
     self, Align2, FontId, Key, Modifiers, Pos2, Rect, Response, Role, Sense, Stroke, Ui, Vec2,
     WidgetInfo, pos2, vec2,
@@ -16,12 +16,12 @@ use eframe::egui::{
 use protocol::Slide;
 
 use crate::commands::Cmd;
-use crate::i18n::Texts;
 use crate::panels;
 use crate::ribbon::{LAYOUTS, slide_background_menu};
 use crate::state::SlideInfo;
 use crate::thumbnails::{self, Thumbnails};
 use crate::view::{ZOOM_MAX, ZOOM_MIN};
+use common::i18n::Texts;
 
 /// The thumbnail width at 100 % zoom, in points.
 const BASE_WIDTH: f32 = 200.0;
@@ -268,7 +268,7 @@ impl Sorter {
                 if self.drag.is_some() && ui.input(|input| input.key_pressed(Key::Escape)) {
                     self.drag = None;
                     ui.input_mut(|input| {
-                        crate::keys::consume_exact(input, Modifiers::NONE, Key::Escape);
+                        common::keys::consume_exact(input, Modifiers::NONE, Key::Escape);
                     });
                 }
                 if ui.input(|input| input.pointer.primary_released())
@@ -285,7 +285,7 @@ impl Sorter {
 
                 if self.focused
                     && ui.input_mut(|input| {
-                        crate::keys::consume_exact(input, Modifiers::NONE, Key::Enter)
+                        common::keys::consume_exact(input, Modifiers::NONE, Key::Enter)
                     })
                     && slides.get(current as usize).is_some()
                 {

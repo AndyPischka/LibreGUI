@@ -24,9 +24,10 @@ and testing strategy are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 | Path | Contents |
 |---|---|
+| `crates/common` | What all three programs share |
 | `crates/app` | The editor library of Writer and Impress; `tests/` drives it against a real LibreOffice |
 | `crates/writer`, `crates/impress` | The programs (`cargo run -p writer`, `cargo run -p impress`), thin mains over `app` |
-| `crates/calc` | The spreadsheet (`cargo run -p calc`), built on `app` |
+| `crates/calc` | The spreadsheet (`cargo run -p calc`), built on `common` |
 | `crates/engine-host` | Engine process, and the Python helper extension in `helper/` |
 | `crates/protocol` | Messages between the two |
 | `crates/lok`, `crates/lok-sys` | Safe wrapper and hand-written bindings |
@@ -39,7 +40,7 @@ Older specifications and plans are in German.
 
 - Code, comments, commit messages and new documentation are in English. The
   maintainer may write to you in German; answer in German then.
-- Every interface text exists in German and English, in `crates/app/locales/`.
+- Every interface text exists in German and English, in `crates/common/locales/` (all programs), `crates/app/locales/` or `crates/calc/locales/`.
 - Commands are defined once, in `crates/app/src/commands.rs`.
 - The interface follows Microsoft Office: Word for Writer and for dialogs,
   PowerPoint for Impress, Excel (Microsoft 365) for Calc. Where Office has no

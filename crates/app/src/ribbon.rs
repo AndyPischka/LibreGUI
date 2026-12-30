@@ -4,9 +4,9 @@
 
 //! The ribbon: tabs and groups that shrink and collapse when space runs out.
 
-use crate::keys;
-use crate::keys::SIZES;
-use crate::widgets::{
+use common::keys;
+use common::keys::SIZES;
+use common::widgets::{
     ACCENT, COLORS, GROUP_HEIGHT, Look, accent, button, focus_ring, menu, name_widget, rgb,
     size_of, two_lines,
 };
@@ -20,10 +20,10 @@ use eframe::egui::{
 use protocol::DocKind;
 
 use crate::commands::{self, Cmd, Command, Run};
-use crate::i18n::Texts;
-use crate::icons;
 use crate::keytips::{Act, Level, Tips};
 use crate::state::{Formatting, SlideInfo};
+use common::i18n::Texts;
+use common::icons;
 
 /// The lower, menu half of a split button.
 const ARROW_HEIGHT: f32 = 16.0;

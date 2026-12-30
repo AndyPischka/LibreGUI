@@ -14,8 +14,8 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use crate::commands::Cmd;
-use crate::i18n::Texts;
-use crate::theme;
+use common::i18n::Texts;
+use common::theme;
 
 /// Of an open and of a resolved comment.
 pub const BALLOON_FILLS: [Color32; 2] = [Color32::from_rgb(255, 248, 220), Color32::from_gray(238)];
@@ -589,5 +589,36 @@ mod tests {
         assert_eq!(name, ".uno:EditAnnotation");
         assert!(arguments.contains(r#""value":"7""#), "{arguments}");
         assert!(review.pending.is_none());
+    }
+
+    /// Contrast of two colours as WCAG counts it.
+    fn contrast(a: Color32, b: Color32) -> f64 {
+        let luminance = |color: Color32| {
+            let channel = |value: u8| {
+                let value = f64::from(value) / 255.0;
+                if value <= 0.04045 {
+                    value / 12.92
+                } else {
+                    ((value + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn comment_balloons_have_enough_contrast() {
+        let v = common::theme::visuals(false);
+        for background in BALLOON_FILLS {
+            for (name, text) in [
+                ("faint text", v.weak_text_color()),
+                ("button", v.widgets.inactive.fg_stroke.color),
+            ] {
+                let ratio = contrast(text, background);
+                assert!(ratio >= 4.5, "{name}: {ratio:.2}");
+            }
+        }
     }
 }

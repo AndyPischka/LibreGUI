@@ -6,7 +6,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use app::programs::{Program, Start};
+use common::programs::{Program, Start};
 
 /// What this executable is; the three programs differ only in these
 /// constants and in the argument of `engine`.
@@ -29,13 +29,14 @@ fn main() -> eframe::Result {
             .map_err(|e| eframe::Error::AppCreation(e.into()))?;
         return Ok(());
     }
-    let engine = app::programs::engine(true).map_err(|e| eframe::Error::AppCreation(e.into()))?;
+    let engine =
+        common::programs::engine(true).map_err(|e| eframe::Error::AppCreation(e.into()))?;
     eframe::run_native(
         TITLE,
         eframe::NativeOptions::default(),
         Box::new(move |cc| {
-            let texts = app::Texts::from_system();
-            let backups = app::backup_dir();
+            let texts = common::i18n::Texts::from_system();
+            let backups = common::backup_dir();
             let mut editor = calc::SheetEditor::new(&cc.egui_ctx, engine, texts, backups);
             match &start {
                 Start::File(path) => editor.open(path.clone()),
@@ -43,7 +44,7 @@ fn main() -> eframe::Result {
                 _ => editor.new_document(),
             }
             // Only now: the first workbook belongs in this window.
-            editor.open_programs_with(app::programs::launcher());
+            editor.open_programs_with(common::programs::launcher());
             Ok(Box::new(editor))
         }),
     )

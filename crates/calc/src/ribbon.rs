@@ -6,14 +6,15 @@
 
 use std::path::PathBuf;
 
-use app::i18n::Texts;
-use app::keys::hint;
-use app::widgets::{COLORS, Look, button, menu, rgb};
+use common::i18n::Texts;
+use common::keys::hint;
+use common::widgets::{COLORS, Look, button, menu, rgb};
 use eframe::egui::{self, Color32, Ui, Vec2, vec2};
 use protocol::DocKind;
 
+use crate::Act;
+use crate::States;
 use crate::commands::{Command, command};
-use crate::{Act, States};
 
 pub struct Tab {
     pub id: &'static str,
@@ -465,7 +466,7 @@ impl Draw<'_> {
                             }
                         }
                     });
-                app::forms::named(&combo.response, self.texts.get("font-label"));
+                common::forms::named(&combo.response, self.texts.get("font-label"));
             }
             FontSize => {
                 let current = self.states.value("FontHeight").to_owned();
@@ -479,7 +480,7 @@ impl Draw<'_> {
                             }
                         }
                     });
-                app::forms::named(&combo.response, self.texts.get("size-label"));
+                common::forms::named(&combo.response, self.texts.get("size-label"));
             }
             Color(id, name, argument) => self.colors(ui, id, name, argument),
         }
@@ -507,11 +508,11 @@ impl Draw<'_> {
     /// An entry of the menu of a right click on cells.
     pub fn context_entry(&mut self, ui: &mut Ui, id: &'static str) {
         let command = command(id);
-        let keys = app::keys::key_text_for(self.texts, id, DocKind::Text);
+        let keys = common::keys::key_text_for(self.texts, id, DocKind::Text);
         let name = self.texts.get(id);
         let entry = (icon(id), name.as_str());
         let (on, possible) = (self.is_on(command), self.is_possible(command));
-        if app::icons::menu_entry(ui, self.texts, entry, keys, on, possible).clicked() {
+        if common::icons::menu_entry(ui, self.texts, entry, keys, on, possible).clicked() {
             self.out.push(Act::Run(command));
             ui.close();
         }
@@ -519,7 +520,7 @@ impl Draw<'_> {
 
     pub fn entry(&mut self, ui: &mut Ui, id: &'static str) {
         let command = command(id);
-        let keys = app::keys::key_text_for(self.texts, id, DocKind::Text).unwrap_or_default();
+        let keys = common::keys::key_text_for(self.texts, id, DocKind::Text).unwrap_or_default();
         let entry = egui::Button::new(self.texts.get(id))
             .shortcut_text(keys)
             .selected(self.is_on(command));
@@ -543,7 +544,7 @@ impl Draw<'_> {
                         .stroke(egui::Stroke::new(1.0, Color32::from_gray(128)))
                         .min_size(Vec2::splat(18.0));
                     let swatch = ui.add(swatch);
-                    app::forms::named(&swatch, format!("#{color:06x}"));
+                    common::forms::named(&swatch, format!("#{color:06x}"));
                     if swatch.clicked() {
                         chosen = Some(color);
                     }

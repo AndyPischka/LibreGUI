@@ -4,8 +4,8 @@
 
 //! The dialog "Format Cells".
 
-use app::Texts;
-use app::forms::{Answer, Shape, choice, color, field, list, modal, tabs};
+use common::forms::{Answer, Shape, choice, color, field, list, modal, tabs};
+use common::i18n::Texts;
 use eframe::egui::{self, Ui};
 use serde_json::{Map, Value, json};
 

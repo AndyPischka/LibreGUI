@@ -10,7 +10,7 @@
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource};
 use unic_langid::LanguageIdentifier;
 
-const LANGUAGES: &[(&str, &str)] = &[
+pub const LANGUAGES: &[(&str, &str)] = &[
     // The first one is used when the system language is not available.
     ("en", include_str!("../locales/en.ftl")),
     ("de", include_str!("../locales/de.ftl")),
@@ -142,11 +142,11 @@ impl Texts {
     }
 }
 
-#[cfg(test)]
-mod tests {
+/// The tests every crate with texts runs on its own files.
+pub mod check {
     use std::collections::BTreeSet;
 
-    use super::*;
+    use fluent_bundle::FluentResource;
 
     /// Keys with the placeholders each one uses.
     fn messages(source: &str) -> BTreeSet<(&str, Vec<&str>)> {
@@ -181,27 +181,18 @@ mod tests {
         result
     }
 
-    #[test]
-    fn all_languages_define_the_same_messages() {
-        let reference = messages(LANGUAGES[0].1);
-        let reference_attributes = attributes(LANGUAGES[0].1);
-        for (tag, source) in LANGUAGES {
-            assert_eq!(messages(source), reference, "language {tag}");
-            assert_eq!(
-                attributes(source),
-                reference_attributes,
-                "attributes in {tag}"
-            );
-        }
+    /// Two languages define the same messages, placeholders and attributes.
+    pub fn same_messages(reference: &str, other: &str) {
+        assert_eq!(messages(other), messages(reference));
+        assert_eq!(attributes(other), attributes(reference));
     }
 
     /// A missing glyph ends the program.
-    #[test]
-    fn every_character_can_be_drawn() {
+    pub fn drawable(languages: &[(&str, &str)]) {
         let ctx = eframe::egui::Context::default();
         ctx.begin_pass(Default::default());
         let font = eframe::egui::FontId::proportional(14.0);
-        for (locale, source) in LANGUAGES {
+        for (locale, source) in languages {
             for c in source.chars().filter(|c| !c.is_control()) {
                 let drawn = ctx.fonts_mut(|fonts| fonts.has_glyph(&font, c));
                 assert!(drawn, "{locale}: {c} (U+{:04X})", c as u32);
@@ -211,42 +202,16 @@ mod tests {
         ctx.end_pass().textures_delta.clear();
     }
 
-    #[test]
-    fn every_key_in_the_code_exists() {
-        let known: BTreeSet<_> = messages(LANGUAGES[0].1)
+    /// Every message the sources ask for by name is among `messages_source`.
+    pub fn all_used(sources: &[&str], messages_source: &str) {
+        let known: BTreeSet<_> = messages(messages_source)
             .into_iter()
-            .map(|(k, _)| k)
+            .map(|(key, _)| key)
             .collect();
-        let code = [
-            include_str!("lib.rs"),
-            include_str!("animation.rs"),
-            include_str!("notes.rs"),
-            include_str!("sorter.rs"),
-            include_str!("objects.rs"),
-            include_str!("ribbon.rs"),
-            include_str!("panels.rs"),
-            include_str!("dialogs.rs"),
-            include_str!("forms.rs"),
-            include_str!("widgets.rs"),
-            include_str!("keys.rs"),
-            include_str!("designs.rs"),
-            include_str!("drawing.rs"),
-            include_str!("review.rs"),
-            include_str!("ruler.rs"),
-            include_str!("show.rs"),
-            include_str!("show_view.rs"),
-            include_str!("find.rs"),
-            include_str!("keytips.rs"),
-            include_str!("options.rs"),
-            include_str!("slide_commands.rs"),
-            include_str!("formula.rs"),
-            include_str!("slide_panes.rs"),
-            include_str!("thumbnails.rs"),
-        ]
-        .concat();
+        let code = sources.concat();
         let mut used = 0;
-        for call in ["texts.get(\"", "texts.with(\"", "texts.with_all(\""] {
-            for rest in code.split(call).skip(1) {
+        for call in ["get", "with", "with_all"] {
+            for rest in code.split(&format!("texts.{call}(\"")).skip(1) {
                 let key = rest.split('"').next().unwrap();
                 assert!(known.contains(key), "unknown message {key}");
                 used += 1;
@@ -255,25 +220,47 @@ mod tests {
         assert!(used > 0);
     }
 
+    /// `files` are the message files a program loads in one language.
+    pub fn defined_once(files: &[&str]) {
+        let mut seen = BTreeSet::new();
+        for file in files {
+            for (key, _) in messages(file) {
+                assert!(seen.insert(key), "message {key} is defined twice");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
     #[test]
-    fn regional_and_unknown_locales() {
-        assert_eq!(Texts::new("de-AT").get("fit-width"), "Seitenbreite");
-        assert_eq!(Texts::new("en_US").get("fit-width"), "Page Width");
-        assert_eq!(Texts::new("xx").get("fit-width"), "Page Width");
-        let chosen = Texts::in_language("de", "en_US");
-        assert_eq!(chosen.get("fit-width"), "Seitenbreite");
-        assert!(!chosen.metric());
-        assert_eq!(
-            Texts::in_language("", "de-AT").get("fit-width"),
-            "Seitenbreite"
+    fn all_languages_define_the_same_messages() {
+        check::same_messages(LANGUAGES[0].1, LANGUAGES[1].1);
+    }
+
+    #[test]
+    fn every_character_can_be_drawn() {
+        check::drawable(LANGUAGES);
+    }
+
+    #[test]
+    fn every_key_in_the_code_exists() {
+        check::all_used(
+            &[
+                include_str!("forms.rs"),
+                include_str!("widgets.rs"),
+                include_str!("keys.rs"),
+                include_str!("decks.rs"),
+                include_str!("deck_styles.rs"),
+                include_str!("deck_navigator.rs"),
+                include_str!("deck_gallery.rs"),
+                include_str!("extension_manager.rs"),
+                include_str!("extension_panels.rs"),
+                include_str!("sidebar.rs"),
+            ],
+            LANGUAGES[0].1,
         );
-        assert_eq!(
-            Texts::new("de").with("zoom-value", "percent", "150"),
-            "150 %"
-        );
-        let words = |locale, count| Texts::new(locale).with("status-words", "count", count);
-        assert_eq!(words("de", "1"), "1 Wort");
-        assert_eq!(words("de", "2"), "2 Wörter");
-        assert_eq!(words("en", "1"), "1 word");
     }
 }

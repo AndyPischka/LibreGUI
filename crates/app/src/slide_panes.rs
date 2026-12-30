@@ -7,7 +7,7 @@
 use eframe::egui::{self, Ui};
 use protocol::{PaneKind, Request};
 
-use crate::i18n::Texts;
+use common::i18n::Texts;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "PascalCase", default)]

@@ -11,7 +11,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use app::Texts;
+use common::i18n::Texts;
 use eframe::egui::{
     self, Color32, FontId, Id, Key, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2,
     WidgetInfo,
@@ -97,7 +97,7 @@ struct Ribbon {
 impl Ribbon {
     fn new(locale: &str) -> Self {
         Self {
-            texts: Texts::new(locale),
+            texts: app::messages::texts(locale),
             widths: HashMap::new(),
             steps: 0,
             used_width: 0.0,

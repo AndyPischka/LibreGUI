@@ -7,8 +7,9 @@
 // No console window behind the GUI in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use app::programs::{Program, Start};
-use app::{DocKind, Texts};
+use app::DocKind;
+use common::i18n::Texts;
+use common::programs::{Program, Start};
 
 /// What this executable is; the three programs differ only in these
 /// constants and in the argument of `engine`.
@@ -33,14 +34,15 @@ fn main() -> eframe::Result {
             .map_err(|e| eframe::Error::AppCreation(e.into()))?;
         return Ok(());
     }
-    let engine = app::programs::engine(IGNORE_DISPLAY_SCALING)
+    let engine = common::programs::engine(IGNORE_DISPLAY_SCALING)
         .map_err(|e| eframe::Error::AppCreation(e.into()))?;
     eframe::run_native(
         TITLE,
         eframe::NativeOptions::default(),
         Box::new(move |cc| {
             let texts = Texts::from_system();
-            let mut editor = app::Editor::new(&cc.egui_ctx, KIND, engine, texts, app::backup_dir());
+            let mut editor =
+                app::Editor::new(&cc.egui_ctx, KIND, engine, texts, common::backup_dir());
             match &start {
                 Start::New => match KIND {
                     DocKind::Text => editor.new_document(),
@@ -50,7 +52,7 @@ fn main() -> eframe::Result {
                 Start::Design(name) => editor.new_presentation_from_design(name),
             }
             // Only now: the first document belongs in this window.
-            editor.open_programs_with(app::programs::launcher());
+            editor.open_programs_with(common::programs::launcher());
             Ok(Box::new(editor))
         }),
     )

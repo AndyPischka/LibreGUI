@@ -7,57 +7,52 @@
 mod animation;
 mod backup;
 pub mod commands;
-mod deck_gallery;
 mod deck_masters;
-mod deck_navigator;
-mod deck_styles;
-pub mod decks;
 mod designs;
 pub mod dialogs;
 mod drawing;
-pub mod engine;
-mod extension_manager;
-mod extension_panels;
 mod find;
-pub mod forms;
 mod formula;
-mod glyphs;
-pub mod i18n;
-pub mod icons;
-pub mod input;
-pub mod keys;
 mod keytips;
-pub mod lock;
+pub mod messages;
 mod notes;
 mod objects;
 mod options;
 mod panels;
-pub mod programs;
-pub mod recent;
 mod review;
 pub mod ribbon;
 mod ruler;
-pub mod settings;
 mod show;
 mod show_view;
-pub mod sidebar;
 mod slide_commands;
 mod slide_panes;
 mod sorter;
 mod state;
-pub mod theme;
 mod thumbnails;
 mod tiles;
 mod view;
-pub mod widgets;
 
-use crate::forms::{Answer, Shape};
-use crate::keys::consume_exact;
+use common::decks;
+use common::engine;
+use common::forms;
+use common::forms::{Answer, Shape};
+use common::icons;
+use common::input;
+use common::keys;
+use common::keys::consume_exact;
+use common::lock;
+use common::programs;
+use common::recent;
+use common::settings;
+use common::sidebar;
+use common::theme;
+use common::widgets;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant, SystemTime};
 use widgets::open_with_system;
 
+use common::i18n::Texts;
 use eframe::egui::{self, Vec2, ViewportCommand};
 pub use protocol::DocKind;
 use protocol::{Area, Edit, Loss, Object, PaneKind, Reply, Request, Slide};
@@ -70,7 +65,6 @@ use drawing::Drawing;
 use engine::Engine;
 use find::{Find, Page, Query};
 use formula::{FormulaDialog, FormulaEvent};
-pub use i18n::Texts;
 use input::Translator;
 use keytips::{Act, Level, Tips};
 use lock::FileLock;
@@ -113,11 +107,6 @@ fn extensions(kind: DocKind) -> &'static [&'static str] {
 }
 
 const IMAGE_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "gif", "svg", "bmp", "tif", "webp"];
-
-/// Where the program keeps backups.
-pub fn backup_dir() -> PathBuf {
-    engine_host::app_dir().join("backup")
-}
 
 enum State {
     Empty,
@@ -428,8 +417,8 @@ impl Editor {
         let locale = texts.locale().to_owned();
         let document_language = texts.get("document-language");
         let texts = match settings.language.is_empty() {
-            true => texts,
-            false => Texts::in_language(&settings.language, &locale),
+            true => messages::localized(texts),
+            false => messages::localized(Texts::in_language(&settings.language, &locale)),
         };
         let notes_visible = settings.notes;
         let session = Session::start(&backups);
@@ -3763,7 +3752,8 @@ impl Editor {
             self.send(&Request::Author { name });
         }
         if old.language != self.settings.language {
-            self.texts = Texts::in_language(&self.settings.language, &self.locale);
+            self.texts =
+                messages::localized(Texts::in_language(&self.settings.language, &self.locale));
             self.shortcuts = commands::shortcuts(&self.texts, self.kind);
             self.ribbon.forget_widths();
             // Holds a message in the old language.
@@ -4633,7 +4623,7 @@ mod tests {
             &ctx,
             DocKind::Slides,
             test_engine(),
-            Texts::new("en"),
+            messages::texts("en"),
             backups,
         );
         editor.state = State::Open((100, 100));
@@ -5121,7 +5111,7 @@ mod tests {
             &ctx,
             DocKind::Text,
             test_engine(),
-            Texts::new("en"),
+            messages::texts("en"),
             backups,
         );
         editor.run_gui(Gui::Quit);
@@ -5158,7 +5148,7 @@ mod tests {
             &ctx,
             DocKind::Slides,
             test_engine(),
-            Texts::new("en"),
+            messages::texts("en"),
             backups,
         );
         editor.state = State::Open((19_200, 10_800));

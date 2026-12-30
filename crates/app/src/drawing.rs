@@ -7,8 +7,8 @@
 use eframe::egui::Pos2;
 use protocol::{Area, Edit, MouseKind};
 
-use crate::input::{COMMAND, SHIFT};
 use crate::tiles::TWIPS_PER_POINT;
+use common::input::{COMMAND, SHIFT};
 
 /// How far the pointer must move before a click becomes a drag, in points.
 const DRAG_THRESHOLD: f32 = 4.0;

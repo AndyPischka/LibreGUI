@@ -2,7 +2,7 @@
 # This file is part of LibreGUI. You may use it under the terms of the
 # MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
-"""Writes crates/app/src/glyphs.rs: which of Microsoft's Fluent icons stands for
+"""Writes crates/common/src/glyphs.rs: which of Microsoft's Fluent icons stands for
 which command or menu. Run with the path of FluentSystemIcons-Regular.json."""
 import json
 import sys
@@ -462,5 +462,5 @@ out = """// SPDX-License-Identifier: MPL-2.0 OR LGPL-3.0-or-later
 
 pub const GLYPHS: &[(&str, char)] = &[
 """ + "\n".join(rows) + "\n];\n"
-open("crates/app/src/glyphs.rs", "w", encoding="utf-8", newline="\n").write(out)
+open("crates/common/src/glyphs.rs", "w", encoding="utf-8", newline="\n").write(out)
 print(len(rows), "icons; missing:", missing)

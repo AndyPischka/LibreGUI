@@ -9,7 +9,7 @@ mod common;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use app::programs::{Program, Start};
+use ::common::programs::{Program, Start};
 use common::*;
 use eframe::egui::{Event, Key, Modifiers, PointerButton, pos2, vec2};
 use egui_kittest::kittest::Queryable as _;

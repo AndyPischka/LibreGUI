@@ -5,19 +5,19 @@
 //! Around the ribbon and the page: title row with command search, navigation
 //! pane, status bar and context menu.
 
-use crate::keys;
-use crate::widgets::{focus_ring, icon_button};
+use common::keys;
+use common::widgets::{focus_ring, icon_button};
 use eframe::egui::{self, Key, Modifiers, RichText, Ui, WidgetInfo, vec2};
 use protocol::DocKind;
 
 use crate::commands::{self, Cmd};
 use crate::find::{Query, Search};
-use crate::i18n::Texts;
-use crate::icons;
 use crate::ribbon::{LAYOUTS, needs_slide_helper, slide_background_menu};
-use crate::settings::QUICK;
 use crate::state::Formatting;
 use crate::view::{ZOOM_MAX, ZOOM_MIN};
+use common::i18n::Texts;
+use common::icons;
+use common::settings::QUICK;
 
 /// The search field for commands.
 #[derive(Default)]
@@ -563,7 +563,7 @@ mod tests {
         let labels =
             ["show-start", "view-sorter", "view-normal", "view-notes"].map(|id| texts.get(id));
         let mut harness = Harness::builder()
-            .with_context_setup(crate::icons::install)
+            .with_context_setup(common::icons::install)
             .build_ui(|ui| {
                 status(ui, &texts, &format, Some((0, 1)), true, &mut zoom, &mut out);
             });

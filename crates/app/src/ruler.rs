@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::commands::Cmd;
 use crate::dialogs::Info;
-use crate::i18n::Texts;
+use common::i18n::Texts;
 
 const HEIGHT: f32 = 22.0;
 /// Twips per 1/100 mm, the unit of LibreOffice's measures.

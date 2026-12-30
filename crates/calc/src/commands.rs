@@ -6,8 +6,8 @@
 //! is the message with the command's id in `locales/`, the keys are its
 //! attribute `.keys`, the explanation its attribute `.hint`.
 
-use app::i18n::Texts;
-use app::keys::parse;
+use common::i18n::Texts;
+use common::keys::parse;
 use eframe::egui::{Key, Modifiers};
 
 use crate::forms::{self, Form};

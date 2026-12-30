@@ -10,10 +10,10 @@ use eframe::egui::{Key, Modifiers};
 use protocol::DocKind;
 use serde_json::{Value, json};
 
-use crate::i18n::Texts;
-use crate::keys::{self, parse};
-use crate::settings::Settings;
 use crate::slide_commands::SLIDE_COMMANDS;
+use common::i18n::Texts;
+use common::keys::{self, parse};
+use common::settings::Settings;
 
 /// What a command does.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -799,7 +799,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::keys::{consume_exact, key_text_for, next_size};
+    use common::keys::{consume_exact, key_text_for, next_size};
     use eframe::egui::{Event, InputState};
 
     #[test]

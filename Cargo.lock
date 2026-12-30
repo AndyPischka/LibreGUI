@@ -185,6 +185,7 @@ name = "app"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "common",
  "eframe",
  "egui_kittest",
  "engine-host",
@@ -532,7 +533,7 @@ checksum = "8f1fe948ff07f4bd06c30984e69f5b4899c516a3ef74f34df92a2df2ab535495"
 name = "calc"
 version = "0.1.0"
 dependencies = [
- "app",
+ "common",
  "eframe",
  "egui_kittest",
  "engine-host",
@@ -663,6 +664,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ec7c5eb7a16992b1904d76c517d170ab353b0e0b3d5a0c81a8a0cd1037893cf"
 dependencies = [
  "bytemuck",
+]
+
+[[package]]
+name = "common"
+version = "0.1.0"
+dependencies = [
+ "arboard",
+ "eframe",
+ "engine-host",
+ "fluent-bundle",
+ "libc",
+ "protocol",
+ "rfd",
+ "serde",
+ "serde_json",
+ "sys-locale",
+ "unic-langid",
+ "url",
 ]
 
 [[package]]
@@ -1679,6 +1698,7 @@ name = "impress"
 version = "0.1.0"
 dependencies = [
  "app",
+ "common",
  "eframe",
  "engine-host",
 ]
@@ -4419,6 +4439,7 @@ name = "writer"
 version = "0.1.0"
 dependencies = [
  "app",
+ "common",
  "eframe",
  "engine-host",
 ]

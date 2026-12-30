@@ -10,7 +10,8 @@ use std::collections::HashSet;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use app::{Pointer, Screen};
+use app::Pointer;
+use app::Screen;
 use common::*;
 use eframe::egui::{
     self, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, TextureId,

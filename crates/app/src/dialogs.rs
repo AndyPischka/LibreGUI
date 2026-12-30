@@ -7,17 +7,17 @@
 //! hand finds what it looks for. They have the keyboard while they are open:
 //! Enter is the highlighted button, Escape cancels.
 
-use crate::forms::{Answer, Shape, choice, color, field, list, modal, named, section, tabs};
-use crate::keys::SIZES;
+use common::forms::{Answer, Shape, choice, color, field, list, modal, named, section, tabs};
+use common::keys::SIZES;
 use eframe::egui::{self, Ui, Vec2};
 use protocol::{ClipboardFormat, Object};
 use serde::Deserialize;
 
 use crate::commands::Cmd;
-use crate::i18n::Texts;
 use crate::options;
-use crate::settings::Settings;
 use crate::state::{Effect, SlideInfo};
+use common::i18n::Texts;
+use common::settings::Settings;
 
 /// The formatting at the cursor, from the helper extension. Lengths are in
 /// 1/100 mm.

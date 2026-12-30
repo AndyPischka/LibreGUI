@@ -9,8 +9,10 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use app::programs::EngineProgram;
-use app::{DocKind, Editor, Texts};
+use ::common::i18n::Texts;
+use ::common::programs::EngineProgram;
+use app::DocKind;
+use app::Editor;
 use eframe::egui::{self, Key, Modifiers};
 use egui_kittest::Harness;
 

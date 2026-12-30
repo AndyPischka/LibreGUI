@@ -4,11 +4,11 @@
 
 //! The Options dialog, with its categories on the left as in Word.
 
-use crate::forms::{field, section};
+use common::forms::{field, section};
 use eframe::egui::{self, Ui};
 
-use crate::i18n::Texts;
-use crate::settings::{LANGUAGES, QUICK, Settings};
+use common::i18n::Texts;
+use common::settings::{LANGUAGES, QUICK, Settings};
 
 const CATEGORIES: [&str; 4] = [
     "options-general",

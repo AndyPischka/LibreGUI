@@ -13,13 +13,13 @@ use protocol::{Area, DocKind, Edit, MouseKind, Object, Request, TILE_PX, TileId}
 
 use crate::commands::Cmd;
 use crate::drawing::{self, Drawing, Pointer};
-use crate::engine::Engine;
-use crate::i18n::Texts;
-use crate::input::{COMMAND, SHIFT};
 use crate::objects::{self, Grip};
 use crate::panels;
 use crate::review::{self, Review};
 use crate::tiles::{self, Cache, TWIPS_PER_POINT};
+use common::engine::Engine;
+use common::i18n::Texts;
+use common::input::{COMMAND, SHIFT};
 
 pub const ZOOM_MIN: f32 = 0.25;
 pub const ZOOM_MAX: f32 = 4.0;

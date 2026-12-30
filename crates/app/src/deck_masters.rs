@@ -11,7 +11,7 @@ use eframe::egui::{self, Ui};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::i18n::Texts;
+use common::i18n::Texts;
 
 /// Seconds between one look at the document and the next.
 const REFRESH: f64 = 1.0;

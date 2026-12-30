@@ -7,8 +7,8 @@
 use eframe::egui::{self, Ui};
 
 use crate::commands::Cmd;
-use crate::i18n::Texts;
 use crate::state::Effect;
+use common::i18n::Texts;
 
 /// The Fluent key for a preset, or the generic label for an unknown one.
 pub fn effect_name(texts: &Texts, preset: &str) -> String {

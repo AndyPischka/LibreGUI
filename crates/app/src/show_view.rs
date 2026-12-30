@@ -13,13 +13,13 @@ use eframe::egui::{
 };
 use protocol::{Request, Slide};
 
-use crate::engine::Engine;
-use crate::i18n::Texts;
 use crate::show::{
     LayerGeometry, POINTER_IDLE_DELAY, Pointer, Screen, Show, SlideTiming, Step, Transition,
     TransitionGeometry, comb_strip_offset, geometry, presenter_clock_repaint_delay, visible_rects,
 };
 use crate::state::SlideInfo;
+use common::engine::Engine;
+use common::i18n::Texts;
 
 /// A missing reply must not block the single-request queue forever. The
 /// helper normally answers in about 0.1 s and has its own five-second timeout.

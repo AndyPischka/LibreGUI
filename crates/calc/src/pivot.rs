@@ -6,8 +6,8 @@
 //! the fields are put into the areas of the table. Every change is sent as the
 //! whole layout; the helper builds the table anew from it.
 
-use app::Texts;
-use app::forms::{self as dialogs, Answer, Shape, field, named};
+use common::forms::{self as dialogs, Answer, Shape, field, named};
+use common::i18n::Texts;
 use eframe::egui::{self, Sense, Ui};
 use serde_json::{Value, json};
 

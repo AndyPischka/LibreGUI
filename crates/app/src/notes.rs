@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, TextEdit, Ui};
 
-use crate::i18n::Texts;
+use common::i18n::Texts;
 
 /// Initial outer height of the notes panel, in points.
 pub(crate) const DEFAULT_HEIGHT: f32 = 90.0;

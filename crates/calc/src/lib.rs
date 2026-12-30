@@ -23,16 +23,16 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant, SystemTime};
 
-use app::Texts;
-use app::decks::Decks;
-use app::engine::Engine;
-use app::forms::{self as dialogs, Answer, Shape};
-use app::input::Translator;
-use app::lock::FileLock;
-use app::programs::{EngineProgram, Launcher, Program, Start};
-use app::recent::Recent;
-use app::settings::Settings;
-use app::widgets::{COLORS, rgb};
+use common::decks::Decks;
+use common::engine::Engine;
+use common::forms::{self as dialogs, Answer, Shape};
+use common::i18n::Texts;
+use common::input::Translator;
+use common::lock::FileLock;
+use common::programs::{EngineProgram, Launcher, Program, Start};
+use common::recent::Recent;
+use common::settings::Settings;
+use common::widgets::{COLORS, rgb};
 use eframe::egui::{self, Event, Key, Modifiers, Ui, ViewportCommand};
 use protocol::{CalcReply, CalcRequest, DocKind, Edit, Reply, Request, Sheet};
 use serde_json::{Map, Value, json};
@@ -300,8 +300,8 @@ impl SheetEditor {
         backups: PathBuf,
     ) -> Self {
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
-        app::theme::apply(ctx, false);
-        app::icons::install(ctx);
+        common::theme::apply(ctx, false);
+        common::icons::install(ctx);
         texts.extend(&LANGUAGES);
         let settings = Settings::load(backups.with_file_name("settings.json"));
         Self {
@@ -357,7 +357,7 @@ impl SheetEditor {
             pivot_closed: false,
             tab_colors: HashMap::new(),
             printing: None,
-            open_file: Box::new(app::widgets::open_with_system),
+            open_file: Box::new(common::widgets::open_with_system),
             launcher: None,
             values_until: None,
             settings,
@@ -911,7 +911,7 @@ impl SheetEditor {
             _ => false,
         };
         // Only presentations differ from Writer here.
-        if app::input::changes_content(&edit, DocKind::Text) && !looks {
+        if common::input::changes_content(&edit, DocKind::Text) && !looks {
             self.mark_changed();
         }
         // The engine does not say when these switches change.
@@ -1320,7 +1320,7 @@ impl SheetEditor {
             Own::FormulaBar => self.show_formula ^= true,
             Own::DarkMode => {
                 self.dark ^= true;
-                app::theme::apply(&self.ctx, self.dark);
+                common::theme::apply(&self.ctx, self.dark);
             }
             Own::Options => {
                 self.settings.reload();
@@ -1377,7 +1377,7 @@ impl SheetEditor {
             Own::FormatCells(tab) => self.ask("cell", &json!({}), Want::FormatCells(tab)),
             Own::FontStep { up } => {
                 let current = self.states.value("FontHeight").parse().unwrap_or(11.0);
-                let size = app::keys::next_size(current, up);
+                let size = common::keys::next_size(current, up);
                 self.perform(Act::font_size(&size.to_string()));
             }
             Own::InsertSheet => {
@@ -1732,13 +1732,13 @@ impl SheetEditor {
             };
             let name = self.texts.get(key);
             let entry = (icon, name.as_str());
-            if app::icons::menu_entry(ui, &self.texts, entry, None, false, possible).clicked() {
+            if common::icons::menu_entry(ui, &self.texts, entry, None, false, possible).clicked() {
                 out.push(act);
                 ui.close();
             }
         }
         let label = self.texts.get("sheet-color");
-        app::icons::submenu(ui, &self.texts, ("shading", &label), |ui| {
+        common::icons::submenu(ui, &self.texts, ("shading", &label), |ui| {
             let mut chosen = None;
             if ui.button(self.texts.get("no-color")).clicked() {
                 chosen = Some(-1);
@@ -1770,7 +1770,7 @@ impl SheetEditor {
         for hidden in self.sheets.iter().filter(|s| !s.visible) {
             let label = self.texts.with("sheet-show", "name", &hidden.name);
             let entry = ("view-normal", label.as_str());
-            if app::icons::menu_entry(ui, &self.texts, entry, None, false, true).clicked() {
+            if common::icons::menu_entry(ui, &self.texts, entry, None, false, true).clicked() {
                 let arguments = json!({"Name": hidden.name, "Visible": true});
                 out.push(Act::ask("sheet_show", arguments));
                 ui.close();
@@ -2057,7 +2057,7 @@ impl SheetEditor {
             self.functions_asked = true;
             self.ask("functions", &json!({}), Want::FunctionList);
         }
-        let deck = |id: &str, icon, key| app::sidebar::Deck {
+        let deck = |id: &str, icon, key| common::sidebar::Deck {
             id: id.to_owned(),
             icon,
             name: self.texts.get(key),
@@ -2070,7 +2070,7 @@ impl SheetEditor {
         let mut now = open.clone();
         let mut chosen = None;
         let busy = self.is_busy();
-        app::sidebar::show(ui, &self.texts, &decks, &mut now, |ui, id| {
+        common::sidebar::show(ui, &self.texts, &decks, &mut now, |ui, id| {
             ui.add_enabled_ui(!busy, |ui| match id {
                 "properties" => Draw {
                     texts: &self.texts,
@@ -2156,7 +2156,7 @@ impl SheetEditor {
 
     /// Draws the whole window into `ui`.
     pub fn show(&mut self, ui: &mut Ui) {
-        app::icons::set_menu_icons(ui.ctx(), self.settings.context_icons);
+        common::icons::set_menu_icons(ui.ctx(), self.settings.context_icons);
         let ctx = ui.ctx().clone();
         self.receive();
         if ctx.input(|i| i.viewport().close_requested()) && !self.closing && self.is_modified() {
@@ -2358,6 +2358,13 @@ mod tests {
             }
         }
         keys
+    }
+
+    #[test]
+    fn no_message_is_defined_twice() {
+        for (common, own) in common::i18n::LANGUAGES.iter().zip(LANGUAGES) {
+            common::i18n::check::defined_once(&[common.1, own.1]);
+        }
     }
 
     #[test]

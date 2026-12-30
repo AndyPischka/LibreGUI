@@ -10,7 +10,7 @@ name = "calc"
 path = "src/main.rs"
 
 [dependencies]
-app = { path = "../app" }
+common = { path = "../common" }
 eframe = { workspace = true }
 engine-host = { path = "../engine-host" }
 protocol = { path = "../protocol" }

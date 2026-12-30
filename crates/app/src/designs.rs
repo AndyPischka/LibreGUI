@@ -4,15 +4,15 @@
 
 //! Choice of an installed presentation design.
 
-use crate::forms::{Answer, Shape, modal};
-use crate::widgets::accent;
+use common::forms::{Answer, Shape, modal};
+use common::widgets::accent;
 use std::{io, path::Path};
 
 use eframe::egui::{
     self, ColorImage, FontId, Rect, Sense, Stroke, StrokeKind, TextureOptions, WidgetInfo, vec2,
 };
 
-use crate::i18n::Texts;
+use common::i18n::Texts;
 
 struct Design {
     file: String,

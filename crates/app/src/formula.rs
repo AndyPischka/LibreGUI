@@ -4,11 +4,11 @@
 
 //! App-owned StarMath source editor for real embedded LibreOffice Math objects.
 
-use crate::forms::{Answer, Shape, modal, named};
+use common::forms::{Answer, Shape, modal, named};
 use eframe::egui::{self, TextEdit};
 use serde::Deserialize;
 
-use crate::i18n::Texts;
+use common::i18n::Texts;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]

@@ -14,7 +14,7 @@ use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use app::programs::{Program, Start};
+use ::common::programs::{Program, Start};
 use common::*;
 use eframe::egui::{self, Event, ImeEvent, Key, Modifiers};
 use egui_kittest::kittest::{NodeT as _, Queryable};
