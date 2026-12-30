@@ -20,4 +20,4 @@ url = "2"
 fluent-bundle = "0.16"
 image = { version = "0.25", default-features = false, features = ["png"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
-egui_kittest = { version = "0.37", features = ["wgpu"] }
+egui_kittest = { version = "0.38", features = ["wgpu"] }
