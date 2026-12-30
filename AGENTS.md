@@ -77,7 +77,8 @@ changes you did not make.
 ## Workflow
 
 Work on a short-lived branch and open a pull request against `main`; it needs a
-green CI run. Commit subjects are imperative English sentences, as in `git log`.
+green CI run, except for changes to Markdown files alone, which start
+none. Commit subjects are imperative English sentences, as in `git log`.
 
 For a larger feature, first write a plan in `docs/plan/` and have it agreed on.
 When it is done, move lasting decisions into an ADR and delete the plan.
