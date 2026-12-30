@@ -5,7 +5,6 @@
 //! The window of a spreadsheet: files, commands, the conversation with the
 //! engine, and what surrounds the sheet.
 
-mod backup;
 mod commands;
 mod deck_functions;
 mod filter;
@@ -21,22 +20,24 @@ mod suggest;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::TryRecvError;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
-use app::Texts;
-use app::decks::Decks;
-use app::dialogs::{self, Answer, Shape};
-use app::engine::Engine;
-use app::input::Translator;
-use app::lock::FileLock;
-use app::recent::Recent;
-use app::ribbon::{COLORS, rgb};
-use app::settings::Settings;
+use common::backup::{self, Orphan, Schedule, Session};
+use common::decks::Decks;
+use common::engine::Engine;
+use common::file::{OpenFile, SaveCheck};
+use common::forms::{self as dialogs, Answer, Shape};
+use common::i18n::Texts;
+use common::input::Translator;
+use common::palette::Palette;
+use common::programs::{EngineProgram, Launcher, Program, Start};
+use common::recent::Recent;
+use common::settings::Settings;
+use common::widgets::{COLORS, rgb};
 use eframe::egui::{self, Event, Key, Modifiers, Ui, ViewportCommand};
 use protocol::{CalcReply, CalcRequest, DocKind, Edit, Reply, Request, Sheet};
 use serde_json::{Map, Value, json};
 
-use backup::{Orphan, Session};
 use commands::{Command, Own, Run, command};
 use deck_functions::FunctionsDeck;
 use filter::Popup;
@@ -53,8 +54,6 @@ const LANGUAGES: [(&str, &str); 2] = [
 /// The first one is the default.
 const SAVE_EXTENSIONS: [&str; 4] = ["ods", "xlsx", "xls", "csv"];
 const OPEN_EXTENSIONS: [&str; 8] = ["ods", "fods", "ots", "xlsx", "xlsm", "xls", "csv", "tsv"];
-/// Back up after this long without input, or after this long at all.
-const BACKUP: (f64, f64) = (2.0, 30.0);
 /// An engine that has not answered for this long is stuck in a dialog of
 /// LibreOffice and is started again.
 const STUCK: Duration = Duration::from_secs(90);
@@ -163,9 +162,6 @@ enum State {
     Failed(String),
 }
 
-/// Opens another window with a new workbook.
-pub type WindowOpener = Box<dyn FnMut() -> std::io::Result<()>>;
-
 /// What waits until unsaved changes have been dealt with.
 #[derive(Clone)]
 enum After {
@@ -189,13 +185,8 @@ enum Dialog {
 
 #[derive(Default)]
 struct File {
-    /// `None` until it has been saved once.
-    path: Option<PathBuf>,
-    /// Held while open; `None` if somebody else has it or while saving.
-    lock: Option<FileLock>,
-    read_only: bool,
-    /// As we loaded or wrote it.
-    seen: Option<(SystemTime, u64)>,
+    /// Path, lock and the state on disk.
+    disk: OpenFile,
     modified: bool,
     /// Comes from a backup, so LibreOffice takes it for unchanged.
     unsaved: bool,
@@ -204,19 +195,13 @@ struct File {
     changes: u64,
     requested: u64,
     backed_up: u64,
-    first_change: Option<f64>,
-    last_change: f64,
-}
-
-fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
-    let metadata = std::fs::metadata(path).ok()?;
-    Some((metadata.modified().ok()?, metadata.len()))
+    schedule: Schedule,
 }
 
 pub struct SheetEditor {
     ctx: egui::Context,
     texts: Texts,
-    program: PathBuf,
+    engine_program: EngineProgram,
     engine: Option<Engine>,
     state: State,
     doc: u32,
@@ -251,6 +236,7 @@ pub struct SheetEditor {
     show_formula: bool,
     dark: bool,
     ribbon: Ribbon,
+    palette: Palette,
     dialog: Option<Dialog>,
     popup: Option<Popup>,
     /// The entries of a validation and where they are shown.
@@ -275,8 +261,9 @@ pub struct SheetEditor {
     /// The PDF that is to be opened once it is written.
     printing: Option<PathBuf>,
     open_file: Box<dyn FnMut(&Path)>,
-    /// Opens windows for new workbooks. Without it they replace this one.
-    windows: Option<WindowOpener>,
+    /// Starts new windows and other programs. Without it a new workbook
+    /// replaces this one.
+    launcher: Option<Launcher>,
     /// Until when what is pasted is to be taken as values only.
     values_until: Option<f64>,
     settings: Settings,
@@ -292,19 +279,24 @@ pub struct SheetEditor {
 }
 
 impl SheetEditor {
-    /// `program` is the executable to start as the engine process, `backups`
-    /// the directory for backups.
-    pub fn new(ctx: &egui::Context, program: PathBuf, mut texts: Texts, backups: PathBuf) -> Self {
+    /// `engine` is the process to start as the engine, `backups` the
+    /// directory for backups.
+    pub fn new(
+        ctx: &egui::Context,
+        engine: EngineProgram,
+        mut texts: Texts,
+        backups: PathBuf,
+    ) -> Self {
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
-        app::theme::apply(ctx, false);
-        app::icons::install(ctx);
+        common::theme::apply(ctx, false);
+        common::icons::install(ctx);
         texts.extend(&LANGUAGES);
         let settings = Settings::load(backups.with_file_name("settings.json"));
         Self {
             ctx: ctx.clone(),
             shortcuts: commands::shortcuts(&texts),
             texts,
-            program,
+            engine_program: engine,
             engine: None,
             state: State::Empty,
             doc: 0,
@@ -314,11 +306,11 @@ impl SheetEditor {
             after_save: None,
             overwrite: None,
             question: None,
-            orphans: backup::orphans(&backups),
-            session: Session::start(&backups).ok(),
+            orphans: backup::orphans(&backups, "ods"),
+            session: Session::start(&backups, "ods").ok(),
             recovered: None,
             crashed_at: f64::NEG_INFINITY,
-            recent: Recent::load(backups.with_file_name("recent-sheets.txt")),
+            recent: Recent::of(Program::Calc, &backups),
             notice: None,
             closing: false,
             title: String::new(),
@@ -333,6 +325,7 @@ impl SheetEditor {
             focus_formula: false,
             show_formula: true,
             dark: false,
+            palette: Palette::default(),
             ribbon: Ribbon {
                 tab: 0,
                 left: 0,
@@ -353,8 +346,8 @@ impl SheetEditor {
             pivot_closed: false,
             tab_colors: HashMap::new(),
             printing: None,
-            open_file: Box::new(app::open_with_system),
-            windows: None,
+            open_file: Box::new(common::widgets::open_with_system),
+            launcher: None,
             values_until: None,
             settings,
             focused: false,
@@ -398,7 +391,7 @@ impl SheetEditor {
     }
 
     pub fn path(&self) -> Option<&Path> {
-        self.file.path.as_deref()
+        self.file.disk.path()
     }
 
     /// Such as "B2" or "A1:C4".
@@ -476,17 +469,18 @@ impl SheetEditor {
 
     // --- Files -----------------------------------------------------------
 
-    /// How to open another window, for new workbooks.
-    pub fn open_new_in(&mut self, windows: WindowOpener) {
-        self.windows = Some(windows);
+    /// How new windows and other programs are started. Without a launcher a
+    /// new workbook replaces this one.
+    pub fn open_programs_with(&mut self, launcher: Launcher) {
+        self.launcher = Some(launcher);
     }
 
     pub fn new_document(&mut self) {
         // A new workbook leaves the one shown alone, as in Excel.
         let vacant = matches!(self.state, State::Empty | State::Failed(_)) && !self.is_modified();
-        match self.windows.as_mut().filter(|_| !vacant) {
-            Some(open) => {
-                if let Err(error) = open() {
+        match self.launcher.as_mut().filter(|_| !vacant) {
+            Some(launch) => {
+                if let Err(error) = launch(Program::Calc, &Start::New) {
                     let error = error.to_string();
                     self.notice = Some(self.texts.with("new-window-failed", "detail", &error));
                 }
@@ -499,8 +493,39 @@ impl SheetEditor {
         self.request(After::Open(path));
     }
 
+    /// A file of another program is handed over, before any question about
+    /// unsaved changes: this window keeps its workbook. `false` when this
+    /// window shows it itself, or no launcher is installed.
+    fn route_to_program(&mut self, after: &After) -> bool {
+        let After::Open(path) = after else {
+            return false;
+        };
+        let Some(program) = Program::for_file(path) else {
+            return false;
+        };
+        if program == Program::Calc {
+            return false;
+        }
+        let Some(launch) = self.launcher.as_mut() else {
+            return false;
+        };
+        let start = Start::File(path.clone());
+        if let Err(error) = launch(program, &start) {
+            let detail = error.to_string();
+            let name = self.texts.get(program.text_key());
+            self.notice = Some(self.texts.with_all(
+                "program-missing",
+                &[("program", &name), ("detail", &detail)],
+            ));
+        }
+        true
+    }
+
     /// Asks about unsaved changes first.
     fn request(&mut self, after: After) {
+        if self.route_to_program(&after) {
+            return;
+        }
         if self.is_modified() && matches!(self.state, State::Open) {
             self.confirm = Some(after);
         } else {
@@ -509,6 +534,10 @@ impl SheetEditor {
     }
 
     fn go_on(&mut self, after: After) {
+        // The file dialog and a deferred action reach here directly.
+        if self.route_to_program(&after) {
+            return;
+        }
         match after {
             After::New => self.load(None, None),
             After::Open(path) => {
@@ -533,7 +562,7 @@ impl SheetEditor {
             }
             After::CloseWindow => {
                 self.forget_backups();
-                self.file.lock = None;
+                self.file.disk.release();
                 self.closing = true;
                 self.ctx.send_viewport_cmd(ViewportCommand::Close);
             }
@@ -562,14 +591,13 @@ impl SheetEditor {
     fn start(&mut self, source: Option<PathBuf>, path: Option<PathBuf>) {
         self.doc += 1;
         self.file = File {
-            seen: path.as_deref().and_then(stamp),
+            disk: OpenFile::acquire(path.as_deref()),
             ..File::default()
         };
         if let Some(path) = &path {
-            self.lock(path);
+            self.say_if_read_only();
             self.recent.add(path);
         }
-        self.file.path = path;
         self.saving = false;
         self.after_save = None;
         let zoom = self.grid.zoom;
@@ -588,7 +616,7 @@ impl SheetEditor {
         self.function_list = None;
         self.functions_asked = false;
         if self.engine.is_none() {
-            match Engine::start(&self.program, self.ctx.clone()) {
+            match Engine::start(&self.engine_program, self.ctx.clone()) {
                 Ok(engine) => {
                     self.engine = Some(engine);
                     let language = self.texts.get("document-language");
@@ -616,36 +644,32 @@ impl SheetEditor {
         self.state = State::Loading;
     }
 
-    /// Holds the file, or notes that somebody else does.
-    fn lock(&mut self, path: &Path) {
-        match FileLock::acquire(path) {
-            Ok(lock) => self.file.lock = Some(lock),
-            // Reported when loading it.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => {
-                self.file.read_only = true;
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                self.notice = Some(self.texts.with("opened-read-only", "name", &name));
-            }
+    /// Notes that somebody else has the file.
+    fn say_if_read_only(&mut self) {
+        if let Some(path) = self.file.disk.path()
+            && self.file.disk.is_read_only()
+        {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            self.notice = Some(self.texts.with("opened-read-only", "name", &name));
         }
     }
 
     fn save(&mut self) {
-        match self.file.path.clone() {
-            Some(path) if !self.file.read_only => self.save_to(path),
+        match self.file.disk.path().map(Path::to_path_buf) {
+            Some(path) if !self.file.disk.is_read_only() => self.save_to(path),
             _ => self.save_as(),
         }
     }
 
     fn name(&self) -> String {
-        match self.file.path.as_deref().and_then(Path::file_name) {
+        match self.file.disk.path().and_then(Path::file_name) {
             Some(name) => name.to_string_lossy().into_owned(),
             None => self.texts.get("untitled-sheet"),
         }
     }
 
     fn save_as(&mut self) {
-        let own = self.file.path.as_deref().and_then(Path::extension);
+        let own = self.file.disk.path().and_then(Path::extension);
         let own = own
             .and_then(|e| e.to_str())
             .unwrap_or_default()
@@ -682,21 +706,14 @@ impl SheetEditor {
             name.push(".ods");
             path.set_file_name(name);
         }
-        let own = self.path() == Some(&path);
-        let changed = stamp(&path).is_some_and(|now| Some(now) != self.file.seen);
-        if own && !self.file.read_only && changed {
-            self.overwrite = Some(path);
-            return;
-        }
-        let refused = if own && self.file.read_only {
-            Some("save-read-only")
-        } else if own {
-            self.file.lock = None;
-            None
-        } else if path.exists() && FileLock::acquire(&path).is_err() {
-            Some("save-in-use")
-        } else {
-            None
+        let refused = match self.file.disk.check_save(&path) {
+            SaveCheck::Ready => None,
+            SaveCheck::ChangedOnDisk => {
+                self.overwrite = Some(path);
+                return;
+            }
+            SaveCheck::ReadOnly => Some("save-read-only"),
+            SaveCheck::InUse => Some("save-in-use"),
         };
         if let Some(key) = refused {
             self.notice = Some(self.texts.get(key));
@@ -715,18 +732,14 @@ impl SheetEditor {
         if let Some(error) = error {
             self.after_save = None;
             self.file.modified = true;
-            if let Some(own) = self.file.path.clone() {
-                self.lock(&own);
-            }
+            self.file.disk.hold();
+            self.say_if_read_only();
             self.notice = Some(self.texts.with("save-failed", "detail", &error));
             return;
         }
-        self.file.lock = None;
-        self.file.read_only = false;
-        self.lock(&path);
-        self.file.seen = stamp(&path);
+        self.file.disk.saved(&path);
+        self.say_if_read_only();
         self.recent.add(&path);
-        self.file.path = Some(path);
         self.file.modified = false;
         self.file.unsaved = false;
         self.file.requested = self.file.changes;
@@ -776,8 +789,7 @@ impl SheetEditor {
         let time = self.ctx.input(|i| i.time);
         self.file.modified = true;
         self.file.changes += 1;
-        self.file.first_change.get_or_insert(time);
-        self.file.last_change = time;
+        self.file.schedule.changed(time);
     }
 
     fn back_up(&mut self) {
@@ -789,16 +801,15 @@ impl SheetEditor {
             return;
         }
         let time = self.ctx.input(|i| i.time);
-        let first = file.first_change.unwrap_or(time);
-        let wait = (file.last_change + BACKUP.0).min(first + BACKUP.1) - time;
+        let wait = file.schedule.wait(time);
         if wait > 0.0 {
             self.ctx
                 .request_repaint_after(Duration::from_secs_f64(wait));
             return;
         }
         file.requested = file.changes;
-        file.first_change = None;
-        session.remember(self.doc, file.path.as_deref());
+        file.schedule.taken();
+        session.remember(self.doc, file.disk.path());
         let request = Request::Backup {
             doc: self.doc,
             path: session.file(self.doc),
@@ -819,13 +830,13 @@ impl SheetEditor {
             }
             return;
         }
-        let path = self.file.path.clone();
+        let path = self.file.disk.path().map(Path::to_path_buf);
         let backup = self.session.as_ref().map(|session| session.file(self.doc));
         let backup = backup.filter(|file| file.exists());
         let backup = backup.or_else(|| self.recovered.as_ref().map(|o| o.file.clone()));
         let restored = backup.is_some();
         let lost = self.file.modified && self.file.changes > self.file.backed_up;
-        self.file.lock = None;
+        self.file.disk.release();
         self.start(backup.clone().or_else(|| path.clone()), path);
         if let Some(file) = backup {
             self.file.unsaved = true;
@@ -871,7 +882,7 @@ impl SheetEditor {
             _ => false,
         };
         // Only presentations differ from Writer here.
-        if app::input::changes_content(&edit, DocKind::Text) && !looks {
+        if common::input::changes_content(&edit, DocKind::Text) && !looks {
             self.mark_changed();
         }
         // The engine does not say when these switches change.
@@ -1009,7 +1020,8 @@ impl SheetEditor {
                 if error.is_some() {
                     // Tried again after the next pause.
                     self.file.requested = 0;
-                    self.file.last_change = self.ctx.input(|i| i.time);
+                    let time = self.ctx.input(|i| i.time);
+                    self.file.schedule.postpone(time);
                 } else if flushed {
                     // Without the flush the backup may lack the last input.
                     self.file.backed_up = self.file.backed_up.max(generation);
@@ -1192,6 +1204,30 @@ impl SheetEditor {
         }
     }
 
+    /// Name and state of the workbook, and at the right the command search.
+    fn title_row(&mut self, ui: &mut Ui, open: bool, out: &mut Vec<Act>) {
+        ui.horizontal(|ui| {
+            if open {
+                let status = self.texts.get(if self.file.disk.is_read_only() {
+                    "read-only"
+                } else if self.is_modified() {
+                    "unsaved"
+                } else {
+                    "saved"
+                });
+                ui.strong(self.name());
+                ui.label(egui::RichText::new(format!("– {status}")).weak());
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let texts = &self.texts;
+                let found = |query: &str| (commands::search(texts, query), Vec::new());
+                if let Some(id) = self.palette.show(ui, texts, found) {
+                    out.push(Act::Run(command(id)));
+                }
+            });
+        });
+    }
+
     // --- Commands --------------------------------------------------------
 
     fn perform(&mut self, act: Act) {
@@ -1280,8 +1316,9 @@ impl SheetEditor {
             Own::FormulaBar => self.show_formula ^= true,
             Own::DarkMode => {
                 self.dark ^= true;
-                app::theme::apply(&self.ctx, self.dark);
+                common::theme::apply(&self.ctx, self.dark);
             }
+            Own::CommandSearch => self.palette.focus = true,
             Own::Options => {
                 self.settings.reload();
                 self.dialog = Some(Dialog::Options(self.settings.context_icons, true));
@@ -1337,7 +1374,7 @@ impl SheetEditor {
             Own::FormatCells(tab) => self.ask("cell", &json!({}), Want::FormatCells(tab)),
             Own::FontStep { up } => {
                 let current = self.states.value("FontHeight").parse().unwrap_or(11.0);
-                let size = app::commands::next_size(current, up);
+                let size = common::keys::next_size(current, up);
                 self.perform(Act::font_size(&size.to_string()));
             }
             Own::InsertSheet => {
@@ -1692,13 +1729,13 @@ impl SheetEditor {
             };
             let name = self.texts.get(key);
             let entry = (icon, name.as_str());
-            if app::icons::menu_entry(ui, &self.texts, entry, None, false, possible).clicked() {
+            if common::icons::menu_entry(ui, &self.texts, entry, None, false, possible).clicked() {
                 out.push(act);
                 ui.close();
             }
         }
         let label = self.texts.get("sheet-color");
-        app::icons::submenu(ui, &self.texts, ("shading", &label), |ui| {
+        common::icons::submenu(ui, &self.texts, ("shading", &label), |ui| {
             let mut chosen = None;
             if ui.button(self.texts.get("no-color")).clicked() {
                 chosen = Some(-1);
@@ -1730,7 +1767,7 @@ impl SheetEditor {
         for hidden in self.sheets.iter().filter(|s| !s.visible) {
             let label = self.texts.with("sheet-show", "name", &hidden.name);
             let entry = ("view-normal", label.as_str());
-            if app::icons::menu_entry(ui, &self.texts, entry, None, false, true).clicked() {
+            if common::icons::menu_entry(ui, &self.texts, entry, None, false, true).clicked() {
                 let arguments = json!({"Name": hidden.name, "Visible": true});
                 out.push(Act::ask("sheet_show", arguments));
                 ui.close();
@@ -1855,9 +1892,9 @@ impl SheetEditor {
                     ui.checkbox(icons, label);
                 });
                 if answer == Some(Answer::Ok) {
-                    self.settings.reload();
-                    self.settings.context_icons = *icons;
-                    self.settings.save();
+                    let icons = *icons;
+                    self.settings
+                        .change(|settings| settings.context_icons = icons);
                 }
                 answer.is_none()
             }
@@ -1936,7 +1973,7 @@ impl SheetEditor {
                 match answer {
                     Answer::Ok => self.save_as(),
                     Answer::Extra => {
-                        self.file.seen = stamp(&path);
+                        self.file.disk.accept_disk();
                         self.save_to(path);
                     }
                     Answer::Cancel => self.after_save = None,
@@ -1956,6 +1993,7 @@ impl SheetEditor {
                     // The others are offered at the next start.
                     self.orphans.clear();
                     self.load(Some(orphan.file.clone()), orphan.original.clone());
+                    self.file.disk.restored_from(&orphan.file);
                     self.file.unsaved = true;
                     self.recovered = Some(orphan);
                 }
@@ -2017,7 +2055,7 @@ impl SheetEditor {
             self.functions_asked = true;
             self.ask("functions", &json!({}), Want::FunctionList);
         }
-        let deck = |id: &str, icon, key| app::sidebar::Deck {
+        let deck = |id: &str, icon, key| common::sidebar::Deck {
             id: id.to_owned(),
             icon,
             name: self.texts.get(key),
@@ -2030,7 +2068,7 @@ impl SheetEditor {
         let mut now = open.clone();
         let mut chosen = None;
         let busy = self.is_busy();
-        app::sidebar::show(ui, &self.texts, &decks, &mut now, |ui, id| {
+        common::sidebar::show(ui, &self.texts, &decks, &mut now, |ui, id| {
             ui.add_enabled_ui(!busy, |ui| match id {
                 "properties" => Draw {
                     texts: &self.texts,
@@ -2076,7 +2114,7 @@ impl SheetEditor {
             self.notice = Some(self.texts.get("extensions-save-first"));
             return;
         }
-        let path = self.file.path.clone();
+        let path = self.file.disk.path().map(Path::to_path_buf);
         self.engine = None;
         self.load(path.clone(), path);
     }
@@ -2116,7 +2154,7 @@ impl SheetEditor {
 
     /// Draws the whole window into `ui`.
     pub fn show(&mut self, ui: &mut Ui) {
-        app::icons::set_menu_icons(ui.ctx(), self.settings.context_icons);
+        common::icons::set_menu_icons(ui.ctx(), self.settings.context_icons);
         let ctx = ui.ctx().clone();
         self.receive();
         if ctx.input(|i| i.viewport().close_requested()) && !self.closing && self.is_modified() {
@@ -2151,6 +2189,7 @@ impl SheetEditor {
 
         let mut out = Vec::new();
         let open = matches!(self.state, State::Open);
+        egui::Panel::top("title").show(ui, |ui| self.title_row(ui, open, &mut out));
         egui::Panel::top("ribbon").show(ui, |ui| {
             let mut draw = Draw {
                 texts: &self.texts,
@@ -2256,7 +2295,8 @@ impl SheetEditor {
             self.sidebar_windows(&ctx);
         }
         let star = if self.is_modified() { "*" } else { "" };
-        let title = format!("{}{star} – LibreGUI Calc", self.name());
+        let program = self.texts.get("program-calc");
+        let title = format!("{}{star} – {program}", self.name());
         if title != self.title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
@@ -2285,6 +2325,27 @@ const CELL_MENU: [&str; 15] = [
 
 /// What the menu adds inside a PivotTable.
 const PIVOT_MENU: [&str; 4] = ["", "pivot-refresh", "pivot-delete", "pivot-fields"];
+
+impl common::window::Window for SheetEditor {
+    fn show(&mut self, ui: &mut Ui) {
+        SheetEditor::show(self, ui);
+    }
+
+    fn is_complete(&self) -> bool {
+        SheetEditor::is_complete(self)
+    }
+
+    fn describe(&self) -> String {
+        format!(
+            "error {:?}, notice {:?}, at {:?}, formula {:?}, complete {}",
+            self.error(),
+            self.notice(),
+            self.address(),
+            self.formula(),
+            self.is_complete(),
+        )
+    }
+}
 
 impl eframe::App for SheetEditor {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
@@ -2317,6 +2378,13 @@ mod tests {
             }
         }
         keys
+    }
+
+    #[test]
+    fn no_message_is_defined_twice() {
+        for (common, own) in common::i18n::LANGUAGES.iter().zip(LANGUAGES) {
+            common::i18n::check::defined_once(&[common.1, own.1]);
+        }
     }
 
     #[test]

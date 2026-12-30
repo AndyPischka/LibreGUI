@@ -8,8 +8,8 @@
 //! current cell; a double click on a name does the same. The data is the
 //! answer of "functions", shared with the dialog in `functions.rs`.
 
-use app::Texts;
-use app::dialogs::named;
+use common::forms::named;
+use common::i18n::Texts;
 use eframe::egui;
 
 use crate::functions::Function;

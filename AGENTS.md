@@ -12,21 +12,27 @@ cargo xtask format
 cargo xtask lint      # fmt check and clippy; the pre-commit hook
 cargo xtask test      # all tests; slow, needs LibreOffice
 cargo xtask check     # lint and test; what CI runs
-cargo run -p app -- testdata/sample.fodt
+cargo xtask dist      # release build of everything, collected in dist/
+cargo run -p writer -- testdata/sample.fodt
+cargo run -p impress
+cargo run -p calc
 ```
 
-A single test file: `cargo test -p app --test impress_panes`. Setup requirements
+A single test file: `cargo test -p impress --test impress_panes`. Setup requirements
 and testing strategy are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Map
 
 | Path | Contents |
 |---|---|
-| `crates/app` | The editor; `tests/` drives it against a real LibreOffice |
-| `crates/calc` | The spreadsheet (`cargo run -p calc`), built on `app` |
+| `crates/common` | What all three programs share |
+| `crates/editor` | The editor library of Writer and Impress |
+| `crates/writer`, `crates/impress` | The programs (`cargo run -p writer`, `cargo run -p impress`), on `editor`; their `tests/` drive them against a real LibreOffice |
+| `crates/calc` | The spreadsheet (`cargo run -p calc`), built on `common` |
 | `crates/engine-host` | Engine process, and the Python helper extension in `helper/` |
 | `crates/protocol` | Messages between the two |
 | `crates/lok`, `crates/lok-sys` | Safe wrapper and hand-written bindings |
+| `crates/test-support` | The harness of those tests |
 | `crates/xtask` | The commands above |
 | `docs/adr`, `docs/spec`, `docs/plan` | Decisions, interface specifications, plans |
 
@@ -36,8 +42,9 @@ Older specifications and plans are in German.
 
 - Code, comments, commit messages and new documentation are in English. The
   maintainer may write to you in German; answer in German then.
-- Every interface text exists in German and English, in `crates/app/locales/`.
-- Commands are defined once, in `crates/app/src/commands.rs`.
+- Every interface text exists in German and English, in `crates/common/locales/` (all programs), `crates/editor/locales/` or `crates/calc/locales/`.
+- Commands are defined once, in `crates/editor/src/commands.rs`; Impress's own in
+  `crates/impress/src/slide_commands.rs`.
 - The interface follows Microsoft Office: Word for Writer and for dialogs,
   PowerPoint for Impress, Excel (Microsoft 365) for Calc. Where Office has no
   model, follow LibreOffice. Do not copy Microsoft's texts.
@@ -64,9 +71,10 @@ Older specifications and plans are in German.
 
 ## Boundaries
 
-Editing, building and testing need no permission. Ask first before you:
+Editing, building, testing and committing to a branch other than `main` need no
+permission. Ask first before you:
 
-- commit, push or merge
+- commit to `main`, push or merge
 - add or replace a dependency
 - change license files, CI workflows, or the vision and goals in the READMEs
 - install anything globally or change system settings

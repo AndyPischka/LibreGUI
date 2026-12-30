@@ -6,8 +6,8 @@
 //! the helper, if any, and hands them to another when OK is pressed. The names
 //! of the fields are the names of the arguments in `libregui_calc.py`.
 
-use app::Texts;
-use app::dialogs::{Answer, Shape, field, modal};
+use common::forms::{Answer, Shape, field, modal};
+use common::i18n::Texts;
 use eframe::egui::{self, Ui};
 use serde_json::{Map, Value};
 

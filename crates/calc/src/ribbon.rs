@@ -6,14 +6,15 @@
 
 use std::path::PathBuf;
 
-use app::commands::hint;
-use app::i18n::Texts;
-use app::ribbon::{COLORS, Look, button, menu, rgb};
+use common::i18n::Texts;
+use common::keys::hint;
+use common::widgets::{COLORS, Look, button, menu, rgb};
 use eframe::egui::{self, Color32, Ui, Vec2, vec2};
 use protocol::DocKind;
 
+use crate::Act;
+use crate::States;
 use crate::commands::{Command, command};
-use crate::{Act, States};
 
 pub struct Tab {
     pub id: &'static str,
@@ -371,6 +372,25 @@ impl Ribbon {
     }
 }
 
+/// Tab and group a command stands in, as message ids.
+pub fn place(id: &str) -> (&'static str, &'static str) {
+    for tab in TABS {
+        for group in tab.groups {
+            let items = group.columns.iter().flat_map(|c| c.iter());
+            let holds = items.flat_map(|r| r.iter()).any(|item| match item {
+                Big(command) | Small(command) | Icon(command) => *command == id,
+                Menu(_, _, entries) => entries.contains(&id),
+                Color(..) | FontName | FontSize => false,
+            });
+            if holds {
+                return (tab.id, group.id);
+            }
+        }
+    }
+    let file = if FILE.contains(&id) { "tab-file" } else { "" };
+    (file, "")
+}
+
 /// The groups of the Start tab that the Properties deck of the sidebar shows.
 const PROPERTIES: [&str; 3] = ["group-font", "group-alignment", "group-number"];
 
@@ -413,7 +433,7 @@ impl Draw<'_> {
     fn group(&mut self, ui: &mut Ui, group: &Group) {
         ui.push_id(group.id, |ui| {
             ui.vertical(|ui| {
-                ui.horizontal_top(|ui| {
+                let columns = ui.horizontal_top(|ui| {
                     ui.set_min_height(76.0);
                     for column in group.columns {
                         ui.vertical(|ui| {
@@ -428,12 +448,29 @@ impl Draw<'_> {
                         });
                     }
                 });
-                ui.horizontal(|ui| {
-                    let name = egui::RichText::new(self.texts.get(group.id)).small();
-                    ui.weak(name);
-                    self.more(ui, group);
-                });
+                self.caption(ui, group, columns.response.rect.width());
             });
+        });
+    }
+
+    /// The name of a group in the middle below it, the button for its dialog
+    /// in the corner.
+    fn caption(&mut self, ui: &mut Ui, group: &Group, width: f32) {
+        const CORNER: f32 = 22.0;
+        let name = self.texts.get(group.id);
+        let font = egui::TextStyle::Small.resolve(ui.style());
+        let color = ui.visuals().weak_text_color();
+        let text = ui.painter().layout_no_wrap(name.clone(), font, color);
+        // The corner counts on both sides, so that the name stays in the middle.
+        let width = width.max(text.size().x + 2.0 * CORNER);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 18.0), egui::Sense::hover());
+        ui.put(
+            rect,
+            egui::Label::new(egui::RichText::new(name).small().weak()),
+        );
+        let corner = egui::Rect::from_min_max(rect.right_top() - egui::vec2(CORNER, 0.0), rect.max);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(corner), |ui| {
+            self.more(ui, group);
         });
     }
 
@@ -465,7 +502,7 @@ impl Draw<'_> {
                             }
                         }
                     });
-                app::dialogs::named(&combo.response, self.texts.get("font-label"));
+                common::forms::named(&combo.response, self.texts.get("font-label"));
             }
             FontSize => {
                 let current = self.states.value("FontHeight").to_owned();
@@ -479,7 +516,7 @@ impl Draw<'_> {
                             }
                         }
                     });
-                app::dialogs::named(&combo.response, self.texts.get("size-label"));
+                common::forms::named(&combo.response, self.texts.get("size-label"));
             }
             Color(id, name, argument) => self.colors(ui, id, name, argument),
         }
@@ -507,11 +544,11 @@ impl Draw<'_> {
     /// An entry of the menu of a right click on cells.
     pub fn context_entry(&mut self, ui: &mut Ui, id: &'static str) {
         let command = command(id);
-        let keys = app::commands::key_text_for(self.texts, id, DocKind::Text);
+        let keys = common::keys::key_text_for(self.texts, id, DocKind::Text);
         let name = self.texts.get(id);
         let entry = (icon(id), name.as_str());
         let (on, possible) = (self.is_on(command), self.is_possible(command));
-        if app::icons::menu_entry(ui, self.texts, entry, keys, on, possible).clicked() {
+        if common::icons::menu_entry(ui, self.texts, entry, keys, on, possible).clicked() {
             self.out.push(Act::Run(command));
             ui.close();
         }
@@ -519,7 +556,7 @@ impl Draw<'_> {
 
     pub fn entry(&mut self, ui: &mut Ui, id: &'static str) {
         let command = command(id);
-        let keys = app::commands::key_text_for(self.texts, id, DocKind::Text).unwrap_or_default();
+        let keys = common::keys::key_text_for(self.texts, id, DocKind::Text).unwrap_or_default();
         let entry = egui::Button::new(self.texts.get(id))
             .shortcut_text(keys)
             .selected(self.is_on(command));
@@ -543,7 +580,7 @@ impl Draw<'_> {
                         .stroke(egui::Stroke::new(1.0, Color32::from_gray(128)))
                         .min_size(Vec2::splat(18.0));
                     let swatch = ui.add(swatch);
-                    app::dialogs::named(&swatch, format!("#{color:06x}"));
+                    common::forms::named(&swatch, format!("#{color:06x}"));
                     if swatch.clicked() {
                         chosen = Some(color);
                     }

@@ -2,6 +2,9 @@
 
 [English](README.md) | Deutsch
 
+> **Hinweis:** LibreGUI ist ein rein exploratives Projekt, ein Versuch, um zu
+> sehen, was möglich ist. Mit Ecken, Kanten und Richtungswechseln ist zu rechnen.
+
 ## Projektvision
 
 **Vertraut wie Microsoft Office, frei wie LibreOffice, schnell und schlank.**
@@ -85,15 +88,20 @@ Windows.**
 ## Starten
 
 ```powershell
-cargo run -p app                          # neues Dokument
-cargo run -p app -- testdata/sample.fodt  # Dokument öffnen
-cargo run -p calc                         # neue Tabelle
-cargo run -p calc -- datei.ods            # Tabelle öffnen
+cargo run -p writer                          # neues Dokument
+cargo run -p writer -- testdata/sample.fodt  # Dokument öffnen
+cargo run -p impress                         # neue Präsentation
+cargo run -p calc                            # neue Tabelle
+cargo run -p calc -- datei.ods               # Tabelle öffnen
 ```
+
+`cargo xtask dist` baut die Release-Fassung und legt Writer, Impress, Calc, die
+Engine und die Lizenzen in `dist/` ab; von dort starten die Programme einander.
 
 Die Oberfläche folgt der Systemsprache (Deutsch oder Englisch); unter Datei →
 Optionen lässt sie sich festlegen; `LIBREGUI_LANG=en` ersetzt für den Start die
-Systemsprache. Texte: `crates/app/locales/`.
+Systemsprache. Texte: die Ordner `locales/` in `crates/common` und in den Crates
+darüber.
 
 ## Seitenleiste und Erweiterungen
 
@@ -230,7 +238,7 @@ Bildschirmfotos landen in `out/`.
 ## Calc
 
 Die Tabellenkalkulation ist ein eigenes Programm, aufgebaut wie Excel: Menüband,
-Bearbeitungsleiste, Raster und Blattregister. Sie ist neu und deshalb als
+Bearbeitungsleiste, Raster und Blattregister, oben rechts die Befehlssuche (Alt+Q). Sie ist neu und deshalb als
 Vorschau zu verstehen: Unter Windows hat sie die Abnahme von Hand bestanden,
 unter Linux und macOS ist sie noch nicht ausprobiert.
 
@@ -338,8 +346,9 @@ Rückmeldungen von LibreOffice. Das Dokument wird nicht gespeichert.
 | `lok` | Sichere Rust-API |
 | `engine-host` | Engine-Prozess, in dem LibreOffice läuft; Render-Testprogramm |
 | `protocol` | Nachrichten zwischen GUI und Engine |
-| `app` | Editor; startet sich selbst ein zweites Mal als Engine |
-| `calc` | Tabellenkalkulation; verwendet `app` als Bibliothek |
+| `writer`, `impress` | Die Programme für Textdokumente und Präsentationen |
+| `editor` | Editor-Bibliothek von Writer und Impress; startet die Programme und die Engine |
+| `calc` | Tabellenkalkulation; verwendet `common` |
 
 Die Header unter `crates/lok-sys/include` stammen aus
 `libreoffice-26.8.4.1` und stehen unter der MPL 2.0. 26.8 hat Einträge aus der
@@ -360,4 +369,4 @@ Lizenzen, damit das LibreOffice-Projekt ihn übernehmen kann.
 
 Ausnahmen: `crates/lok-sys`, abgeleitet aus den LibreOfficeKit-Headern, steht nur
 unter der MPL 2.0. Die mitgelieferte Schrift Fluent System Icons steht unter der
-[MIT-Lizenz](crates/app/assets/FluentSystemIcons-LICENSE).
+[MIT-Lizenz](crates/common/assets/FluentSystemIcons-LICENSE).

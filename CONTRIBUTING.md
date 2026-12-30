@@ -13,6 +13,7 @@ More people are more than welcome. LibreGUI complements LibreOffice; see the
    The packages used on Linux are listed in
    [the CI workflow](.github/workflows/ci.yml).
 3. Run `cargo xtask setup`, then `cargo xtask check`.
+4. `cargo xtask dist` collects a release build of all programs in `dist/`.
 
 ## Make a change
 
@@ -30,7 +31,7 @@ More people are more than welcome. LibreGUI complements LibreOffice; see the
 |---|---|---|
 | Unit tests | next to the code | No LibreOffice needed. |
 | Engine tests | `crates/engine-host/tests` | Real LibreOffice. |
-| Editor tests | `crates/app/tests` | The editor in `egui_kittest` with a real engine. Screenshots go to `out/`. |
+| Window tests | `crates/{writer,impress,calc}/tests` | The programs in `egui_kittest` with a real engine. Screenshots go to `out/`. |
 | User tests | [docs/test/nutzertest.md](docs/test/nutzertest.md) | By hand, with Word users. |
 
 LibreOffice is not mocked: the point of the tests is how it really behaves. Tests

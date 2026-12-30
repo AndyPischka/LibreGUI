@@ -1,0 +1,22 @@
+[package]
+name = "common"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+arboard = "3.7"
+eframe = { workspace = true }
+engine-host = { path = "../engine-host" }
+fluent-bundle.workspace = true
+protocol = { path = "../protocol" }
+rfd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sys-locale = "0.3"
+unic-langid = "0.9"
+url.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

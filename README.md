@@ -2,6 +2,9 @@
 
 English | [Deutsch](README.de.md)
 
+> **Note:** LibreGUI is purely an exploratory project, an experiment to see what
+> is possible. Expect rough edges and changes of direction.
+
 ## Project vision
 
 **Familiar like Microsoft Office, free like LibreOffice, fast and lean.**
@@ -97,15 +100,20 @@ built and tested on Windows.**
 ## Getting started
 
 ```powershell
-cargo run -p app                          # new document
-cargo run -p app -- testdata/sample.fodt  # open a document
-cargo run -p calc                         # new spreadsheet
-cargo run -p calc -- file.ods             # open a spreadsheet
+cargo run -p writer                          # new document
+cargo run -p writer -- testdata/sample.fodt  # open a document
+cargo run -p impress                         # new presentation
+cargo run -p calc                            # new spreadsheet
+cargo run -p calc -- file.ods                # open a spreadsheet
 ```
+
+`cargo xtask dist` builds the release and puts Writer, Impress, Calc, the engine
+and the licenses into `dist/`; the programs start each other from there.
 
 The interface follows the system language (German or English). You can fix it
 under File → Options; `LIBREGUI_LANG=en` overrides the system language for one
-run. Texts live in `crates/app/locales/`.
+run. Texts live in the `locales/` folders of `crates/common` and of the crates
+that build on it.
 
 ## Sidebar and extensions
 
@@ -221,7 +229,7 @@ Known limitations:
 ## Calc
 
 The spreadsheet is a program of its own, laid out like Excel: ribbon, formula bar,
-grid and sheet tabs. It is new, so treat it as a preview: it has passed the
+grid and sheet tabs, with command search (Alt+Q) at the top right. It is new, so treat it as a preview: it has passed the
 acceptance by hand on Windows, and has not been tried on Linux or macOS.
 
 It covers entry and selection, formatting, borders and number formats, cell styles
@@ -318,8 +326,9 @@ LibreOffice's callbacks. The document is not saved.
 | `lok` | Safe Rust API |
 | `engine-host` | Engine process in which LibreOffice runs; render test program |
 | `protocol` | Messages between GUI and engine |
-| `app` | Editor; launches itself a second time as the engine |
-| `calc` | Spreadsheet; uses `app` as a library |
+| `writer`, `impress` | The programs for text documents and presentations |
+| `editor` | Editor library of Writer and Impress; starts the programs and the engine |
+| `calc` | Spreadsheet; uses `common` |
 
 The headers under `crates/lok-sys/include` come from `libreoffice-26.8.4.1` and
 are licensed under the MPL 2.0. 26.8 removed entries from the middle of the
@@ -339,4 +348,4 @@ that the LibreOffice project can adopt it.
 
 Exceptions: `crates/lok-sys`, derived from the LibreOfficeKit headers, is MPL 2.0
 only. The bundled Fluent System Icons font is under the
-[MIT License](crates/app/assets/FluentSystemIcons-LICENSE).
+[MIT License](crates/common/assets/FluentSystemIcons-LICENSE).

@@ -2,7 +2,7 @@
 # This file is part of LibreGUI. You may use it under the terms of the
 # MPL 2.0 or the LGPL 3.0 or later, see the LICENSE files.
 
-# Ours come on top of the messages of `crates/app/locales`; the same name
+# Ours come on top of the messages of `crates/editor/locales`; the same name
 # replaces the message there, with all its attributes.
 
 # Commands

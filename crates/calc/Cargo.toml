@@ -6,19 +6,20 @@ publish.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "libregui-calc"
+name = "calc"
 path = "src/main.rs"
 
 [dependencies]
-app = { path = "../app" }
+common = { path = "../common" }
 eframe = { workspace = true }
 engine-host = { path = "../engine-host" }
 protocol = { path = "../protocol" }
-rfd = "0.17"
-serde_json = "1"
+rfd.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
-egui_kittest = { version = "0.37", features = ["wgpu"] }
-fluent-bundle = "0.16"
-image = { version = "0.25", default-features = false, features = ["png"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+egui_kittest.workspace = true
+fluent-bundle.workspace = true
+image.workspace = true
+test-support = { path = "../test-support" }
+zip.workspace = true

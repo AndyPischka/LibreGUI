@@ -181,27 +181,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "app"
-version = "0.1.0"
-dependencies = [
- "arboard",
- "eframe",
- "egui_kittest",
- "engine-host",
- "fluent-bundle",
- "image",
- "libc",
- "protocol",
- "rfd 0.18.0",
- "serde",
- "serde_json",
- "sys-locale",
- "unic-langid",
- "url",
- "zip",
-]
-
-[[package]]
 name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -532,15 +511,16 @@ checksum = "8f1fe948ff07f4bd06c30984e69f5b4899c516a3ef74f34df92a2df2ab535495"
 name = "calc"
 version = "0.1.0"
 dependencies = [
- "app",
+ "common",
  "eframe",
  "egui_kittest",
  "engine-host",
  "fluent-bundle",
  "image",
  "protocol",
- "rfd 0.17.2",
+ "rfd",
  "serde_json",
+ "test-support",
  "zip",
 ]
 
@@ -663,6 +643,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ec7c5eb7a16992b1904d76c517d170ab353b0e0b3d5a0c81a8a0cd1037893cf"
 dependencies = [
  "bytemuck",
+]
+
+[[package]]
+name = "common"
+version = "0.1.0"
+dependencies = [
+ "arboard",
+ "eframe",
+ "engine-host",
+ "fluent-bundle",
+ "libc",
+ "protocol",
+ "rfd",
+ "serde",
+ "serde_json",
+ "sys-locale",
+ "unic-langid",
+ "url",
 ]
 
 [[package]]
@@ -822,6 +820,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "editor"
+version = "0.1.0"
+dependencies = [
+ "arboard",
+ "common",
+ "eframe",
+ "egui_kittest",
+ "engine-host",
+ "fluent-bundle",
+ "libc",
+ "protocol",
+ "rfd",
+ "serde",
+ "serde_json",
+ "sys-locale",
+ "unic-langid",
+ "url",
+]
+
+[[package]]
 name = "eframe"
 version = "0.37.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -845,7 +863,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "pollster 1.0.3",
+ "pollster",
  "profiling",
  "raw-window-handle",
  "send_wrapper",
@@ -949,7 +967,7 @@ dependencies = [
  "image",
  "kittest",
  "log",
- "pollster 1.0.3",
+ "pollster",
  "serde",
  "toml",
  "wgpu",
@@ -1672,6 +1690,23 @@ dependencies = [
  "num-traits",
  "png 0.18.1",
  "tiff",
+]
+
+[[package]]
+name = "impress"
+version = "0.1.0"
+dependencies = [
+ "common",
+ "editor",
+ "eframe",
+ "egui_kittest",
+ "engine-host",
+ "image",
+ "protocol",
+ "serde",
+ "serde_json",
+ "test-support",
+ "zip",
 ]
 
 [[package]]
@@ -2705,12 +2740,6 @@ dependencies = [
 
 [[package]]
 name = "pollster"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f3a9f18d041e6d0e102a0a46750538147e5e8992d3b4873aaafee2520b00ce3"
-
-[[package]]
-name = "pollster"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e9b9cf600136f5b976fbc5727d58c26e1ecab8ee23088d44ef1c7af793550ab"
@@ -2905,33 +2934,6 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "rfd"
-version = "0.17.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20dafead71c16a34e1ff357ddefc8afc11e7d51d6d2b9fbd07eaa48e3e540220"
-dependencies = [
- "block2 0.6.2",
- "dispatch2",
- "js-sys",
- "libc",
- "log",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-core-foundation",
- "objc2-foundation 0.3.2",
- "percent-encoding",
- "pollster 0.4.0",
- "raw-window-handle",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "wayland-backend",
- "wayland-client",
- "wayland-protocols",
- "web-sys",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "rfd"
 version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c4b9d4857b10297ffb0f64cae711e983a7aeaee561848d56d429d3858bd8ed93"
@@ -2947,7 +2949,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-uniform-type-identifiers 0.3.2",
  "percent-encoding",
- "pollster 1.0.3",
+ "pollster",
  "raw-window-handle",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -3371,6 +3373,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "test-support"
+version = "0.1.0"
+dependencies = [
+ "common",
+ "eframe",
+ "egui_kittest",
+ "engine-host",
+ "image",
+ "zip",
 ]
 
 [[package]]
@@ -4437,6 +4451,21 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "writer"
+version = "0.1.0"
+dependencies = [
+ "common",
+ "editor",
+ "eframe",
+ "egui_kittest",
+ "engine-host",
+ "image",
+ "protocol",
+ "test-support",
+ "zip",
+]
 
 [[package]]
 name = "x11-dl"

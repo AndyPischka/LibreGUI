@@ -9,8 +9,8 @@
 
 use std::collections::HashMap;
 
-use app::i18n::Texts;
-use app::input::{COMMAND, SHIFT};
+use common::i18n::Texts;
+use common::input::{COMMAND, SHIFT};
 use eframe::egui::{
     self, Align2, Color32, ColorImage, CursorIcon, EventFilter, FontId, Id, Key, Pos2, Rect, Sense,
     Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2,
@@ -771,7 +771,7 @@ impl Grid {
             if let Some(button) = self.choice_rect(pane) {
                 painter.rect_filled(button, 2.0, ui.visuals().widgets.inactive.weak_bg_fill);
                 let color = ui.visuals().text_color();
-                app::icons::triangle(&painter, button.center(), 4.0, false, color);
+                common::icons::triangle(&painter, button.center(), 4.0, false, color);
             }
         }
         // The edge of the frozen part.

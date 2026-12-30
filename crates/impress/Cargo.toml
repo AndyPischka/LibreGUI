@@ -1,0 +1,25 @@
+[package]
+name = "impress"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "impress"
+path = "src/main.rs"
+
+[dependencies]
+editor = { path = "../editor" }
+common = { path = "../common" }
+eframe = { workspace = true }
+engine-host = { path = "../engine-host" }
+protocol = { path = "../protocol" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+image.workspace = true
+test-support = { path = "../test-support" }
+zip.workspace = true

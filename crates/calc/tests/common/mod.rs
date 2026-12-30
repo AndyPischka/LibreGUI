@@ -4,60 +4,39 @@
 
 //! Helpers for the tests that drive the window against a real LibreOffice,
 //! without showing it. Screenshots go to `out/`.
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 
-use std::fs;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use ::common::programs::EngineProgram;
 use calc::SheetEditor;
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2};
-use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
-pub type Gui<'a> = Harness<'a, Option<SheetEditor>>;
+pub use test_support::window as editor;
+pub use test_support::{event, installed, press, run_until, screenshot, text, xml};
 
-/// Whether LibreOffice is there. Every test begins with this question.
-pub fn installed() -> bool {
-    let installed = engine_host::program_dir().exists();
-    if !installed {
-        eprintln!("skipped: LibreOffice not found");
-    }
-    installed
-}
+pub type Gui<'a> = test_support::Gui<'a, SheetEditor>;
 
 /// An empty directory for the files of one test.
 pub fn temporary(name: &str) -> PathBuf {
-    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).unwrap();
-    directory
+    test_support::temporary(env!("CARGO_TARGET_TMPDIR"), name)
 }
 
 /// A window without a document.
 pub fn gui<'a>(backups: PathBuf, language: &'static str) -> Gui<'a> {
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1200.0, 760.0))
-        .wgpu()
-        .build_ui_state(
-            move |ui, editor: &mut Option<SheetEditor>| {
-                editor
-                    .get_or_insert_with(|| {
-                        SheetEditor::new(
-                            ui.ctx(),
-                            env!("CARGO_BIN_EXE_libregui-calc").into(),
-                            calc::texts(language),
-                            backups.clone(),
-                        )
-                    })
-                    .show(ui);
+    test_support::gui(egui::vec2(1200.0, 760.0), move |ctx| {
+        SheetEditor::new(
+            ctx,
+            EngineProgram {
+                path: env!("CARGO_BIN_EXE_calc").into(),
+                ignore_display_scaling: true,
             },
-            None,
-        );
-    harness.step();
-    harness
+            calc::texts(language),
+            backups.clone(),
+        )
+    })
 }
 
 /// A window with an empty document, and the directory of the test.
@@ -67,38 +46,6 @@ pub fn new_document<'a>(name: &str, language: &'static str) -> (PathBuf, Gui<'a>
     editor(&mut harness).new_document();
     ready(&mut harness);
     (files, harness)
-}
-
-pub fn editor<'h>(harness: &'h mut Gui<'_>) -> &'h mut SheetEditor {
-    harness.state_mut().as_mut().expect("created")
-}
-
-/// Draws until `done` is true.
-#[track_caller]
-pub fn run_until(
-    harness: &mut Gui<'_>,
-    what: &str,
-    mut done: impl FnMut(&mut SheetEditor) -> bool,
-) {
-    let start = Instant::now();
-    loop {
-        harness.step();
-        if done(editor(harness)) {
-            return;
-        }
-        if start.elapsed() > Duration::from_secs(60) {
-            let editor = editor(harness);
-            panic!(
-                "timed out: {what}, error {:?}, notice {:?}, at {:?}, formula {:?}, complete {}",
-                editor.error(),
-                editor.notice(),
-                editor.address(),
-                editor.formula(),
-                editor.is_complete(),
-            );
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
 }
 
 #[track_caller]
@@ -111,28 +58,7 @@ pub fn ready(harness: &mut Gui<'_>) {
 /// Lets LibreOffice work through queued input and repaint.
 #[track_caller]
 pub fn settle(harness: &mut Gui<'_>) {
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_millis(500) {
-        harness.step();
-        thread::sleep(Duration::from_millis(10));
-    }
-    run_until(harness, "painting", |editor| editor.is_complete());
-}
-
-pub fn event(harness: &mut Gui<'_>, event: Event) {
-    harness.event(event);
-    harness.step();
-}
-
-pub fn text(harness: &mut Gui<'_>, text: &str) {
-    for c in text.chars() {
-        event(harness, Event::Text(c.to_string()));
-    }
-}
-
-pub fn press(harness: &mut Gui<'_>, modifiers: Modifiers, key: Key) {
-    harness.key_press_modifiers(modifiers, key);
-    harness.step();
+    test_support::settle(harness, Duration::from_millis(500));
 }
 
 /// Moves to `cell` and types `content` with Enter.
@@ -241,24 +167,4 @@ pub fn save(harness: &mut Gui<'_>, path: &Path) {
         editor.path() == Some(path) && !editor.is_modified() && editor.is_complete()
     });
     assert_eq!(editor(harness).notice(), None);
-}
-
-/// A member of an ODS or XLSX file, such as "content.xml".
-pub fn xml(path: &Path, member: &str) -> String {
-    let mut archive = zip::ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
-    let mut xml = String::new();
-    archive
-        .by_name(member)
-        .unwrap()
-        .read_to_string(&mut xml)
-        .unwrap();
-    xml
-}
-
-/// Saves the window as `out/<name>`. Look at it: tests do not see ugliness.
-pub fn screenshot(harness: &mut Gui<'_>, name: &str) {
-    let image = harness.render().expect("render");
-    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../out");
-    fs::create_dir_all(&out).unwrap();
-    image.save(out.join(name)).unwrap();
 }

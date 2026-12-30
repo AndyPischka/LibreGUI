@@ -5,7 +5,7 @@
 //! The list behind a filter button. LibreOffice's own must never open: it
 //! would block the engine.
 
-use app::Texts;
+use common::i18n::Texts;
 use eframe::egui::{self, Pos2};
 use serde_json::{Value, json};
 
