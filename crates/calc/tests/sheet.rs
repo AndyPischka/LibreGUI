@@ -6,9 +6,10 @@
 
 mod common;
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::rc::Rc;
 
+use app::programs::{Program, Start};
 use common::*;
 use eframe::egui::{Event, Key, Modifiers, PointerButton, pos2, vec2};
 use egui_kittest::kittest::Queryable as _;
@@ -506,16 +507,16 @@ fn a_new_workbook_gets_a_window_of_its_own() {
         return;
     }
     let (_files, mut harness) = new_document("new-window", "de");
-    let opened = Rc::new(Cell::new(0));
-    let count = Rc::clone(&opened);
-    editor(&mut harness).open_new_in(Box::new(move || {
-        count.set(count.get() + 1);
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    let record = Rc::clone(&opened);
+    editor(&mut harness).open_programs_with(Box::new(move |program, start| {
+        record.borrow_mut().push((program, start.clone()));
         Ok(())
     }));
     put(&mut harness, "A1", "bleibt hier");
     editor(&mut harness).new_document();
     settle(&mut harness);
-    assert_eq!(opened.get(), 1);
+    assert_eq!(*opened.borrow(), [(Program::Calc, Start::New)]);
     go(&mut harness, "A1");
     assert_eq!(editor(&mut harness).formula(), "bleibt hier");
 }

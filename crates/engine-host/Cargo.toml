@@ -4,6 +4,7 @@ edition.workspace = true
 version.workspace = true
 publish.workspace = true
 license.workspace = true
+default-run = "engine-host"
 
 [dependencies]
 libc = "0.2"

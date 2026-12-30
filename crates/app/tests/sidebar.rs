@@ -181,7 +181,7 @@ fn a_transition_is_chosen_in_its_deck() {
     let data = temporary("sidebar-transitions-data");
     // SAFETY: tests run one at a time, and no engine of this test runs yet.
     unsafe { std::env::set_var("LIBREGUI_DATA", &data) };
-    let mut harness = gui(data.join("backups"), "en");
+    let mut harness = gui_slides(data.join("backups"), "en");
     editor(&mut harness).run("new-presentation");
     ready_slides(&mut harness, 1);
     editor(&mut harness).open_deck(Some("transitions"));
@@ -205,7 +205,7 @@ fn a_master_slide_is_applied_and_taken_back() {
     let path = data.join("masters.fodp");
     fs::create_dir_all(&data).unwrap();
     fs::copy(source, &path).unwrap();
-    let mut harness = gui(data.join("backups"), "en");
+    let mut harness = gui_slides(data.join("backups"), "en");
     editor(&mut harness).open(path.clone());
     ready_slides(&mut harness, 2);
     editor(&mut harness).open_deck(Some("masters"));

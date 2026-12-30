@@ -149,7 +149,7 @@ fn outline_shortcut_navigates_and_f6_traverses_both_new_panes() {
         return;
     }
     let files = temporary("impress-outline-pane");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     outline_presentation(&mut harness, true);
 
@@ -228,7 +228,7 @@ fn selection_pane_preserves_ids_visibility_zorder_and_reopen() {
         return;
     }
     let files = temporary("impress-selection-pane");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     outline_presentation(&mut harness, false);
     insert_rectangle(&mut harness);

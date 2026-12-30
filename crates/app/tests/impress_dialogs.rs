@@ -131,7 +131,7 @@ fn object_size_ribbon_dialog_changes_only_width() {
         return;
     }
     let files = temporary("impress-object-size-dialog");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     editor(&mut harness).run("layout-blank");
@@ -248,7 +248,7 @@ fn slide_footer_ribbon_dialog_applies_to_all_saved_slides() {
         return;
     }
     let files = temporary("impress-footer-dialog");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 2);
 
@@ -363,7 +363,7 @@ fn footer_fixed_and_automatic_date_and_page_number_survive_reopen() {
         return;
     }
     let files = temporary("impress-footer-date-number");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     presentation(&mut harness, 1);
 
     editor(&mut harness).run("slide-footer");
@@ -443,7 +443,7 @@ fn impress_link_dialog_inserts_an_independent_hyperlink_text_field() {
         return;
     }
     let files = temporary("impress-link-dialog");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     presentation(&mut harness, 1);
     editor(&mut harness).run("layout-blank");
     settle(&mut harness);

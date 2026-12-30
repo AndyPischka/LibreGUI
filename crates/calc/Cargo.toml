@@ -6,7 +6,7 @@ publish.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "libregui-calc"
+name = "calc"
 path = "src/main.rs"
 
 [dependencies]

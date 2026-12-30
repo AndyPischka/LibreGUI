@@ -43,7 +43,7 @@ fn impress_typing_latency() {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let files = temporary("impress-typing-latency");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     editor(&mut harness).set_backup_delay(1e9, 1e9);
     editor(&mut harness).new_presentation();
     ready_slides(&mut harness, 1);
@@ -182,7 +182,7 @@ fn write_hundred_slide_fodp(path: &Path) {
 /// Measures a fresh whole-app open, including engine startup and document load.
 /// The clock starts before `Editor::open`, never after the load has finished.
 fn measure_open(backups: PathBuf, path: &Path, label: &str, running_engine: bool) {
-    let mut harness = gui(backups.clone(), "de");
+    let mut harness = gui_slides(backups.clone(), "de");
     editor(&mut harness).set_backup_delay(1e9, 1e9);
     if running_engine {
         editor(&mut harness).new_presentation();
@@ -318,7 +318,7 @@ fn open_hundred_slide_formats() {
     // deliberately outside all timed opens. Dropping the harness closes the
     // engine and releases the file before the fresh ODP measurement begins.
     {
-        let mut harness = gui(files.join("normalization-backups"), "de");
+        let mut harness = gui_slides(files.join("normalization-backups"), "de");
         editor(&mut harness).set_backup_delay(1e9, 1e9);
         editor(&mut harness).open(fodp.clone());
         ready_slides(&mut harness, 100);
@@ -383,7 +383,7 @@ fn thumbnail_requests_are_deduplicated_and_timed() {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let files = temporary("impress-thumbnail-performance");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     two_slides(&mut harness);
     focus_document(&mut harness);
     press(&mut harness, Modifiers::NONE, Key::Tab);
@@ -454,7 +454,7 @@ fn preloaded_show_slide_changes_to_first_paint() {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let files = temporary("impress-show-performance");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     two_slides(&mut harness);
     press(&mut harness, Modifiers::NONE, Key::F5);
     run_until(&mut harness, "show starts", |editor| {

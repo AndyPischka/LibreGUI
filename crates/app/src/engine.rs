@@ -5,16 +5,16 @@
 //! The GUI's side of the engine process.
 
 use std::io::{self, BufReader};
-use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
+use engine_host::{ENGINE_FLAG, IGNORE_DISPLAY_SCALING_FLAG};
 use protocol::{Reply, Request};
 
-use crate::ENGINE_FLAG;
+use crate::programs::EngineProgram;
 
 pub struct Engine {
     child: Child,
@@ -24,15 +24,16 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Starts `program --engine`; `ctx` is woken for every reply.
-    pub fn start(program: &Path, ctx: egui::Context) -> io::Result<Self> {
+    /// Starts the engine program with `--engine`; `ctx` is woken for every
+    /// reply.
+    pub fn start(program: &EngineProgram, ctx: egui::Context) -> io::Result<Self> {
         let spawned = Instant::now();
         let errors = if cfg!(debug_assertions) || std::env::var_os("LIBREGUI_TRACE").is_some() {
             Stdio::inherit()
         } else {
             Stdio::null()
         };
-        let mut command = Command::new(program);
+        let mut command = Command::new(&program.path);
         // Without this variable LibreOffice before 26.8 turns spell checking
         // off. It takes the beginnings of language tags: these allow them all,
         // as later versions do by themselves.
@@ -40,8 +41,11 @@ impl Engine {
             let all: Vec<String> = ('a'..='z').map(String::from).collect();
             command.env("LOK_ALLOWLIST_LANGUAGES", all.join(" "));
         }
+        command.arg(ENGINE_FLAG);
+        if program.ignore_display_scaling {
+            command.arg(IGNORE_DISPLAY_SCALING_FLAG);
+        }
         let mut child = command
-            .arg(ENGINE_FLAG)
             // Asking the printers for their fonts takes many seconds.
             .env("SAL_DISABLE_PRINTERLIST", "1")
             .env("SAL_DISABLE_DEFAULTPRINTER", "1")

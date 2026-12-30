@@ -29,6 +29,7 @@ use app::dialogs::{self, Answer, Shape};
 use app::engine::Engine;
 use app::input::Translator;
 use app::lock::FileLock;
+use app::programs::{EngineProgram, Launcher, Program, Start};
 use app::recent::Recent;
 use app::ribbon::{COLORS, rgb};
 use app::settings::Settings;
@@ -163,9 +164,6 @@ enum State {
     Failed(String),
 }
 
-/// Opens another window with a new workbook.
-pub type WindowOpener = Box<dyn FnMut() -> std::io::Result<()>>;
-
 /// What waits until unsaved changes have been dealt with.
 #[derive(Clone)]
 enum After {
@@ -216,7 +214,7 @@ fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
 pub struct SheetEditor {
     ctx: egui::Context,
     texts: Texts,
-    program: PathBuf,
+    engine_program: EngineProgram,
     engine: Option<Engine>,
     state: State,
     doc: u32,
@@ -275,8 +273,9 @@ pub struct SheetEditor {
     /// The PDF that is to be opened once it is written.
     printing: Option<PathBuf>,
     open_file: Box<dyn FnMut(&Path)>,
-    /// Opens windows for new workbooks. Without it they replace this one.
-    windows: Option<WindowOpener>,
+    /// Starts new windows and other programs. Without it a new workbook
+    /// replaces this one.
+    launcher: Option<Launcher>,
     /// Until when what is pasted is to be taken as values only.
     values_until: Option<f64>,
     settings: Settings,
@@ -292,9 +291,14 @@ pub struct SheetEditor {
 }
 
 impl SheetEditor {
-    /// `program` is the executable to start as the engine process, `backups`
-    /// the directory for backups.
-    pub fn new(ctx: &egui::Context, program: PathBuf, mut texts: Texts, backups: PathBuf) -> Self {
+    /// `engine` is the process to start as the engine, `backups` the
+    /// directory for backups.
+    pub fn new(
+        ctx: &egui::Context,
+        engine: EngineProgram,
+        mut texts: Texts,
+        backups: PathBuf,
+    ) -> Self {
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
         app::theme::apply(ctx, false);
         app::icons::install(ctx);
@@ -304,7 +308,7 @@ impl SheetEditor {
             ctx: ctx.clone(),
             shortcuts: commands::shortcuts(&texts),
             texts,
-            program,
+            engine_program: engine,
             engine: None,
             state: State::Empty,
             doc: 0,
@@ -354,7 +358,7 @@ impl SheetEditor {
             tab_colors: HashMap::new(),
             printing: None,
             open_file: Box::new(app::open_with_system),
-            windows: None,
+            launcher: None,
             values_until: None,
             settings,
             focused: false,
@@ -476,17 +480,18 @@ impl SheetEditor {
 
     // --- Files -----------------------------------------------------------
 
-    /// How to open another window, for new workbooks.
-    pub fn open_new_in(&mut self, windows: WindowOpener) {
-        self.windows = Some(windows);
+    /// How new windows and other programs are started. Without a launcher a
+    /// new workbook replaces this one.
+    pub fn open_programs_with(&mut self, launcher: Launcher) {
+        self.launcher = Some(launcher);
     }
 
     pub fn new_document(&mut self) {
         // A new workbook leaves the one shown alone, as in Excel.
         let vacant = matches!(self.state, State::Empty | State::Failed(_)) && !self.is_modified();
-        match self.windows.as_mut().filter(|_| !vacant) {
-            Some(open) => {
-                if let Err(error) = open() {
+        match self.launcher.as_mut().filter(|_| !vacant) {
+            Some(launch) => {
+                if let Err(error) = launch(Program::Calc, &Start::New) {
                     let error = error.to_string();
                     self.notice = Some(self.texts.with("new-window-failed", "detail", &error));
                 }
@@ -499,8 +504,39 @@ impl SheetEditor {
         self.request(After::Open(path));
     }
 
+    /// A file of another program is handed over, before any question about
+    /// unsaved changes: this window keeps its workbook. `false` when this
+    /// window shows it itself, or no launcher is installed.
+    fn route_to_program(&mut self, after: &After) -> bool {
+        let After::Open(path) = after else {
+            return false;
+        };
+        let Some(program) = Program::for_file(path) else {
+            return false;
+        };
+        if program == Program::Calc {
+            return false;
+        }
+        let Some(launch) = self.launcher.as_mut() else {
+            return false;
+        };
+        let start = Start::File(path.clone());
+        if let Err(error) = launch(program, &start) {
+            let detail = error.to_string();
+            let name = self.texts.get(program.text_key());
+            self.notice = Some(self.texts.with_all(
+                "program-missing",
+                &[("program", &name), ("detail", &detail)],
+            ));
+        }
+        true
+    }
+
     /// Asks about unsaved changes first.
     fn request(&mut self, after: After) {
+        if self.route_to_program(&after) {
+            return;
+        }
         if self.is_modified() && matches!(self.state, State::Open) {
             self.confirm = Some(after);
         } else {
@@ -509,6 +545,10 @@ impl SheetEditor {
     }
 
     fn go_on(&mut self, after: After) {
+        // The file dialog and a deferred action reach here directly.
+        if self.route_to_program(&after) {
+            return;
+        }
         match after {
             After::New => self.load(None, None),
             After::Open(path) => {
@@ -588,7 +628,7 @@ impl SheetEditor {
         self.function_list = None;
         self.functions_asked = false;
         if self.engine.is_none() {
-            match Engine::start(&self.program, self.ctx.clone()) {
+            match Engine::start(&self.engine_program, self.ctx.clone()) {
                 Ok(engine) => {
                     self.engine = Some(engine);
                     let language = self.texts.get("document-language");
@@ -2256,7 +2296,8 @@ impl SheetEditor {
             self.sidebar_windows(&ctx);
         }
         let star = if self.is_modified() { "*" } else { "" };
-        let title = format!("{}{star} – LibreGUI Calc", self.name());
+        let program = self.texts.get("program-calc");
+        let title = format!("{}{star} – {program}", self.name());
         if title != self.title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;

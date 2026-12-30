@@ -14,7 +14,7 @@ use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use app::window::Start;
+use app::programs::{Program, Start};
 use common::*;
 use eframe::egui::{self, Event, ImeEvent, Key, Modifiers};
 use egui_kittest::kittest::{NodeT as _, Queryable};
@@ -710,8 +710,8 @@ fn a_new_document_gets_a_window_of_its_own() {
     let mut harness = gui(files.join("backups"), "de");
     let opened = Rc::new(RefCell::new(Vec::new()));
     let record = Rc::clone(&opened);
-    editor(&mut harness).open_new_in(Box::new(move |start| {
-        record.borrow_mut().push(start.clone());
+    editor(&mut harness).open_programs_with(Box::new(move |program, start| {
+        record.borrow_mut().push((program, start.clone()));
         Ok(())
     }));
 
@@ -726,9 +726,92 @@ fn a_new_document_gets_a_window_of_its_own() {
     editor(&mut harness).run("new");
     editor(&mut harness).run("new-presentation");
     settle(&mut harness);
-    assert_eq!(*opened.borrow(), [Start::Text, Start::Slides]);
+    assert_eq!(
+        *opened.borrow(),
+        [
+            (Program::Writer, Start::New),
+            (Program::Impress, Start::New)
+        ]
+    );
     // The document is neither replaced nor asked about.
     assert_eq!(editor(&mut harness).document_generation(), generation);
     assert!(editor(&mut harness).is_modified());
     assert!(harness.query_by_label("Nicht speichern").is_none());
+}
+
+#[test]
+fn another_kind_of_file_opens_in_its_program() {
+    if !installed() {
+        return;
+    }
+    let files = temporary("another-kind");
+    let mut harness = gui(files.join("backups"), "de");
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    let record = Rc::clone(&opened);
+    editor(&mut harness).open_programs_with(Box::new(move |program, start| {
+        record.borrow_mut().push((program, start.clone()));
+        Ok(())
+    }));
+    editor(&mut harness).new_document();
+    ready(&mut harness);
+    text(&mut harness, "Bleibt hier");
+    settle(&mut harness);
+    let generation = editor(&mut harness).document_generation();
+
+    // A presentation opens in Impress, without a question about the text.
+    let talk = files.join("talk.odp");
+    editor(&mut harness).open(talk.clone());
+    settle(&mut harness);
+    assert_eq!(*opened.borrow(), [(Program::Impress, Start::File(talk))]);
+    // The text is neither replaced nor asked about.
+    assert_eq!(editor(&mut harness).document_generation(), generation);
+    assert!(editor(&mut harness).is_modified());
+    assert!(harness.query_by_label("Nicht speichern").is_none());
+}
+
+#[test]
+fn a_missing_program_is_reported() {
+    // No LibreOffice is needed: the launcher fails before anything loads.
+    let files = temporary("missing-program");
+    let mut harness = gui(files.join("backups"), "de");
+    editor(&mut harness).open_programs_with(Box::new(|_, _| {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "not installed",
+        ))
+    }));
+    editor(&mut harness).open(files.join("talk.odp"));
+    // The notice is set when the launcher fails, before any frame.
+    harness.step();
+    let notice = editor(&mut harness).notice().expect("a notice").to_owned();
+    assert!(notice.contains("LibreGUI Impress"), "{notice}");
+}
+
+#[test]
+fn content_decides_over_the_extension() {
+    if !installed() {
+        return;
+    }
+    let files = temporary("content-decides");
+    // A presentation whose extension promises a text document.
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/two-masters.fodp");
+    let talk = files.join("talk.odt");
+    fs::copy(source, &talk).unwrap();
+    let mut harness = gui(files.join("backups"), "de");
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    let record = Rc::clone(&opened);
+    editor(&mut harness).open_programs_with(Box::new(move |program, start| {
+        record.borrow_mut().push((program, start.clone()));
+        Ok(())
+    }));
+    editor(&mut harness).open(talk.clone());
+    // Wait on the launcher, not on the window: this one is left empty.
+    let start = Instant::now();
+    while opened.borrow().is_empty() {
+        harness.step();
+        assert!(start.elapsed() < Duration::from_secs(60), "no handover");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(*opened.borrow(), [(Program::Impress, Start::File(talk))]);
+    assert_eq!(editor(&mut harness).path(), None);
 }

@@ -30,6 +30,7 @@ mod notes;
 mod objects;
 mod options;
 mod panels;
+pub mod programs;
 pub mod recent;
 mod review;
 pub mod ribbon;
@@ -46,14 +47,14 @@ pub mod theme;
 mod thumbnails;
 mod tiles;
 mod view;
-pub mod window;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::{self, Vec2, ViewportCommand};
-use protocol::{Area, DocKind, Edit, Loss, Object, PaneKind, Reply, Request, Slide};
+pub use protocol::DocKind;
+use protocol::{Area, Edit, Loss, Object, PaneKind, Reply, Request, Slide};
 
 use backup::{Orphan, Session};
 use commands::{Cmd, Command, Gui, Run, Shortcut, consume_exact};
@@ -68,6 +69,7 @@ use input::Translator;
 use keytips::{Act, Level, Tips};
 use lock::FileLock;
 use panels::{Navigation, Palette};
+use programs::{EngineProgram, Launcher, Program, Start};
 use recent::Recent;
 use review::Review;
 use ribbon::Ribbon;
@@ -84,7 +86,7 @@ use view::{Beside, View};
 pub use review::Comment;
 pub use thumbnails::ThumbnailMetric;
 
-pub const ENGINE_FLAG: &str = "--engine";
+pub use engine_host::ENGINE_FLAG;
 
 /// A second crash within this time is not answered with another restart.
 const CRASH_LOOP: f64 = 30.0;
@@ -95,15 +97,6 @@ const INPUT_PENDING: f64 = 0.5;
 const RULER_DELAY: f64 = 0.25;
 const TEXT_EXTENSIONS: &[&str] = &["odt", "docx", "doc", "rtf", "txt"];
 const SLIDE_EXTENSIONS: &[&str] = &["odp", "pptx", "ppt"];
-
-/// What a file holds, by its extension.
-fn kind_of(file: &Path) -> DocKind {
-    let extension = file.extension().map(|e| e.to_ascii_lowercase());
-    match extension.as_deref().and_then(|e| e.to_str()) {
-        Some("odp" | "fodp" | "pptx" | "ppt") => DocKind::Slides,
-        _ => DocKind::Text,
-    }
-}
 
 /// The formats a document can be saved in, the usual one first.
 fn extensions(kind: DocKind) -> &'static [&'static str] {
@@ -276,7 +269,7 @@ pub struct Editor {
     /// The system's, for the units and for new documents.
     locale: String,
     document_language: String,
-    program: PathBuf,
+    engine_program: EngineProgram,
     engine: Option<Engine>,
     state: State,
     /// Number of the current document in the protocol.
@@ -316,8 +309,9 @@ pub struct Editor {
     orphans: Vec<Orphan>,
     /// The orphan now open, kept until the document is saved or dropped.
     recovered: Option<Orphan>,
-    /// Opens windows for new documents. Without it they replace this one.
-    windows: Option<window::Opener>,
+    /// Starts new windows and other programs. Without it a new document
+    /// replaces this one.
+    launcher: Option<Launcher>,
     /// A recovered backup that a newer save has overtaken, kept until that file
     /// has opened.
     superseded: Option<Orphan>,
@@ -411,9 +405,15 @@ pub struct Editor {
 }
 
 impl Editor {
-    /// `program` is the executable to start as the engine process, `backups`
-    /// the directory for backups.
-    pub fn new(ctx: &egui::Context, program: PathBuf, texts: Texts, backups: PathBuf) -> Self {
+    /// `kind` is the document kind of this window, `engine` the process to
+    /// start as the engine, `backups` the directory for backups.
+    pub fn new(
+        ctx: &egui::Context,
+        kind: DocKind,
+        engine: EngineProgram,
+        texts: Texts,
+        backups: PathBuf,
+    ) -> Self {
         // Ctrl +/- zoom the document, not the whole user interface.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
         let settings = Settings::load(backups.with_file_name("settings.json"));
@@ -432,7 +432,7 @@ impl Editor {
         }
         Self {
             ctx: ctx.clone(),
-            shortcuts: commands::shortcuts(&texts, DocKind::Text),
+            shortcuts: commands::shortcuts(&texts, kind),
             format: Formatting {
                 dark: settings.dark,
                 ruler: settings.ruler,
@@ -472,11 +472,11 @@ impl Editor {
             texts,
             locale,
             document_language,
-            program,
+            engine_program: engine,
             engine: None,
             state: State::Empty,
             doc: 0,
-            kind: DocKind::Text,
+            kind,
             slides: Vec::new(),
             thumbnails: Thumbnails::default(),
             sorter: sorter::Sorter::default(),
@@ -499,12 +499,12 @@ impl Editor {
             orphans: backup::orphans(&backups),
             session: session.ok(),
             recovered: None,
-            windows: None,
+            launcher: None,
             superseded: None,
             backup_delay: (2.0, 30.0),
             notice: None,
             crashed_at: f64::NEG_INFINITY,
-            source: Source::Empty(DocKind::Text),
+            source: Source::Empty(kind),
             retried: false,
             closing: false,
             title: String::new(),
@@ -576,9 +576,10 @@ impl Editor {
         self.thumbnails.current
     }
 
-    /// How to open another window, for new documents.
-    pub fn open_new_in(&mut self, windows: window::Opener) {
-        self.windows = Some(windows);
+    /// How new windows and other programs are started. Without a launcher a
+    /// new document replaces this one.
+    pub fn open_programs_with(&mut self, launcher: Launcher) {
+        self.launcher = Some(launcher);
     }
 
     pub fn open(&mut self, path: PathBuf) {
@@ -931,6 +932,9 @@ impl Editor {
 
     fn request(&mut self, action: Action) {
         self.flush_notes();
+        if self.route_to_program(&action) {
+            return;
+        }
         if self.open_in_window(&action) {
             return;
         }
@@ -943,20 +947,54 @@ impl Editor {
         }
     }
 
+    /// The program this window belongs to.
+    fn program(&self) -> Program {
+        Program::for_kind(self.kind)
+    }
+
+    /// What belongs to another program is handed over, before any question
+    /// about unsaved changes: this window keeps its document. `false` when
+    /// this window shows it itself, or no launcher is installed.
+    fn route_to_program(&mut self, action: &Action) -> bool {
+        let (program, start) = match action {
+            Action::Open(path) => match Program::for_file(path) {
+                Some(program) if program != self.program() => (program, Start::File(path.clone())),
+                _ => return false,
+            },
+            Action::New(kind) if *kind != self.kind => (Program::for_kind(*kind), Start::New),
+            Action::NewDesign(name) if self.kind != DocKind::Slides => {
+                (Program::Impress, Start::Design(name.clone()))
+            }
+            _ => return false,
+        };
+        let Some(launch) = self.launcher.as_mut() else {
+            return false;
+        };
+        if let Err(error) = launch(program, &start) {
+            let detail = error.to_string();
+            let name = self.texts.get(program.text_key());
+            self.notice = Some(self.texts.with_all(
+                "program-missing",
+                &[("program", &name), ("detail", &detail)],
+            ));
+        }
+        true
+    }
+
     /// A new document leaves the one shown alone and gets a window of its own,
     /// as in Word. `false` if this window is the one to show it.
     fn open_in_window(&mut self, action: &Action) -> bool {
         let start = match action {
-            Action::New(DocKind::Text) => window::Start::Text,
-            Action::New(DocKind::Slides) => window::Start::Slides,
-            Action::NewDesign(name) => window::Start::Design(name.clone()),
+            Action::New(_) => Start::New,
+            Action::NewDesign(name) => Start::Design(name.clone()),
             _ => return false,
         };
         let vacant = matches!(self.state, State::Empty | State::Failed(_)) && !self.is_modified();
-        let Some(open) = self.windows.as_mut().filter(|_| !vacant) else {
+        let program = self.program();
+        let Some(launch) = self.launcher.as_mut().filter(|_| !vacant) else {
             return false;
         };
-        if let Err(error) = open(&start) {
+        if let Err(error) = launch(program, &start) {
             let error = error.to_string();
             self.notice = Some(self.texts.with("new-window-failed", "detail", &error));
         }
@@ -965,6 +1003,10 @@ impl Editor {
 
     fn perform(&mut self, action: Action) {
         self.flush_notes();
+        // The file dialog and a deferred action reach here directly.
+        if self.route_to_program(&action) {
+            return;
+        }
         match action {
             Action::New(kind) => self.load(Source::Empty(kind), None),
             Action::NewDesign(name) => self.load(Source::Design(name), None),
@@ -1090,10 +1132,13 @@ impl Editor {
         self.resume_part = None;
         self.printing = None;
         // Until LibreOffice has opened a file, its extension tells the kind.
+        // With a launcher, files of another program never reach this window.
         self.kind = match &source {
             Source::Empty(kind) => *kind,
             Source::Design(_) => DocKind::Slides,
-            Source::File(file) => kind_of(file),
+            Source::File(file) => Program::for_file(file)
+                .and_then(Program::kind)
+                .unwrap_or(self.kind),
         };
         self.shortcuts = commands::shortcuts(&self.texts, self.kind);
         self.slides.clear();
@@ -1105,7 +1150,7 @@ impl Editor {
         self.ruler.forget();
 
         if self.engine.is_none() {
-            match Engine::start(&self.program, self.ctx.clone()) {
+            match Engine::start(&self.engine_program, self.ctx.clone()) {
                 Ok(engine) => self.engine = Some(engine),
                 Err(e) => {
                     let detail = e.to_string();
@@ -1594,11 +1639,10 @@ impl Editor {
     }
 
     fn choose_file(&mut self) {
-        let extensions = [
-            "odt", "fodt", "docx", "doc", "rtf", "txt", "odp", "fodp", "pptx", "ppt",
-        ];
+        // The program's own types first, then all files.
+        let program = self.program();
         let chosen = rfd::FileDialog::new()
-            .add_filter(self.texts.get("filter-text"), &extensions)
+            .add_filter(self.texts.get(program.text_key()), program.extensions())
             .add_filter(self.texts.get("filter-all"), &["*"])
             .pick_file();
         // Unsaved changes have been dealt with before the dialog.
@@ -1762,6 +1806,27 @@ impl Editor {
                 pages,
                 part,
             } if doc == current => {
+                // The content decides over the extension: a document of
+                // another program is handed over, and this window is left
+                // empty. Late replies for it are dropped by the new number.
+                if kind != self.kind
+                    && self.launcher.is_some()
+                    && let Some(path) = self.document.path.clone()
+                {
+                    let program = Program::for_kind(kind);
+                    self.perform(Action::CloseDocument);
+                    let start = Start::File(path);
+                    let result = self.launcher.as_mut().expect("launcher")(program, &start);
+                    if let Err(error) = result {
+                        let detail = error.to_string();
+                        let name = self.texts.get(program.text_key());
+                        self.notice = Some(self.texts.with_all(
+                            "program-missing",
+                            &[("program", &name), ("detail", &detail)],
+                        ));
+                    }
+                    return;
+                }
                 // The recovery generation now exists; a later crash is new.
                 self.interrupted_save = None;
                 if let Some(orphan) = self.superseded.take() {
@@ -3212,10 +3277,13 @@ impl Editor {
             Gui::Search => self.palette.focus = true,
             Gui::ShowComments => self.format.comments ^= true,
             Gui::NewWindow => {
-                if let Ok(program) = std::env::current_exe()
-                    && let Err(error) = std::process::Command::new(program).spawn()
+                // A new window with a new document of this program's kind.
+                let program = self.program();
+                if let Some(launch) = self.launcher.as_mut()
+                    && let Err(error) = launch(program, &Start::New)
                 {
-                    self.notice = Some(error.to_string());
+                    let error = error.to_string();
+                    self.notice = Some(self.texts.with("new-window-failed", "detail", &error));
                 }
             }
             Gui::Options => self.dialog = Some(Dialog::options(&self.settings, 0)),
@@ -4513,11 +4581,12 @@ impl Editor {
         self.dialogs(&ctx);
         self.show_viewports(ui);
 
+        let program = self.texts.get(self.program().text_key());
         let title = if matches!(self.state, State::Empty) {
-            "LibreGUI".to_owned()
+            program
         } else {
             let mark = if self.is_modified() { "* " } else { "" };
-            format!("{mark}{} – LibreGUI", self.name())
+            format!("{mark}{} – {program}", self.name())
         };
         if title != self.title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
@@ -4557,13 +4626,25 @@ impl eframe::App for Editor {
 mod tests {
     use super::*;
 
+    fn test_engine() -> EngineProgram {
+        EngineProgram {
+            path: PathBuf::new(),
+            ignore_display_scaling: false,
+        }
+    }
+
     fn copy_editor(name: &str) -> Editor {
         let ctx = egui::Context::default();
         let backups =
             std::env::temp_dir().join(format!("libregui-copy-{name}-{}", std::process::id()));
-        let mut editor = Editor::new(&ctx, PathBuf::new(), Texts::new("en"), backups);
+        let mut editor = Editor::new(
+            &ctx,
+            DocKind::Slides,
+            test_engine(),
+            Texts::new("en"),
+            backups,
+        );
         editor.state = State::Open((100, 100));
-        editor.kind = DocKind::Slides;
         editor
     }
 
@@ -5044,7 +5125,13 @@ mod tests {
     fn quit_closes_the_window_when_no_changes_are_pending() {
         let ctx = egui::Context::default();
         let backups = std::env::temp_dir().join(format!("libregui-quit-{}", std::process::id()));
-        let mut editor = Editor::new(&ctx, PathBuf::new(), Texts::new("en"), backups);
+        let mut editor = Editor::new(
+            &ctx,
+            DocKind::Text,
+            test_engine(),
+            Texts::new("en"),
+            backups,
+        );
         editor.run_gui(Gui::Quit);
         assert!(editor.closing);
         assert!(editor.confirm.is_none());
@@ -5075,8 +5162,13 @@ mod tests {
         let ctx = egui::Context::default();
         let backups =
             std::env::temp_dir().join(format!("libregui-helper-missing-{}", std::process::id()));
-        let mut editor = Editor::new(&ctx, PathBuf::new(), Texts::new("en"), backups);
-        editor.kind = DocKind::Slides;
+        let mut editor = Editor::new(
+            &ctx,
+            DocKind::Slides,
+            test_engine(),
+            Texts::new("en"),
+            backups,
+        );
         editor.state = State::Open((19_200, 10_800));
         editor.slides.push(Slide {
             name: "Slide 1".into(),

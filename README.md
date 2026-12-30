@@ -97,10 +97,11 @@ built and tested on Windows.**
 ## Getting started
 
 ```powershell
-cargo run -p app                          # new document
-cargo run -p app -- testdata/sample.fodt  # open a document
-cargo run -p calc                         # new spreadsheet
-cargo run -p calc -- file.ods             # open a spreadsheet
+cargo run -p writer                          # new document
+cargo run -p writer -- testdata/sample.fodt  # open a document
+cargo run -p impress                         # new presentation
+cargo run -p calc                            # new spreadsheet
+cargo run -p calc -- file.ods                # open a spreadsheet
 ```
 
 The interface follows the system language (German or English). You can fix it
@@ -318,7 +319,8 @@ LibreOffice's callbacks. The document is not saved.
 | `lok` | Safe Rust API |
 | `engine-host` | Engine process in which LibreOffice runs; render test program |
 | `protocol` | Messages between GUI and engine |
-| `app` | Editor; launches itself a second time as the engine |
+| `writer`, `impress` | The programs for text documents and presentations |
+| `app` | Editor library of Writer and Impress; starts the programs and the engine |
 | `calc` | Spreadsheet; uses `app` as a library |
 
 The headers under `crates/lok-sys/include` come from `libreoffice-26.8.4.1` and

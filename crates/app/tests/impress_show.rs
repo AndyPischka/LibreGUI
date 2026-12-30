@@ -134,7 +134,7 @@ fn show_skips_hidden_slides_and_returns_to_the_last_shown_slide() {
         return;
     }
     let files = temporary("impress-show");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     presentation(&mut harness, 3);
 
     select_slide(&mut harness, 2);
@@ -242,7 +242,7 @@ fn presenter_view_captures_notes_and_a_running_clock_in_the_embedded_viewport() 
     const NOTES: &str = "Presenter notes for the first slide";
 
     let files = temporary("impress-presenter");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     presentation(&mut harness, 3);
     for (number, title) in ["Current slide", "Hidden slide", "Next slide"]
         .into_iter()
@@ -341,7 +341,7 @@ fn complete_input_mapping_reaches_the_running_show() {
         return;
     }
     let files = temporary("impress-show-input-mapping");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     presentation(&mut harness, 4);
     press(&mut harness, Modifiers::NONE, Key::F5);
     run_until(&mut harness, "input mapping show", |editor| {
@@ -445,7 +445,7 @@ fn engine_crash_keeps_cached_show_until_it_closes_then_restarts() {
         return;
     }
     let files = temporary("impress-show-engine-crash");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     presentation(&mut harness, 2);
     press(&mut harness, Modifiers::NONE, Key::F5);
     run_until(&mut harness, "show and both pictures ready", |editor| {
@@ -483,7 +483,7 @@ fn interrupted_save_during_show_restarts_only_after_it_closes() {
         return;
     }
     let files = temporary("impress-show-interrupted-save");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     editor(&mut harness).set_backup_delay(PAUSE, 1e6);
     presentation(&mut harness, 2);
     run_until(&mut harness, "show backup", |editor| editor.is_backed_up());
@@ -545,7 +545,7 @@ fn animated_slide_show_reports_the_final_state_fallback() {
         return;
     }
     let files = temporary("impress-show-animation-notice");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     presentation(&mut harness, 1);
     editor(&mut harness).run("layout-blank");
     settle(&mut harness);
@@ -580,7 +580,7 @@ fn non_default_transition_paints_both_real_slide_textures_with_push_geometry() {
         return;
     }
     let files = temporary("impress-show-transition-painting");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     presentation(&mut harness, 2);
 
     // The transition belongs to the slide being entered, not the slide left.
@@ -673,7 +673,7 @@ fn automatic_advance_dialog_metadata_and_timer_reach_the_next_slide() {
         return;
     }
     let files = temporary("impress-show-automatic-advance");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     presentation(&mut harness, 2);
     select_slide(&mut harness, 1);
 

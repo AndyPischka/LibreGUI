@@ -87,7 +87,7 @@ fn formula_shortcut_insert_edit_save_and_reopen_real_math() {
         return;
     }
     let files = temporary("impress-formula");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     editor(&mut harness).new_presentation();
     ready_slides(&mut harness, 1);
@@ -223,7 +223,7 @@ fn formula_pptx_export_has_omml_and_reimport_limit_is_explicit() {
         return;
     }
     let files = temporary("impress-formula-pptx");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     editor(&mut harness).new_presentation();
     ready_slides(&mut harness, 1);

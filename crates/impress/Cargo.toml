@@ -1,0 +1,15 @@
+[package]
+name = "impress"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "impress"
+path = "src/main.rs"
+
+[dependencies]
+app = { path = "../app" }
+eframe = { workspace = true }
+engine-host = { path = "../engine-host" }

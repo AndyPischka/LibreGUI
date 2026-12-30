@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use app::programs::EngineProgram;
 use calc::SheetEditor;
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2};
 use egui_kittest::Harness;
@@ -47,7 +48,10 @@ pub fn gui<'a>(backups: PathBuf, language: &'static str) -> Gui<'a> {
                     .get_or_insert_with(|| {
                         SheetEditor::new(
                             ui.ctx(),
-                            env!("CARGO_BIN_EXE_libregui-calc").into(),
+                            EngineProgram {
+                                path: env!("CARGO_BIN_EXE_calc").into(),
+                                ignore_display_scaling: true,
+                            },
                             calc::texts(language),
                             backups.clone(),
                         )

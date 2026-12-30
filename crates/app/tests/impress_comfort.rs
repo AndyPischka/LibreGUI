@@ -27,7 +27,7 @@ fn key(harness: &mut Gui<'_>, modifiers: Modifiers, key: Key) {
 
 fn presentation(name: &str) -> (std::path::PathBuf, Gui<'static>) {
     let files = temporary(name);
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(WIDTH, 760.0));
     new_presentation(&mut harness);
     (files, harness)

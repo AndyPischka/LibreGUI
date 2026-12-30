@@ -57,6 +57,25 @@ enum Input {
     Closed,
 }
 
+/// The flag that asks a program to serve as the engine process.
+pub const ENGINE_FLAG: &str = "--engine";
+/// Calc draws as on a screen of 96 DPI (ADR 0006); only its engine gets it.
+pub const IGNORE_DISPLAY_SCALING_FLAG: &str = "--ignore-display-scaling";
+
+/// Serves as the engine when the command line asks for it and never returns
+/// then; without the flag, returns at once. `--ignore-display-scaling` is
+/// applied before LibreOffice is loaded.
+pub fn serve_if_asked() {
+    let mut arguments = std::env::args_os().skip(1);
+    if arguments.next().as_deref() != Some(std::ffi::OsStr::new(ENGINE_FLAG)) {
+        return;
+    }
+    if arguments.any(|argument| argument == IGNORE_DISPLAY_SCALING_FLAG) {
+        ignore_display_scaling();
+    }
+    serve();
+}
+
 /// Serves until the GUI closes stdin, then ends the process.
 pub fn serve() -> ! {
     let code = match run() {

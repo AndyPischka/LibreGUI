@@ -318,7 +318,7 @@ fn thumbnail_menu_triggers_every_offered_safe_entry() {
         return;
     }
     let files = temporary("impress-context-thumbnail");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness);
 
@@ -473,7 +473,7 @@ fn empty_draw_page_menu_contains_the_planned_slide_entries() {
         return;
     }
     let files = temporary("impress-context-page");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     blank_presentation(&mut harness);
     let (width, height) = editor(&mut harness).document_size().expect("slide size");
@@ -493,7 +493,7 @@ fn draw_shape_menu_contains_the_planned_object_entries() {
         return;
     }
     let files = temporary("impress-context-shape");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     blank_presentation(&mut harness);
     let object = insert_rectangle(&mut harness);
@@ -526,7 +526,7 @@ fn draw_text_menu_contains_the_available_planned_text_entries() {
         return;
     }
     let files = temporary("impress-context-text");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     blank_presentation(&mut harness);
     let object = insert_text(&mut harness);
@@ -549,7 +549,7 @@ fn misspelling_offers_and_applies_a_real_suggestion() {
         return;
     }
     let files = temporary("impress-context-spelling");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     blank_presentation(&mut harness);
     editor(&mut harness).run("text-box");
@@ -610,7 +610,7 @@ fn graphic_menu_contains_the_planned_picture_entries_when_insertion_is_supported
         return;
     }
     let files = temporary("impress-context-graphic");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     blank_presentation(&mut harness);
     let png = files.join("context-picture.png");
@@ -650,7 +650,7 @@ fn table_menu_contains_the_writer_table_entries_with_an_enabled_cell_cursor() {
         return;
     }
     let files = temporary("impress-context-table");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     blank_presentation(&mut harness);
     let table = insert_table(&mut harness);
@@ -695,7 +695,7 @@ fn shift_f10_opens_the_focused_document_and_thumbnail_menus() {
         return;
     }
     let files = temporary("impress-context-keyboard");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     blank_presentation(&mut harness);
     insert_rectangle(&mut harness);

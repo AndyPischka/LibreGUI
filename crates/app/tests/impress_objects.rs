@@ -317,7 +317,7 @@ fn thumbnail_multiselect_and_sorter_drag_preserve_slide_identity() {
         return;
     }
     let files = temporary("impress-slide-mouse-order");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 4);
 
@@ -474,7 +474,7 @@ fn thumbnail_page_keys_navigate_and_document_page_keys_still_work() {
         return;
     }
     let files = temporary("impress-thumbnail-page-keys");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 3);
     click_label(&mut harness, "Folie 3", Modifiers::NONE);
@@ -504,7 +504,7 @@ fn rectangle_mouse_geometry_rotation_and_text_passthrough_survive_save() {
         return;
     }
     let files = temporary("impress-object-mouse-geometry");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     editor(&mut harness).run("layout-blank");
@@ -710,7 +710,7 @@ fn object_duplicate_writes_two_shapes() {
         return;
     }
     let files = temporary("impress-object-duplicate");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     editor(&mut harness).run("layout-blank");
@@ -735,7 +735,7 @@ fn format_copy_and_paste_preserve_target_content_and_survive_reopen() {
         return;
     }
     let files = temporary("impress-format-copy");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     editor(&mut harness).run("layout-blank");
@@ -847,7 +847,7 @@ fn table_delete_guards_require_a_cell_cursor_before_row_and_column_edits() {
         return;
     }
     let files = temporary("impress-table-cell-cursor");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     editor(&mut harness).run("layout-blank");
@@ -908,7 +908,7 @@ fn ctrl_shift_j_restores_the_last_ungrouped_members_after_save_and_reopen() {
         return;
     }
     let files = temporary("impress-restore-group");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     editor(&mut harness).run("layout-blank");
@@ -1059,7 +1059,7 @@ fn paste_contents_dialog_pastes_native_drawing_and_png_and_cancel_is_clean() {
         return;
     }
     let files = temporary("impress-paste-contents");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     editor(&mut harness).run("layout-blank");
@@ -1282,7 +1282,7 @@ fn typing_during_copy_remains_modified_and_saved() {
         return;
     }
     let files = temporary("impress-copy-newer-edit");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     editor(&mut harness).run("layout-blank");
@@ -1336,7 +1336,7 @@ fn ctrl_drag_duplicates_the_shape_at_the_requested_position() {
         return;
     }
     let files = temporary("impress-ctrl-drag-duplicate");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     editor(&mut harness).run("layout-blank");
@@ -1380,7 +1380,7 @@ fn arrange_commands_change_the_saved_z_order() {
         return;
     }
     let files = temporary("impress-arrange-order");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     editor(&mut harness).run("layout-blank");
@@ -1453,7 +1453,7 @@ fn alignment_and_distribution_have_saved_geometric_effects() {
         return;
     }
     let files = temporary("impress-align-distribute");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     editor(&mut harness).run("layout-blank");
@@ -1578,7 +1578,7 @@ fn horizontal_and_vertical_flips_save_mirror_flags() {
         return;
     }
     let files = temporary("impress-flips");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     editor(&mut harness).run("layout-blank");
@@ -1631,7 +1631,7 @@ fn picture_format_changes_saved_size_transparency_and_z_order() {
         return;
     }
     let files = temporary("impress-picture-format");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     editor(&mut harness).run("layout-blank");
@@ -1701,7 +1701,7 @@ fn object_keyboard_move_resize_rotate_duplicate_and_clipboard_reach_libreoffice(
         return;
     }
     let files = temporary("impress-object-keyboard");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     editor(&mut harness).run("layout-blank");

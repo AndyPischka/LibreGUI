@@ -15,7 +15,7 @@ const NEW_SLIDE_LAYOUT: &str = "Choose layout for new slide";
 
 fn presentation(name: &str) -> Gui<'static> {
     let files = temporary(name);
-    let mut harness = gui(files.join("backups"), "en");
+    let mut harness = gui_slides(files.join("backups"), "en");
     harness.set_size(egui::vec2(1400.0, 900.0));
     editor(&mut harness).new_presentation();
     ready_slides(&mut harness, 1);

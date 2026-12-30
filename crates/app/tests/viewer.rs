@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use app::{Editor, Texts};
+use app::programs::EngineProgram;
+use app::{DocKind, Editor, Texts};
 use eframe::egui::{self, Key, Modifiers};
 use egui_kittest::Harness;
 
@@ -27,7 +28,11 @@ fn harness<'a>() -> Harness<'a, Option<Editor>> {
                     .get_or_insert_with(|| {
                         Editor::new(
                             ui.ctx(),
-                            env!("CARGO_BIN_EXE_libregui-engine").into(),
+                            DocKind::Text,
+                            EngineProgram {
+                                path: env!("CARGO_BIN_EXE_app-test-engine").into(),
+                                ignore_display_scaling: false,
+                            },
                             Texts::new("en"),
                             Path::new(env!("CARGO_TARGET_TMPDIR")).join("viewer-backups"),
                         )

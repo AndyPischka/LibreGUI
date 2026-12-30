@@ -17,6 +17,7 @@ const WIDTH: u32 = 1000;
 const HEIGHT: u32 = 1000;
 
 fn main() {
+    engine_host::serve_if_asked();
     let code = match run() {
         Ok(()) => 0,
         Err(error) => {

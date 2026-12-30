@@ -278,7 +278,7 @@ fn every_catalog_shape_is_drag_inserted_and_saved() {
     );
 
     let files = temporary("impress-catalog");
-    let mut harness = gui(files.join("backups"), "en");
+    let mut harness = gui_slides(files.join("backups"), "en");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, CATALOG.len());
     let (page_width, page_height) = editor(&mut harness)
@@ -420,7 +420,7 @@ fn shape_fill_outline_line_width_and_transparency_reach_saved_style() {
         return;
     }
     let files = temporary("impress-catalog-format");
-    let mut harness = gui(files.join("backups"), "en");
+    let mut harness = gui_slides(files.join("backups"), "en");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     let (page_width, page_height) = editor(&mut harness)
@@ -545,7 +545,7 @@ fn two_animation_effects_reorder_remove_and_survive_reopen() {
         return;
     }
     let files = temporary("impress-animation");
-    let mut harness = gui(files.join("backups"), "en");
+    let mut harness = gui_slides(files.join("backups"), "en");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     let (page_width, page_height) = editor(&mut harness)
@@ -643,7 +643,7 @@ fn appear_animation_survives_save_and_reopen() {
         return;
     }
     let files = temporary("impress-animation-appear");
-    let mut harness = gui(files.join("backups"), "en");
+    let mut harness = gui_slides(files.join("backups"), "en");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     let (width, height) = editor(&mut harness)
@@ -679,7 +679,7 @@ fn animation_copy_and_paste_clone_the_complete_effect_and_survive_reopen() {
         return;
     }
     let files = temporary("impress-animation-copy");
-    let mut harness = gui(files.join("backups"), "en");
+    let mut harness = gui_slides(files.join("backups"), "en");
     harness.set_size(egui::vec2(1400.0, 900.0));
     presentation(&mut harness, 1);
     let (width, height) = editor(&mut harness)

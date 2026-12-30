@@ -86,7 +86,7 @@ fn every_new_presentation_follows_its_slides() {
     }
     let files = temporary("impress-view-kept");
     for _ in 0..4 {
-        let mut harness = gui(files.join("backups"), "de");
+        let mut harness = gui_slides(files.join("backups"), "de");
         new_presentation(&mut harness);
         editor(&mut harness).run("slide-new");
         run_until(&mut harness, "second slide", |editor| {
@@ -101,7 +101,7 @@ fn sorter_drag_changes_the_saved_slide_order() {
         return;
     }
     let files = temporary("impress-view-sorter");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     // The strip of the sidebar takes its share of the width.
     harness.set_size(egui::vec2(736.0, 760.0));
     new_presentation(&mut harness);
@@ -192,7 +192,7 @@ fn master_title_bold_survives_closing_and_saving() {
         return;
     }
     let files = temporary("impress-view-master");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     new_presentation(&mut harness);
     let normal_size = editor(&mut harness).document_size();
 
@@ -263,7 +263,7 @@ fn notes_page_and_normal_view_round_trip() {
         return;
     }
     let files = temporary("impress-view-notes-page");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     new_presentation(&mut harness);
     let normal_size = editor(&mut harness).document_size();
 
@@ -295,7 +295,7 @@ fn special_view_round_trips_and_direct_save_stay_clean() {
         return;
     }
     let files = temporary("impress-view-clean-roundtrip");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     new_presentation(&mut harness);
     let normal_size = editor(&mut harness).document_size();
     let path = files.join("clean.odp");
@@ -363,7 +363,7 @@ fn show_from_special_views_waits_for_normal_size_and_context() {
         return;
     }
     let files = temporary("impress-show-from-special-view");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     new_presentation(&mut harness);
     let normal_size = editor(&mut harness).document_size();
 

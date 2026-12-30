@@ -51,7 +51,7 @@ fn dirty_notes_flush_before_new_duplicate_reorder_and_save() {
         return;
     }
     let files = temporary("impress-dirty-notes");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     editor(&mut harness).run("new-presentation");
     ready_slides(&mut harness, 1);
     editor(&mut harness).run("view-notes");

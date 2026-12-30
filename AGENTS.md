@@ -12,7 +12,9 @@ cargo xtask format
 cargo xtask lint      # fmt check and clippy; the pre-commit hook
 cargo xtask test      # all tests; slow, needs LibreOffice
 cargo xtask check     # lint and test; what CI runs
-cargo run -p app -- testdata/sample.fodt
+cargo run -p writer -- testdata/sample.fodt
+cargo run -p impress
+cargo run -p calc
 ```
 
 A single test file: `cargo test -p app --test impress_panes`. Setup requirements
@@ -22,7 +24,8 @@ and testing strategy are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 | Path | Contents |
 |---|---|
-| `crates/app` | The editor; `tests/` drives it against a real LibreOffice |
+| `crates/app` | The editor library of Writer and Impress; `tests/` drives it against a real LibreOffice |
+| `crates/writer`, `crates/impress` | The programs (`cargo run -p writer`, `cargo run -p impress`), thin mains over `app` |
 | `crates/calc` | The spreadsheet (`cargo run -p calc`), built on `app` |
 | `crates/engine-host` | Engine process, and the Python helper extension in `helper/` |
 | `crates/protocol` | Messages between the two |

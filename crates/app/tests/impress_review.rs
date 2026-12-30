@@ -18,7 +18,7 @@ const WIDTH: f32 = 1400.0;
 
 fn presentation<'a>(name: &str) -> (PathBuf, Gui<'a>) {
     let files = temporary(name);
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     harness.set_size(egui::vec2(WIDTH, 760.0));
     editor(&mut harness).run("new-presentation");
     ready_slides(&mut harness, 1);

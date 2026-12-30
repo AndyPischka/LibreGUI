@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use app::{Editor, Texts};
+use app::programs::EngineProgram;
+use app::{DocKind, Editor, Texts};
 use eframe::egui::{self, Event, Key, Modifiers};
 use egui_kittest::Harness;
 
@@ -30,6 +31,15 @@ pub fn temporary(name: &str) -> PathBuf {
 }
 
 pub fn gui<'a>(backups: PathBuf, language: &'static str) -> Gui<'a> {
+    gui_with_kind(backups, language, DocKind::Text)
+}
+
+/// A window of Impress, for the tests of presentations.
+pub fn gui_slides<'a>(backups: PathBuf, language: &'static str) -> Gui<'a> {
+    gui_with_kind(backups, language, DocKind::Slides)
+}
+
+pub fn gui_with_kind<'a>(backups: PathBuf, language: &'static str, kind: DocKind) -> Gui<'a> {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1000.0, 700.0))
         .wgpu()
@@ -39,7 +49,11 @@ pub fn gui<'a>(backups: PathBuf, language: &'static str) -> Gui<'a> {
                     .get_or_insert_with(|| {
                         Editor::new(
                             ui.ctx(),
-                            env!("CARGO_BIN_EXE_libregui-engine").into(),
+                            kind,
+                            EngineProgram {
+                                path: env!("CARGO_BIN_EXE_app-test-engine").into(),
+                                ignore_display_scaling: false,
+                            },
                             Texts::new(language),
                             backups.clone(),
                         )

@@ -51,7 +51,7 @@ fn ctrl_n_opens_another_presentation_not_a_writer_document() {
         return;
     }
     let files = temporary("impress-shortcut-new");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     presentation(&mut harness, 2);
     save(&mut harness, &files.join("before-new.odp"));
 
@@ -70,7 +70,7 @@ fn german_text_shortcuts_reject_extra_modifiers_before_accepting_the_exact_key()
         return;
     }
     let files = temporary("impress-shortcut-exact");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     presentation(&mut harness, 1);
     edit_title(&mut harness);
     text(&mut harness, "Abc");
@@ -120,7 +120,7 @@ fn subscript_superscript_and_logical_plus_respect_the_text_context() {
         return;
     }
     let files = temporary("impress-shortcut-plus");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     presentation(&mut harness, 1);
     edit_title(&mut harness);
     text(&mut harness, "X");
@@ -176,7 +176,7 @@ fn show_ignores_modified_navigation_but_accepts_the_plain_arrow() {
         return;
     }
     let files = temporary("impress-shortcut-show");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     presentation(&mut harness, 2);
     press(&mut harness, Modifiers::NONE, Key::F5);
     run_until(&mut harness, "show starts", |editor| {
@@ -201,7 +201,7 @@ fn presenter_and_show_do_not_process_the_same_embedded_key_twice() {
         return;
     }
     let files = temporary("impress-shortcut-presenter");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     presentation(&mut harness, 2);
     select_slide(&mut harness, 1);
     press(&mut harness, Modifiers::ALT, Key::F5);
@@ -227,7 +227,7 @@ fn f1_opens_localized_help_and_escape_closes_it() {
         return;
     }
     let files = temporary("impress-shortcut-help");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     presentation(&mut harness, 1);
     let modified = editor(&mut harness).is_modified();
 
@@ -254,7 +254,7 @@ fn ctrl_q_uses_the_unsaved_window_close_guard_and_cancel_preserves_the_presentat
         return;
     }
     let files = temporary("impress-shortcut-quit");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     presentation(&mut harness, 1);
     editor(&mut harness).run("slide-new");
     run_until(&mut harness, "dirty presentation", |editor| {
@@ -278,7 +278,7 @@ fn f6_and_shift_f6_traverse_visible_panes_in_opposite_directions() {
         return;
     }
     let files = temporary("impress-shortcut-panes");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     presentation(&mut harness, 1);
     harness.get_by_label("Dokument").focus();
     harness.step();

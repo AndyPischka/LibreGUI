@@ -4,15 +4,12 @@ edition.workspace = true
 version.workspace = true
 publish.workspace = true
 license.workspace = true
-default-run = "libregui"
 
+# The engine of the tests, until Writer and Impress have crates of their own
+# (Task 5 of docs/plan/three-programs.md).
 [[bin]]
-name = "libregui"
-path = "src/main.rs"
-
-[[bin]]
-name = "libregui-engine"
-path = "src/bin/libregui-engine.rs"
+name = "app-test-engine"
+path = "src/bin/app-test-engine.rs"
 
 [dependencies]
 arboard = "3.7"

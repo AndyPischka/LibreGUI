@@ -85,10 +85,11 @@ Windows.**
 ## Starten
 
 ```powershell
-cargo run -p app                          # neues Dokument
-cargo run -p app -- testdata/sample.fodt  # Dokument öffnen
-cargo run -p calc                         # neue Tabelle
-cargo run -p calc -- datei.ods            # Tabelle öffnen
+cargo run -p writer                          # neues Dokument
+cargo run -p writer -- testdata/sample.fodt  # Dokument öffnen
+cargo run -p impress                         # neue Präsentation
+cargo run -p calc                            # neue Tabelle
+cargo run -p calc -- datei.ods               # Tabelle öffnen
 ```
 
 Die Oberfläche folgt der Systemsprache (Deutsch oder Englisch); unter Datei →
@@ -338,7 +339,8 @@ Rückmeldungen von LibreOffice. Das Dokument wird nicht gespeichert.
 | `lok` | Sichere Rust-API |
 | `engine-host` | Engine-Prozess, in dem LibreOffice läuft; Render-Testprogramm |
 | `protocol` | Nachrichten zwischen GUI und Engine |
-| `app` | Editor; startet sich selbst ein zweites Mal als Engine |
+| `writer`, `impress` | Die Programme für Textdokumente und Präsentationen |
+| `app` | Editor-Bibliothek von Writer und Impress; startet die Programme und die Engine |
 | `calc` | Tabellenkalkulation; verwendet `app` als Bibliothek |
 
 Die Header unter `crates/lok-sys/include` stammen aus

@@ -41,7 +41,7 @@ fn a_presentation_is_written_and_saved() {
         return;
     }
     let files = temporary("slides-written");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     new_presentation(&mut harness);
     settle(&mut harness);
     screenshot(&mut harness, "slides-new.png");
@@ -64,7 +64,7 @@ fn start_formatting_survives_in_the_saved_slide() {
         return;
     }
     let files = temporary("slides-start-formatting");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     new_presentation(&mut harness);
     write_title(&mut harness, "Format");
     press(&mut harness, Modifiers::NONE, Key::Escape);
@@ -102,7 +102,7 @@ fn a_design_becomes_an_untitled_odp_without_touching_the_template() {
     };
     let before = fs::read(&installed).unwrap();
     let files = temporary("slides-design");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     editor(&mut harness).new_presentation_from_design(&design);
     run_until(&mut harness, "design", |editor| {
         editor.is_complete() && !editor.slides().is_empty()
@@ -134,7 +134,7 @@ fn a_pptx_keeps_its_format() {
         return;
     }
     let files = temporary("slides-pptx");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     new_presentation(&mut harness);
 
     let path = files.join("a.pptx");
@@ -165,7 +165,7 @@ fn a_crash_loses_nothing_backed_up() {
         return;
     }
     let files = temporary("slides-crash");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     editor(&mut harness).set_backup_delay(PAUSE, 1e6);
     new_presentation(&mut harness);
     write_title(&mut harness, "Folientitel");
@@ -198,7 +198,7 @@ fn an_orphan_is_offered() {
     let files = temporary("slides-earlier");
     let backups = files.join("backups");
     {
-        let mut harness = gui(backups.clone(), "de");
+        let mut harness = gui_slides(backups.clone(), "de");
         editor(&mut harness).set_backup_delay(PAUSE, 1e6);
         new_presentation(&mut harness);
         write_title(&mut harness, "Von gestern");
@@ -214,7 +214,7 @@ fn an_orphan_is_offered() {
             .is_some_and(|extension| extension == "odp")
     }));
 
-    let mut harness = gui(backups, "de");
+    let mut harness = gui_slides(backups, "de");
     harness.step();
     harness.get_by_label("Wiederherstellen").click();
     harness.step();
@@ -234,7 +234,7 @@ fn pdf_export_has_one_page_per_slide() {
         return;
     }
     let files = temporary("slides-pdf");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     new_presentation(&mut harness);
     editor(&mut harness).run("slide-new");
     ready_slides(&mut harness, 2);
@@ -297,7 +297,7 @@ fn slide_size_layouts_and_animation_survive_save() {
         return;
     }
     let files = temporary("slides-size-layout-animation");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     new_presentation(&mut harness);
 
     editor(&mut harness).run("slide-size-standard");
@@ -396,7 +396,7 @@ fn every_layout_has_the_expected_saved_placeholders() {
         ("layout-six", 7),
     ];
     let files = temporary("slides-every-layout");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     new_presentation(&mut harness);
     for (index, (command, _)) in LAYOUTS.iter().enumerate() {
         if index > 0 {
@@ -434,7 +434,7 @@ fn custom_slide_size_survives_save_and_reopen() {
         return;
     }
     let files = temporary("slides-custom-size");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     new_presentation(&mut harness);
     editor(&mut harness).run("slide-size-custom");
     run_until(&mut harness, "custom size dialog", |editor| {
@@ -499,7 +499,7 @@ fn all_transitions_survive_save_and_reopen() {
         ("transition-comb", 35, 110, true, 1.2),
     ];
     let files = temporary("slides-all-transitions");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     new_presentation(&mut harness);
 
     for (index, (command, kind, subtype, direction, _)) in TRANSITIONS.iter().enumerate() {
@@ -550,7 +550,7 @@ fn notes_panel_follows_slide_changes_and_saves_notes() {
         return;
     }
     let files = temporary("slides-notes-panel");
-    let mut harness = gui(files.join("backups"), "de");
+    let mut harness = gui_slides(files.join("backups"), "de");
     new_presentation(&mut harness);
     editor(&mut harness).run("view-notes");
     harness.step();

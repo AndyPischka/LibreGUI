@@ -5,5 +5,5 @@
 //! Lightweight engine process, kept separate from the GUI's cold-start code.
 
 fn main() {
-    engine_host::serve();
+    engine_host::serve_if_asked();
 }
