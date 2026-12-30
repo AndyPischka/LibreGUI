@@ -70,9 +70,10 @@ Older specifications and plans are in German.
 
 ## Boundaries
 
-Editing, building and testing need no permission. Ask first before you:
+Editing, building, testing and committing to a branch other than `main` need no
+permission. Ask first before you:
 
-- commit, push or merge
+- commit to `main`, push or merge
 - add or replace a dependency
 - change license files, CI workflows, or the vision and goals in the READMEs
 - install anything globally or change system settings
