@@ -5,11 +5,11 @@
 //! The sidebar at the right edge, as LibreOffice has it: a strip of icons, each
 //! opening one deck. Office has no equivalent.
 
+use crate::widgets::focus_ring;
 use eframe::egui::{self, Sense, Ui, Vec2, WidgetInfo, vec2};
 
 use crate::i18n::Texts;
 use crate::icons;
-use crate::ribbon::focus_ring;
 
 /// One entry of the strip.
 pub struct Deck {

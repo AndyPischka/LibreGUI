@@ -4,6 +4,7 @@
 
 //! The small pictures of the slides on the left.
 
+use crate::widgets::accent;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
@@ -17,7 +18,7 @@ use crate::commands::Cmd;
 use crate::engine::Engine;
 use crate::i18n::Texts;
 use crate::panels;
-use crate::ribbon::{LAYOUTS, accent, slide_background_menu};
+use crate::ribbon::{LAYOUTS, slide_background_menu};
 
 /// Room for the number of the slide, in points.
 const NUMBER: f32 = 26.0;
@@ -305,7 +306,7 @@ impl Thumbnails {
                 if self.drag.is_some() && ui.input(|input| input.key_pressed(Key::Escape)) {
                     self.drag = None;
                     ui.input_mut(|input| {
-                        crate::commands::consume_exact(input, Modifiers::NONE, Key::Escape);
+                        crate::keys::consume_exact(input, Modifiers::NONE, Key::Escape);
                     });
                 }
                 if ui.input(|input| input.pointer.primary_released())

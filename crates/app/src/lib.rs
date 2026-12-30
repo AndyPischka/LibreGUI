@@ -19,11 +19,13 @@ pub mod engine;
 mod extension_manager;
 mod extension_panels;
 mod find;
+pub mod forms;
 mod formula;
 mod glyphs;
 pub mod i18n;
 pub mod icons;
 pub mod input;
+pub mod keys;
 mod keytips;
 pub mod lock;
 mod notes;
@@ -47,19 +49,23 @@ pub mod theme;
 mod thumbnails;
 mod tiles;
 mod view;
+pub mod widgets;
 
+use crate::forms::{Answer, Shape};
+use crate::keys::consume_exact;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant, SystemTime};
+use widgets::open_with_system;
 
 use eframe::egui::{self, Vec2, ViewportCommand};
 pub use protocol::DocKind;
 use protocol::{Area, Edit, Loss, Object, PaneKind, Reply, Request, Slide};
 
 use backup::{Orphan, Session};
-use commands::{Cmd, Command, Gui, Run, Shortcut, consume_exact};
+use commands::{Cmd, Command, Gui, Run, Shortcut};
 use designs::{DesignDialog, DesignEvent};
-use dialogs::{Answer, Dialog, Info, Kind, Shape};
+use dialogs::{Dialog, Info, Kind};
 use drawing::Drawing;
 use engine::Engine;
 use find::{Find, Page, Query};
@@ -3054,7 +3060,7 @@ impl Editor {
             Run::UnoWith(name, arguments) => self.command_with(name, arguments.to_owned()),
             Run::FontStep { up } => match self.format.value("FontHeight").parse() {
                 Ok(current) => {
-                    let size = commands::next_size(current, up).to_string();
+                    let size = keys::next_size(current, up).to_string();
                     let value = [("FontHeight.Height", "float", size.into())];
                     self.perform_cmd(Cmd::with(".uno:FontHeight", &value));
                 }
@@ -4007,7 +4013,7 @@ impl Editor {
     ) -> Option<Answer> {
         let fresh = self.question.replace(which) != Some(which);
         shape.focus_ok = true;
-        let answer = dialogs::modal(ctx, &self.texts, shape, fresh, |ui| {
+        let answer = forms::modal(ctx, &self.texts, shape, fresh, |ui| {
             ui.label(text);
         });
         if answer.is_some() {
@@ -4600,20 +4606,6 @@ fn system_clipboard() -> Option<String> {
     arboard::Clipboard::new()
         .ok()
         .and_then(|mut clipboard| clipboard.get_text().ok())
-}
-
-/// Shows a file in the program the system has for it.
-pub fn open_with_system(path: &Path) {
-    let program = if cfg!(windows) {
-        "explorer"
-    } else if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    if let Err(e) = std::process::Command::new(program).arg(path).spawn() {
-        eprintln!("{}: {e}", path.display());
-    }
 }
 
 impl eframe::App for Editor {

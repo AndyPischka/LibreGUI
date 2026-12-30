@@ -9,7 +9,7 @@
 //! answer of "functions", shared with the dialog in `functions.rs`.
 
 use app::Texts;
-use app::dialogs::named;
+use app::forms::named;
 use eframe::egui;
 
 use crate::functions::Function;

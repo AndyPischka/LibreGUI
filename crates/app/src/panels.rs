@@ -5,6 +5,8 @@
 //! Around the ribbon and the page: title row with command search, navigation
 //! pane, status bar and context menu.
 
+use crate::keys;
+use crate::widgets::{focus_ring, icon_button};
 use eframe::egui::{self, Key, Modifiers, RichText, Ui, WidgetInfo, vec2};
 use protocol::DocKind;
 
@@ -12,7 +14,7 @@ use crate::commands::{self, Cmd};
 use crate::find::{Query, Search};
 use crate::i18n::Texts;
 use crate::icons;
-use crate::ribbon::{LAYOUTS, focus_ring, icon_button, needs_slide_helper, slide_background_menu};
+use crate::ribbon::{LAYOUTS, needs_slide_helper, slide_background_menu};
 use crate::settings::QUICK;
 use crate::state::Formatting;
 use crate::view::{ZOOM_MAX, ZOOM_MIN};
@@ -150,7 +152,7 @@ pub fn title(
                     let label = texts.get(id);
                     let button =
                         icon_button(ui, texts, command.id, &label, false, vec2(24.0, 22.0))
-                            .on_hover_text(commands::hint(texts, id));
+                            .on_hover_text(keys::hint(texts, id));
                     focus_ring(ui, &button);
                     if button.clicked() {
                         out.push(Cmd::Run(command));
@@ -301,7 +303,7 @@ pub fn status(
             };
             let button = ui
                 .button(shown)
-                .on_hover_text(commands::hint(texts, "language"));
+                .on_hover_text(keys::hint(texts, "language"));
             if button.clicked() {
                 out.push(Cmd::id("language"));
             }
@@ -315,7 +317,7 @@ pub fn status(
             let mut button = |ui: &mut Ui, label: String, id: &str| {
                 let button = ui
                     .small_button(label)
-                    .on_hover_text(commands::hint_for(texts, id, kind));
+                    .on_hover_text(keys::hint_for(texts, id, kind));
                 if button.clicked() {
                     out.push(Cmd::id(id));
                 }
@@ -341,7 +343,7 @@ pub fn status(
             });
             let minus = ui
                 .small_button("−")
-                .on_hover_text(commands::hint(texts, "zoom-out"));
+                .on_hover_text(keys::hint(texts, "zoom-out"));
             if minus.clicked() {
                 out.push(Cmd::id("zoom-out"));
             }
@@ -352,7 +354,7 @@ pub fn status(
                     let button = ui
                         .add_enabled_ui(enabled, |ui| {
                             icon_button(ui, texts, id, &label, false, vec2(24.0, 22.0))
-                                .on_hover_text(commands::hint_for(texts, id, DocKind::Slides))
+                                .on_hover_text(keys::hint_for(texts, id, DocKind::Slides))
                         })
                         .inner;
                     focus_ring(ui, &button);
@@ -533,7 +535,7 @@ pub fn menu_entries(
         if !command.fits(kind) {
             continue;
         }
-        let keys = commands::key_text_for(texts, id, kind);
+        let keys = keys::key_text_for(texts, id, kind);
         let enabled =
             kind != DocKind::Slides || !matches!(id, "delete-rows" | "delete-columns") || cursor;
         let name = texts.get(id);

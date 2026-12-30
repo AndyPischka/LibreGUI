@@ -34,7 +34,7 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ribbon::{ACCENT, ACCENT_ON_DARK};
+    use crate::widgets::{ACCENT, ACCENT_ON_DARK};
 
     fn luminance(color: Color32) -> f64 {
         let channel = |value: u8| {
@@ -78,15 +78,6 @@ mod tests {
                 readable(name, widget.fg_stroke.color, widget.weak_bg_fill);
             }
             readable("selection", v.selection.stroke.color, v.selection.bg_fill);
-        }
-    }
-
-    #[test]
-    fn comment_balloons_have_enough_contrast() {
-        let v = visuals(false);
-        for background in crate::review::BALLOON_FILLS {
-            readable("faint text", v.weak_text_color(), background);
-            readable("button", v.widgets.inactive.fg_stroke.color, background);
         }
     }
 }

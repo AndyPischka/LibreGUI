@@ -25,14 +25,14 @@ use std::time::{Duration, Instant, SystemTime};
 
 use app::Texts;
 use app::decks::Decks;
-use app::dialogs::{self, Answer, Shape};
 use app::engine::Engine;
+use app::forms::{self as dialogs, Answer, Shape};
 use app::input::Translator;
 use app::lock::FileLock;
 use app::programs::{EngineProgram, Launcher, Program, Start};
 use app::recent::Recent;
-use app::ribbon::{COLORS, rgb};
 use app::settings::Settings;
+use app::widgets::{COLORS, rgb};
 use eframe::egui::{self, Event, Key, Modifiers, Ui, ViewportCommand};
 use protocol::{CalcReply, CalcRequest, DocKind, Edit, Reply, Request, Sheet};
 use serde_json::{Map, Value, json};
@@ -357,7 +357,7 @@ impl SheetEditor {
             pivot_closed: false,
             tab_colors: HashMap::new(),
             printing: None,
-            open_file: Box::new(app::open_with_system),
+            open_file: Box::new(app::widgets::open_with_system),
             launcher: None,
             values_until: None,
             settings,
@@ -1377,7 +1377,7 @@ impl SheetEditor {
             Own::FormatCells(tab) => self.ask("cell", &json!({}), Want::FormatCells(tab)),
             Own::FontStep { up } => {
                 let current = self.states.value("FontHeight").parse().unwrap_or(11.0);
-                let size = app::commands::next_size(current, up);
+                let size = app::keys::next_size(current, up);
                 self.perform(Act::font_size(&size.to_string()));
             }
             Own::InsertSheet => {

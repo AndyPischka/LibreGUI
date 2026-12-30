@@ -5,10 +5,10 @@
 //! Word's window "Find and Replace" with its three tabs, "Go To" among them.
 //! It is not modal: the document can be worked in while it is open.
 
+use crate::forms::{default_button, field, tabs};
 use eframe::egui::{self, Align2, Key, Ui, vec2};
 
 use crate::commands::Cmd;
-use crate::dialogs::{default_button, field, tabs};
 use crate::i18n::Texts;
 
 /// What `.uno:ExecuteSearch` can do.

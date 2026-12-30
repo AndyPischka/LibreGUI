@@ -5,7 +5,7 @@
 //! The dialog "Insert Function".
 
 use app::Texts;
-use app::dialogs::{Answer, Shape, field, list, modal, named};
+use app::forms::{Answer, Shape, field, list, modal, named};
 use eframe::egui;
 use serde_json::Value;
 

@@ -7,7 +7,7 @@
 //! whole layout; the helper builds the table anew from it.
 
 use app::Texts;
-use app::dialogs::{self, Answer, Shape, field, named};
+use app::forms::{self as dialogs, Answer, Shape, field, named};
 use eframe::egui::{self, Sense, Ui};
 use serde_json::{Value, json};
 
