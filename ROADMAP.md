@@ -29,6 +29,8 @@ extensions open from their panels.
 
 - [User test](docs/test/nutzertest.md) of Writer with Word users.
 - The known limitations of Writer and Impress, listed in the README.
+- Installers, file associations and a start window for the three programs, which
+  `cargo xtask dist` collects in one folder (#4).
 - Verification on Linux and macOS by hand.
 
 ## Not goals

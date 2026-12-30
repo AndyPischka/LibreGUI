@@ -67,3 +67,9 @@ Target crate layout:
 - Three programs and the engine together are about 86 MB (a stripped Linux
   release build today: 28 MB `libregui`, 28 MB `libregui-calc`, 1.6 MB
   `libregui-engine`).
+- Measured after the split, Windows release build: `writer` 21.8 MB, `impress`
+  23.1 MB, `calc` 21.5 MB, `libregui-engine` 1.9 MB, together 68.3 MB.
+  `cargo xtask dist` collects them with the licenses in `dist/`.
+- Writer and Impress plug into the editor through the trait `Module` and a
+  `Profile` value with their commands, tabs and groups. The trait `Window` in
+  `common` is what the tests of all three programs drive.

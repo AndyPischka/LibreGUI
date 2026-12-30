@@ -13,6 +13,7 @@ More people are more than welcome. LibreGUI complements LibreOffice; see the
    The packages used on Linux are listed in
    [the CI workflow](.github/workflows/ci.yml).
 3. Run `cargo xtask setup`, then `cargo xtask check`.
+4. `cargo xtask dist` collects a release build of all programs in `dist/`.
 
 ## Make a change
 

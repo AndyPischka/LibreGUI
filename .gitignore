@@ -1,4 +1,5 @@
 /target
 /out
+/dist
 .~lock.*#
 __pycache__/

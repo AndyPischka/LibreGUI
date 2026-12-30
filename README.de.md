@@ -92,9 +92,13 @@ cargo run -p calc                            # neue Tabelle
 cargo run -p calc -- datei.ods               # Tabelle öffnen
 ```
 
+`cargo xtask dist` baut die Release-Fassung und legt Writer, Impress, Calc, die
+Engine und die Lizenzen in `dist/` ab; von dort starten die Programme einander.
+
 Die Oberfläche folgt der Systemsprache (Deutsch oder Englisch); unter Datei →
 Optionen lässt sie sich festlegen; `LIBREGUI_LANG=en` ersetzt für den Start die
-Systemsprache. Texte: `crates/editor/locales/`.
+Systemsprache. Texte: die Ordner `locales/` in `crates/common` und in den Crates
+darüber.
 
 ## Seitenleiste und Erweiterungen
 
@@ -362,4 +366,4 @@ Lizenzen, damit das LibreOffice-Projekt ihn übernehmen kann.
 
 Ausnahmen: `crates/lok-sys`, abgeleitet aus den LibreOfficeKit-Headern, steht nur
 unter der MPL 2.0. Die mitgelieferte Schrift Fluent System Icons steht unter der
-[MIT-Lizenz](crates/editor/assets/FluentSystemIcons-LICENSE).
+[MIT-Lizenz](crates/common/assets/FluentSystemIcons-LICENSE).

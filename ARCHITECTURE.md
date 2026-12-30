@@ -28,7 +28,7 @@ Dependencies point downwards only.
 | `lok` | Safe API over LibreOfficeKit; thread and process quirks live here. |
 | `lok-sys` | FFI bindings mirroring the LibreOfficeKit headers. |
 | `test-support` | The harness of the window tests of all three programs. Not part of the product. |
-| `xtask` | Development tasks. Not part of the product. |
+| `xtask` | Development tasks, among them `dist`, which collects the programs in one folder. Not part of the product. |
 
 `common`, `editor`, `calc`, `writer` and `impress` also depend on `engine-host`, to be able
 to start as the engine.

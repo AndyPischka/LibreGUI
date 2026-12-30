@@ -104,9 +104,13 @@ cargo run -p calc                            # new spreadsheet
 cargo run -p calc -- file.ods                # open a spreadsheet
 ```
 
+`cargo xtask dist` builds the release and puts Writer, Impress, Calc, the engine
+and the licenses into `dist/`; the programs start each other from there.
+
 The interface follows the system language (German or English). You can fix it
 under File → Options; `LIBREGUI_LANG=en` overrides the system language for one
-run. Texts live in `crates/editor/locales/`.
+run. Texts live in the `locales/` folders of `crates/common` and of the crates
+that build on it.
 
 ## Sidebar and extensions
 
@@ -341,4 +345,4 @@ that the LibreOffice project can adopt it.
 
 Exceptions: `crates/lok-sys`, derived from the LibreOfficeKit headers, is MPL 2.0
 only. The bundled Fluent System Icons font is under the
-[MIT License](crates/editor/assets/FluentSystemIcons-LICENSE).
+[MIT License](crates/common/assets/FluentSystemIcons-LICENSE).

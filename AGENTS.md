@@ -12,6 +12,7 @@ cargo xtask format
 cargo xtask lint      # fmt check and clippy; the pre-commit hook
 cargo xtask test      # all tests; slow, needs LibreOffice
 cargo xtask check     # lint and test; what CI runs
+cargo xtask dist      # release build of everything, collected in dist/
 cargo run -p writer -- testdata/sample.fodt
 cargo run -p impress
 cargo run -p calc
