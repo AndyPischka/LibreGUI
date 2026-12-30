@@ -190,6 +190,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut initial = None;
     // Keys, clicks or commands may still be in LibreOffice's queue.
     let mut queued = false;
+    // One of them is a command.
+    let mut commanded = false;
     // View settings for every document loaded.
     let mut options = String::from("{}");
     // Only Calc says how numbers are written; Writer leaves it to the system.
@@ -249,7 +251,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         };
         // LibreOffice runs keys, clicks and commands later, from a queue of
         // its own. Commands, saving and what else looks at the document must
-        // not overtake them.
+        // not overtake them; nor may keys and clicks overtake a command, which
+        // LibreOffice can put off once more.
         let types = matches!(
             &input,
             Input::Request(Request::Edit {
@@ -284,15 +287,26 @@ fn run() -> Result<(), Box<dyn Error>> {
                         }
                 )
             );
-        if waits
-            && queued
+        if (waits && queued || types && commanded)
             && let Some((_, document)) = &open
         {
             queued = ask(document, &work, c"libregui:flush").is_none();
+            commanded = false;
         }
+        commanded |= matches!(
+            &input,
+            Input::Request(Request::Edit {
+                edit: Edit::Command(_)
+                    | Edit::CommandWith { .. }
+                    | Edit::Cut
+                    | Edit::InsertImage(_),
+                ..
+            })
+        );
         // Waiting before the first command of a document also makes sure that
         // commands reach it, see the helper.
         queued |= types
+            || commanded
             || matches!(
                 &input,
                 Input::Request(
@@ -300,13 +314,6 @@ fn run() -> Result<(), Box<dyn Error>> {
                         | Request::New { .. }
                         | Request::Calc {
                             request: CalcRequest::New { .. },
-                            ..
-                        }
-                        | Request::Edit {
-                            edit: Edit::Command(_)
-                                | Edit::CommandWith { .. }
-                                | Edit::Cut
-                                | Edit::InsertImage(_),
                             ..
                         }
                 )
