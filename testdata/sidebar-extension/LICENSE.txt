@@ -1,0 +1,2 @@
+This extension is test data for LibreGUI.
+It is licensed under the Mozilla Public License, version 2.0 (MPL 2.0).

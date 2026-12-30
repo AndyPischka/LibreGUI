@@ -64,7 +64,7 @@ eigene Oberfläche und wird über LibreOfficeKit (LOK) angesteuert, siehe
 |---|---|---|
 | Writer (Textverarbeitung) | Word | nutzbar, Nutzertest steht aus |
 | Impress (Präsentationen) | PowerPoint | vorhanden, mit [bekannten Grenzen](#präsentationen) |
-| Calc (Tabellenkalkulation) | Excel | [geplant](docs/plan/calc/README.md) |
+| Calc (Tabellenkalkulation) | Excel | [Vorschau](#calc) |
 | Draw (Zeichnungen) | Visio | langfristig |
 | Math (Formeln) | Formeleditor in Word | langfristig |
 | Base (Datenbanken) | Access | sehr fernes Ziel |
@@ -86,11 +86,35 @@ Windows.**
 ```powershell
 cargo run -p app                          # neues Dokument
 cargo run -p app -- testdata/sample.fodt  # Dokument öffnen
+cargo run -p calc                         # neue Tabelle
+cargo run -p calc -- datei.ods            # Tabelle öffnen
 ```
 
 Die Oberfläche folgt der Systemsprache (Deutsch oder Englisch); unter Datei →
 Optionen lässt sie sich festlegen; `LIBREGUI_LANG=en` ersetzt für den Start die
 Systemsprache. Texte: `crates/app/locales/`.
+
+## Seitenleiste und Erweiterungen
+
+Writer, Calc und Impress haben rechts die Seitenleiste von LibreOffice (Strg+F5):
+Eigenschaften, Formatvorlagen, Navigator, Galerie und in Impress Masterfolien, Übergänge und Animation. Auch die
+Seitenbereiche installierter Erweiterungen erscheinen dort; LibreGUI zeichnet
+sie aus ihren Bedienelementen.
+
+Datei → „Erweiterungen" öffnet den Erweiterungs-Manager: eine `.oxt`-Datei nach
+Anzeige ihrer Lizenz hinzufügen, Erweiterungen entfernen, aktivieren und
+deaktivieren und nach Updates suchen. LibreGUI verwaltet sie für sich und lässt
+Ihre LibreOffice-Installation unberührt; eine Änderung wirkt nach einem Neustart
+der Engine, den der Dialog anbietet.
+
+Calc hat dieselbe Seitenleiste, mit der Funktionsliste anstelle der
+Impress-Ansichten.
+
+Grenzen: Dialoge von Erweiterungen lassen sich noch nicht anzeigen und werden
+mit einem Hinweis geschlossen; ein Seitenbereich, der sich selbst zeichnet,
+lässt sich nicht anzeigen; Symbolleisten und Menüeinträge von Erweiterungen
+erscheinen nicht. Der Entwurf steht in
+[ADR 0007](docs/adr/0007-sidebar-and-extensions.md).
 
 ## Präsentationen
 
@@ -155,7 +179,7 @@ erledigt und gelöscht (Enter sendet, Umschalt+Enter beginnt eine neue Zeile).
 Rechtschreibvorschläge stehen im Menü der rechten Maustaste. Kommentare und
 Änderungen tragen den Kontonamen; unter Datei → Optionen lässt er sich ändern.
 Dort stehen auch Sprache, Speicherformat für neue Dokumente (`.odt` oder
-`.docx`), die Befehle im Schnellzugriff, Minisymbolleiste, Lineal und dunkler
+`.docx`), die Befehle im Schnellzugriff, Minisymbolleiste, Symbole der Kontextmenüs, Lineal und dunkler
 Stil.
 
 Die Dialoge folgen denen von Word in Aufbau und Reihenfolge: Schriftart, Absatz,
@@ -202,6 +226,49 @@ in einem Schritt, die Sperre wird nur dafür kurz gelöst. Sicherungen ungespeic
 `cargo test` prüft auch Kacheln und Editor gegen das installierte LibreOffice;
 Bildschirmfotos landen in `out/`.
 
+## Calc
+
+Die Tabellenkalkulation ist ein eigenes Programm, aufgebaut wie Excel: Menüband,
+Bearbeitungsleiste, Raster und Blattregister. Sie ist neu und deshalb als
+Vorschau zu verstehen: Unter Windows hat sie die Abnahme von Hand bestanden,
+unter Linux und macOS ist sie noch nicht ausprobiert.
+
+Sie kann Eingabe und Auswahl, Formatierung, Rahmen und Zahlenformate,
+Zellenformatvorlagen und bedingte Formatierung, Zeilen, Spalten und Zellen,
+Ausfüllen, Sortieren, Filtern, Teilergebnisse, PivotTables mit Feldliste wie in
+Excel, Suchen und
+Ersetzen, Diagramme, Hyperlinks, Namen, Zielwertsuche, Datenüberprüfung, Notizen,
+Blattschutz, Fixieren, Seite einrichten mit Kopf- und Fußzeile und
+Seitenumbrüchen, Funktion einfügen, Vorschläge für Funktionsnamen und Argumente
+beim Tippen einer Formel, Gliederungen, Registerfarben, Hervorheben
+der Werte, zuletzt verwendete Dateien, dunkles Design und Wiederherstellung nach
+einem Absturz. Einfügen behält die Formatierung,
+„Werte einfügen“ lässt sie weg, und die Symbole im Kontextmenü lassen sich unter
+Datei → Optionen abschalten. Sie speichert `.ods`, `.xlsx`, `.xls`
+oder `.csv`, exportiert PDF und druckt
+über ein PDF, das die Anwendung des Systems öffnet. Der Aufbau steht in
+[ADR 0006](docs/adr/0006-calc.md).
+
+Bekannte Grenzen:
+
+- Während eine Zelle bearbeitet wird, übernimmt Einfügen nur die erste Zeile.
+- PivotTables haben keine berechneten Felder, Datumsgruppen, Datenschnitte,
+  PivotCharts oder Formatvorlagen. Wird eine in LibreOffice aktualisiert, sieht
+  sie wieder wie dort aus.
+- Funktionsnamen werden beim Tippen in der Zelle vorgeschlagen, nicht in der
+  Bearbeitungsleiste.
+- Beim Einfügen aus anderen Programmen bleiben die Formate aus Excel und
+  LibreOffice erhalten, nicht aber die Gestaltung, die eine Webseite in CSS
+  beschreibt.
+- Notizen lassen sich nicht dauerhaft einblenden; LibreOfficeKit lässt das nicht
+  zu.
+- Rückgängig nimmt die Farbe eines Blattregisters nicht zurück.
+- Unter Windows werden Blätter nur auf x86-64-Prozessoren gezeichnet.
+- Einige Schaltflächen im Menüband, etwa die meisten Diagrammarten, haben noch
+  kein Symbol.
+
+Für das sichere Arbeiten mit Dateien gilt dasselbe wie bei Writer, siehe oben.
+
 ## Voraussetzungen
 
 - Rust (MSVC-Toolchain)
@@ -209,7 +276,7 @@ Bildschirmfotos landen in `out/`.
   (anderer Ort: `LOK_PROGRAM_PATH` auf den Ordner mit den LibreOffice-Bibliotheken
   setzen)
 - unter Linux genügt auch LibreOffice 26.2, wie es Ubuntu 26.04 mitbringt
-- unter Linux zusätzlich LibreOffices Python-Anbindung (`python3-uno`, siehe
+- unter Linux zusätzlich `libreoffice-calc`, LibreOffices Python-Anbindung (`python3-uno`, siehe
   [ADR 0003](docs/adr/0003-helper-extension.md), und
   `libreoffice-script-provider-python`), `libreoffice-math` für Formeln und die
   Wörterbücher (etwa `hunspell-de-de`)
@@ -271,6 +338,7 @@ Rückmeldungen von LibreOffice. Das Dokument wird nicht gespeichert.
 | `engine-host` | Engine-Prozess, in dem LibreOffice läuft; Render-Testprogramm |
 | `protocol` | Nachrichten zwischen GUI und Engine |
 | `app` | Editor; startet sich selbst ein zweites Mal als Engine |
+| `calc` | Tabellenkalkulation; verwendet `app` als Bibliothek |
 
 Die Header unter `crates/lok-sys/include` stammen aus
 `libreoffice-26.8.4.1` und stehen unter der MPL 2.0. 26.8 hat Einträge aus der

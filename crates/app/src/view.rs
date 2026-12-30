@@ -63,6 +63,8 @@ pub struct View {
     pub zoom: f32,
     /// The room taken by comments, in points.
     beside: f32,
+    /// The zoom of the last `fit_page` and the room it was made for.
+    fit: Option<(f32, Vec2)>,
     cache: Cache,
     /// Requested tiles; `true` if they changed while on their way.
     in_flight: HashMap<TileId, bool>,
@@ -116,6 +118,7 @@ impl Default for View {
         Self {
             zoom: 1.0,
             beside: 0.0,
+            fit: None,
             cache: Cache::default(),
             in_flight: HashMap::new(),
             offset: Vec2::ZERO,
@@ -228,6 +231,7 @@ impl View {
         self.fit_width(width);
         let zoom = self.zoom.min(room * TWIPS_PER_POINT / height as f32);
         self.set_zoom(zoom, Vec2::ZERO);
+        self.fit = Some((self.zoom, self.size));
     }
 
     /// The right edge of the pages and their width with equal borders, in
@@ -308,7 +312,13 @@ impl View {
         } else {
             0.0
         };
-        if fit_initial {
+        // As in PowerPoint, a fitted slide stays fitted while its room changes
+        // (the sidebar, the window), until the user chooses another zoom.
+        let refit = self.slides
+            && self
+                .fit
+                .is_some_and(|(zoom, room)| zoom == self.zoom && room != view_size);
+        if fit_initial || refit {
             // Fit before the first tile request, not after an old-scale tile
             // has already made the view look complete.
             self.size = view_size;

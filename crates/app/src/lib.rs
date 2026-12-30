@@ -6,35 +6,43 @@
 
 mod animation;
 mod backup;
-mod commands;
+pub mod commands;
+mod deck_gallery;
+mod deck_masters;
+mod deck_navigator;
+mod deck_styles;
+pub mod decks;
 mod designs;
-mod dialogs;
+pub mod dialogs;
 mod drawing;
-mod engine;
+pub mod engine;
+mod extension_manager;
+mod extension_panels;
 mod find;
 mod formula;
 mod glyphs;
-mod i18n;
-mod icons;
-mod input;
+pub mod i18n;
+pub mod icons;
+pub mod input;
 mod keytips;
-mod lock;
+pub mod lock;
 mod notes;
 mod objects;
 mod options;
 mod panels;
-mod recent;
+pub mod recent;
 mod review;
-mod ribbon;
+pub mod ribbon;
 mod ruler;
-mod settings;
+pub mod settings;
 mod show;
 mod show_view;
+pub mod sidebar;
 mod slide_commands;
 mod slide_panes;
 mod sorter;
 mod state;
-mod theme;
+pub mod theme;
 mod thumbnails;
 mod tiles;
 mod view;
@@ -335,8 +343,9 @@ pub struct Editor {
     mode: Mode,
     notes_visible: bool,
     notes: notes::Notes,
-    animation_pane: bool,
     animation_selected: usize,
+    shared_decks: decks::Decks,
+    masters_deck: deck_masters::MastersDeck,
     animation_focus_id: Option<egui::Id>,
     panes: Panes,
     panes_due: Option<f64>,
@@ -507,8 +516,9 @@ impl Editor {
             mode: Mode::Normal,
             notes_visible,
             notes: notes::Notes::default(),
-            animation_pane: false,
             animation_selected: 0,
+            shared_decks: Default::default(),
+            masters_deck: Default::default(),
             animation_focus_id: None,
             panes: Panes::default(),
             panes_due: None,
@@ -765,6 +775,128 @@ impl Editor {
             .map(|dialog| dialog.source.as_str())
     }
 
+    fn deck_is(&self, id: &str) -> bool {
+        self.settings.sidebar.as_deref() == Some(id)
+    }
+
+    /// The pictures the Gallery deck shows.
+    pub fn gallery_titles(&self) -> Vec<String> {
+        self.shared_decks.gallery_titles()
+    }
+
+    /// Opens a deck of the sidebar by its id, or closes the sidebar.
+    pub fn open_deck(&mut self, id: Option<&str>) {
+        self.settings.sidebar = id.map(str::to_owned);
+        self.settings.save();
+    }
+
+    /// The decks of the sidebar that fit the document and the view.
+    fn decks(&self) -> Vec<sidebar::Deck> {
+        let deck = |id: &str, icon, key| sidebar::Deck {
+            id: id.to_owned(),
+            icon,
+            name: self.texts.get(key),
+            picture: None,
+        };
+        let mut decks = vec![deck("properties", "options", "sidebar-properties")];
+        decks.extend(self.shared_decks.list(&self.texts));
+        if self.kind == DocKind::Slides && self.mode == Mode::Normal {
+            decks.push(deck("masters", "view-master", "masters-title"));
+            decks.push(deck("transitions", "transition", "sidebar-transitions"));
+            decks.push(deck("animation", "animation-pane", "sidebar-animation"));
+        }
+        decks
+    }
+
+    fn sidebar(&mut self, ui: &mut egui::Ui, out: &mut Vec<Cmd>) {
+        let mut requests = Vec::new();
+        if !self.helper_missing {
+            let open = self.settings.sidebar.as_deref();
+            requests.extend(self.shared_decks.refresh(&self.ctx, open));
+            if open == Some("masters") {
+                requests.extend(self.masters_deck.refresh(&self.ctx));
+            }
+        }
+        let decks = self.decks();
+        let mut deck = self.settings.sidebar.clone();
+        let close = sidebar::show(ui, &self.texts, &decks, &mut deck, |ui, id| match id {
+            "properties" => self.ribbon.properties(
+                ui,
+                &self.texts,
+                &self.format,
+                self.kind,
+                &self.slide_info,
+                self.helper_missing,
+                &mut self.tips,
+                out,
+            ),
+            "transitions" => self.ribbon.transitions(
+                ui,
+                &self.texts,
+                &self.format,
+                self.kind,
+                &self.slide_info,
+                self.helper_missing,
+                &mut self.tips,
+                out,
+            ),
+            "animation" => animation::contents(
+                ui,
+                &self.texts,
+                &self.slide_info.effects,
+                &mut self.animation_selected,
+                out,
+            ),
+            "masters" => {
+                let slides: Vec<u32> = (0..)
+                    .zip(&self.slides)
+                    .filter(|(_, slide)| slide.selected)
+                    .map(|(part, _)| part)
+                    .collect();
+                requests.extend(self.masters_deck.show(ui, &self.texts, &slides));
+            }
+            _ => requests.extend(self.shared_decks.show(ui, &self.texts, id)),
+        });
+        let doc = self.doc;
+        for action in requests {
+            self.send(&Request::Sidebar { doc, action });
+        }
+        // Where F6 puts the keyboard.
+        self.animation_focus_id = close.filter(|_| deck.as_deref() == Some("animation"));
+        if deck != self.settings.sidebar {
+            self.open_deck(deck.as_deref());
+        }
+    }
+
+    /// The Extension Manager.
+    fn show_sidebar_windows(&mut self) {
+        let windows = self.shared_decks.windows(&self.ctx, &self.texts);
+        let doc = self.doc;
+        for action in windows.requests {
+            self.send(&Request::Sidebar { doc, action });
+        }
+        if windows.restart {
+            self.restart_engine();
+        }
+    }
+
+    /// Ends LibreOffice and opens the document again, so that it loads the
+    /// extensions as they are now. Only a saved document is safe to reopen.
+    fn restart_engine(&mut self) {
+        if self.is_modified() {
+            self.notice = Some(self.texts.get("extensions-save-first"));
+            return;
+        }
+        let source = match &self.document.path {
+            Some(path) => Source::File(path.clone()),
+            None => Source::Empty(self.kind),
+        };
+        let path = self.document.path.clone();
+        self.engine = None;
+        self.doc += 1;
+        self.load(source, path);
+    }
+
     /// The search text that was not found.
     pub fn not_found(&self) -> Option<&str> {
         let in_window = self
@@ -911,8 +1043,9 @@ impl Editor {
         self.current_master.clear();
         self.mode = Mode::Normal;
         self.notes = notes::Notes::default();
-        self.animation_pane = false;
         self.animation_selected = 0;
+        self.shared_decks = Default::default();
+        self.masters_deck = Default::default();
         self.panes = Panes::default();
         self.panes_due = None;
         self.show = None;
@@ -1722,6 +1855,15 @@ impl Editor {
                     show.arrived(&self.ctx, part, width, height, &pixels);
                 }
             }
+            Reply::Sidebar { doc, json } if doc == current => {
+                let answer: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
+                if answer["Op"] == "masters" {
+                    self.masters_deck.receive(&self.ctx, &answer);
+                } else {
+                    self.shared_decks.receive(&self.ctx, &json);
+                }
+                self.ctx.request_repaint();
+            }
             Reply::SlideInfo { doc, part, json } if doc == current => {
                 self.slide_info_pending = false;
                 if part != self.thumbnails.current {
@@ -2222,7 +2364,7 @@ impl Editor {
         if self.notes_visible && self.mode == Mode::Normal {
             panes.push((FocusPane::Notes, notes::focus_id()));
         }
-        if self.animation_pane
+        if self.deck_is("animation")
             && self.mode == Mode::Normal
             && let Some(id) = self.animation_focus_id
         {
@@ -3039,6 +3181,7 @@ impl Editor {
                 }
             }
             Gui::Options => self.dialog = Some(Dialog::options(&self.settings, 0)),
+            Gui::Extensions => self.shared_decks.open_manager(),
             Gui::Author => self.dialog = Some(Dialog::options(&self.settings, 0)),
             // The rest needs a document.
             _ if !open => {}
@@ -3098,6 +3241,10 @@ impl Editor {
                 } else {
                     Dialog::table()
                 });
+            }
+            Gui::Sidebar => {
+                let open = self.settings.sidebar.is_none();
+                self.open_deck(open.then_some("properties"));
             }
             Gui::Navigation => match self.navigation {
                 Some(_) => self.navigation = None,
@@ -3262,7 +3409,8 @@ impl Editor {
             }
             Gui::AnimationPane => {
                 if self.mode == Mode::Normal {
-                    self.animation_pane ^= true;
+                    let open = !self.deck_is("animation");
+                    self.open_deck(open.then_some("animation"));
                 }
             }
             Gui::AnimationTiming => {
@@ -3776,6 +3924,7 @@ impl Editor {
             || self.clipboard_query_pending
             || self.paste_contents_pending
             || !self.orphans.is_empty()
+            || self.shared_decks.busy()
     }
 
     fn access_keys(&mut self, ctx: &egui::Context) {
@@ -3856,6 +4005,7 @@ impl Editor {
 
     /// Draws the whole editor into `ui`.
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        icons::set_menu_icons(ui.ctx(), self.settings.context_icons);
         let ctx = ui.ctx().clone();
         self.receive();
         self.poll_slide_info();
@@ -3923,6 +4073,7 @@ impl Editor {
         });
         self.format.outline_pane = self.panes.outline_open;
         self.format.selection_pane = self.panes.objects_open;
+        self.format.sidebar = self.settings.sidebar.is_some();
         egui::Panel::top("title").show(ui, |ui| {
             let document = open.then_some((name.as_str(), status.as_str()));
             panels::title(
@@ -4007,17 +4158,11 @@ impl Editor {
                 }
             });
         }
-        if open && self.kind == DocKind::Slides && self.mode == Mode::Normal && self.animation_pane
-        {
-            animation::panel(
-                ui,
-                &self.texts,
-                &self.slide_info.effects,
-                &mut self.animation_pane,
-                &mut self.animation_selected,
-                &mut self.animation_focus_id,
-                &mut out,
-            );
+        if open {
+            self.sidebar(ui, &mut out);
+            if !self.helper_missing {
+                self.show_sidebar_windows();
+            }
         }
         if open
             && self.kind == DocKind::Slides
@@ -4214,7 +4359,9 @@ impl Editor {
                     let document = (self.doc, size);
                     let (texts, format) = (&self.texts, &self.format);
                     let kind = self.kind;
-                    let effects = if self.animation_pane && self.mode == Mode::Normal {
+                    let effects = if self.settings.sidebar.as_deref() == Some("animation")
+                        && self.mode == Mode::Normal
+                    {
                         self.slide_info.effects.as_slice()
                     } else {
                         &[]
@@ -4346,7 +4493,7 @@ fn system_clipboard() -> Option<String> {
 }
 
 /// Shows a file in the program the system has for it.
-fn open_with_system(path: &Path) {
+pub fn open_with_system(path: &Path) {
     let program = if cfg!(windows) {
         "explorer"
     } else if cfg!(target_os = "macos") {

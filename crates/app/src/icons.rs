@@ -7,8 +7,10 @@
 
 use std::sync::Arc;
 
+use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    self, Align2, Color32, FontData, FontFamily, FontId, Painter, Pos2, Rect, Shape, Stroke, vec2,
+    self, Align, Align2, Button, Color32, Context, FontData, FontFamily, FontId, Id, Painter, Pos2,
+    Rect, Response, Shape, Stroke, TextFormat, TextStyle, Ui, vec2,
 };
 
 use crate::glyphs::GLYPHS;
@@ -53,6 +55,75 @@ pub fn triangle(painter: &Painter, centre: Pos2, half: f32, up: bool, color: Col
         color,
         Stroke::NONE,
     ));
+}
+
+/// Whether the menus of a right click show icons, as chosen in the options.
+pub fn set_menu_icons(ctx: &Context, on: bool) {
+    ctx.data_mut(|data| data.insert_temp(menu_icons_id(), on));
+}
+
+fn menu_icons(ui: &Ui) -> bool {
+    ui.data(|data| data.get_temp(menu_icons_id()))
+        .unwrap_or(true)
+}
+
+fn menu_icons_id() -> Id {
+    Id::unique("menu-icons")
+}
+
+/// Text of a menu, with room in front of it for an icon.
+fn menu_text(ui: &Ui, name: &str) -> LayoutJob {
+    let format = TextFormat {
+        font_id: TextStyle::Button.resolve(ui.style()),
+        color: ui.visuals().text_color(),
+        valign: Align::Center,
+        ..Default::default()
+    };
+    let mut job = LayoutJob::default();
+    job.append(name, if menu_icons(ui) { 24.0 } else { 0.0 }, format);
+    job
+}
+
+fn menu_icon(ui: &Ui, response: &Response, id: &str, texts: &Texts, enabled: bool) {
+    if menu_icons(ui) {
+        let color = if enabled {
+            ui.visuals().text_color()
+        } else {
+            ui.visuals().weak_text_color()
+        };
+        let centre = response.rect.left_center() + vec2(14.0, 0.0);
+        paint(ui.painter(), centre, id, texts, 16.0, color);
+    }
+}
+
+/// An entry of the menu of a right click. An `icon` without a picture keeps
+/// the name in line with the others.
+pub fn menu_entry(
+    ui: &mut Ui,
+    texts: &Texts,
+    (icon, name): (&str, &str),
+    keys: Option<String>,
+    selected: bool,
+    enabled: bool,
+) -> Response {
+    let mut button = Button::selectable(selected, menu_text(ui, name));
+    if let Some(keys) = keys {
+        button = button.shortcut_text(keys);
+    }
+    let response = ui.add_enabled(enabled, button);
+    menu_icon(ui, &response, icon, texts, enabled);
+    response
+}
+
+/// A submenu in the menu of a right click.
+pub fn submenu(
+    ui: &mut Ui,
+    texts: &Texts,
+    (icon, name): (&str, &str),
+    contents: impl FnOnce(&mut Ui),
+) {
+    let response = ui.menu_button(menu_text(ui, name), contents).response;
+    menu_icon(ui, &response, icon, texts, true);
 }
 
 /// The icon of `id` around `centre`, about `size` high.

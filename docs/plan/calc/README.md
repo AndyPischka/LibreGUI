@@ -25,14 +25,15 @@ Prüfbefehle aus.
 
 | Auftrag | Inhalt | Stand |
 |---|---|---|
-| [AP1](AP1-vorbereitung.md) | Ausgangslage prüfen | |
-| [AP2](AP2-engine.md) | Engine: Tabellen laden, zeichnen, steuern | |
-| [AP3](AP3-app-bibliothek.md) | Bausteine des Writer-Programms freigeben | |
-| [AP4](AP4-fenster.md) | Das Fenster: Raster, Menüband, Dialoge | |
-| Karten K01 bis K21 | je eine weitere Funktion, siehe unten | |
-| [AP5](AP5-projekt.md) | Automatische Prüfung, Entscheidung festhalten, README | |
-| [AP6](AP6-abnahme.md) | Abnahme von Hand | |
-| [AP7](AP7-weiterbau.md) | Eigene Karten schreiben; was noch fehlt | |
+| [AP1](AP1-vorbereitung.md) | Ausgangslage prüfen | fertig |
+| [AP2](AP2-engine.md) | Engine: Tabellen laden, zeichnen, steuern | fertig |
+| [AP3](AP3-app-bibliothek.md) | Bausteine des Writer-Programms freigeben | fertig |
+| [AP4](AP4-fenster.md) | Das Fenster: Raster, Menüband, Dialoge | fertig |
+| Karten K01 bis K21 | je eine weitere Funktion, siehe unten | fertig |
+| [AP5](AP5-projekt.md) | Automatische Prüfung, Entscheidung festhalten, README | fertig |
+| [AP6](AP6-abnahme.md) | Abnahme von Hand | fertig (Windows) |
+| [AP7](AP7-weiterbau.md) | Eigene Karten schreiben; geprüfte Befehle | fertig |
+| [AP8](AP8-next.md) | What needs design first | in progress: items 1 and 6 done |
 
 ### Karten
 
@@ -51,7 +52,7 @@ Prüfbefehle aus.
 | [K11](karten/K11-namen-loeschen.md) | Namen löschen | Löscht einen Namen, den man eintippt. |
 | [K12](karten/K12-auswahlliste-der-datenueberpruefung-alt.md) | Auswahlliste der Datenüberprüfung (Alt+Pfeil unten) | Alt+Pfeil unten zeigt bei einer Zelle mit erlaubter Liste die Einträge; ein Klick trägt den Eintrag ein. |
 | [K13](karten/K13-weitere-diagrammtypen.md) | Weitere Diagrammtypen | Ring- und Netzdiagramm. |
-| [K14](karten/K14-pivottable.md) | PivotTable | Legt aus der Tabelle um die aktive Zelle eine Pivot-Tabelle auf einem neuen Blatt an. |
+| [K14](karten/K14-pivottable.md) | PivotTable | Ersetzt durch „PivotTable erstellen“ mit Feldliste wie in Excel, siehe `crates/calc/src/pivot.rs`. |
 | [K15](karten/K15-zellenformatvorlagen.md) | Zellenformatvorlagen | Gut, Neutral, Schlecht, Überschrift, Ergebnis und Standard. |
 | [K16](karten/K16-an-seiten-anpassen.md) | An Seiten anpassen | Das Blatt auf eine Seite oder auf eine Seitenbreite verkleinern. |
 | [K17](karten/K17-autosumme-mit-anderen-funktionen.md) | AutoSumme mit anderen Funktionen | Mittelwert, Anzahl, Maximum und Minimum schreiben eine Formel unter die Zahlen. |

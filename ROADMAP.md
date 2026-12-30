@@ -8,13 +8,22 @@ belong in the issue tracker.
 A spreadsheet that looks and works like Excel and calculates with LibreOffice
 Calc.
 
-1. Check the [Calc plan](docs/plan/calc/README.md) against today's code. It was
-   written before later changes, and it has not been verified that its steps
-   still apply.
-2. Build it.
+The [Calc plan](docs/plan/calc/README.md) is applied up to AP7: the program,
+its cards, [ADR 0006](docs/adr/0006-calc.md), the acceptance by hand on Windows
+and the commands that needed no design. Open:
+
+1. Run `cargo xtask check` with the new tests.
+2. What needs design first, listed in [AP8](docs/plan/calc/AP8-next.md); the
+   suggestions while typing a formula and PivotTables as in Excel are done.
 
 Before the first pull request: CI is green on all three platforms, and `main`
 requires it.
+
+## Sidebar and extensions
+
+Writer, Calc and Impress have the sidebar and the Extension Manager
+([ADR 0007](docs/adr/0007-sidebar-and-extensions.md)). Open: the dialogs that
+extensions open from their panels.
 
 ## Also open
 

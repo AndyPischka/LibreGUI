@@ -13,8 +13,12 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use protocol::{DocKind, Edit, MouseKind, PaneKind, Reply, Request};
+use protocol::{CalcRequest, DocKind, Edit, MouseKind, PaneKind, Reply, Request};
 
+mod calc;
+
+pub use lok::ignore_display_scaling;
+pub mod extensions;
 mod files;
 mod helper;
 mod inspect;
@@ -26,6 +30,7 @@ pub use files::{DesignThumbnail, app_dir, presentation_design_thumbnail, present
 use files::{Profile, WorkDir};
 use review::Review;
 use slides::Slides;
+pub use slides::decode_png;
 
 #[cfg(windows)]
 const DEFAULT_PROGRAM: &str = r"C:\Program Files\LibreOffice\program";
@@ -145,6 +150,9 @@ fn run() -> Result<(), Box<dyn Error>> {
             if let Err(e) = helper::install(&program, &profile.directory) {
                 eprintln!("engine: helper extension: {e}");
             }
+            if let Err(e) = extensions::sync(&program, &profile.directory, &extensions::store()) {
+                eprintln!("engine: extensions: {e}");
+            }
             trace("helper install", helper);
             let office = Instant::now();
             let result = lok::Office::new(&program, &profile.directory).map_err(|e| e.to_string());
@@ -172,6 +180,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut clipboard: Option<(u32, Vec<lok::ClipboardData>)> = None;
     let mut review = Review::default();
     let mut slides = Slides::default();
+    let mut sheets = calc::State::default();
     // LibreOffice does not announce every notes/master geometry change as a
     // document resize. Remember the kind and mode so a context change can
     // supply it and tile painting need not query both for every tile.
@@ -183,6 +192,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut queued = false;
     // View settings for every document loaded.
     let mut options = String::from("{}");
+    // Only Calc says how numbers are written; Writer leaves it to the system.
+    let mut locale = String::new();
     // A non-tile request encountered while collecting a batch keeps its place.
     let mut deferred = VecDeque::new();
     loop {
@@ -264,6 +275,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                         | Request::FormulaSource { .. }
                         | Request::Formula { .. }
                         | Request::PaneData { .. }
+                        | Request::Sidebar { .. }
+                        // Switching sheets or calling the helper must not
+                        // take what is typed to another sheet.
+                        | Request::Calc {
+                            request: CalcRequest::Ask { .. } | CalcRequest::Sheet(_),
+                            ..
+                        }
                 )
             );
         if waits
@@ -280,6 +298,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                 Input::Request(
                     Request::Open { .. }
                         | Request::New { .. }
+                        | Request::Calc {
+                            request: CalcRequest::New { .. },
+                            ..
+                        }
                         | Request::Edit {
                             edit: Edit::Command(_)
                                 | Edit::CommandWith { .. }
@@ -290,7 +312,15 @@ fn run() -> Result<(), Box<dyn Error>> {
                 )
             );
         match &input {
-            Input::Request(Request::Open { .. } | Request::New { .. }) => {
+            Input::Request(
+                Request::Open { .. }
+                | Request::New { .. }
+                | Request::Calc {
+                    request: CalcRequest::New { .. },
+                    ..
+                },
+            ) => {
+                sheets = calc::State::default();
                 review = Review::default();
                 slides = Slides::default();
                 clipboard = None;
@@ -360,6 +390,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     copy,
                     doc,
                     &options,
+                    &locale,
                     &sender,
                     &mut open,
                     &mut copy_generation,
@@ -390,6 +421,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                             Ok(file),
                             doc,
                             &options,
+                            &locale,
                             &sender,
                             &mut open,
                             &mut copy_generation,
@@ -400,6 +432,47 @@ fn run() -> Result<(), Box<dyn Error>> {
                         message: error.to_string(),
                     }),
                 }
+            }
+            Input::Request(Request::Calc {
+                request: CalcRequest::Language(tag),
+                ..
+            }) => {
+                locale = tag;
+                None
+            }
+            Input::Request(Request::Calc {
+                doc,
+                request:
+                    CalcRequest::New {
+                        language: own,
+                        sheet,
+                    },
+            }) => {
+                drop(open.take());
+                let empty = work.empty_sheet(doc, &own, &sheet);
+                Some(load(
+                    &office,
+                    empty,
+                    doc,
+                    &options,
+                    &locale,
+                    &sender,
+                    &mut open,
+                    &mut copy_generation,
+                ))
+            }
+            Input::Request(Request::Calc { doc, request }) => {
+                if let Some(document) = current(&open, doc) {
+                    match sheets.request(document, &work, request) {
+                        Ok(replies) => {
+                            for reply in replies {
+                                protocol::write(&mut out, &Reply::Calc { doc, reply })?;
+                            }
+                        }
+                        Err(e) => eprintln!("engine: {e}"),
+                    }
+                }
+                None
             }
             Input::Request(Request::Tile { doc, tile, area }) if presentation && edit_mode == 0 => {
                 match current(&open, doc) {
@@ -574,6 +647,18 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                 })
             }
+            Input::Request(Request::Sidebar { doc, action }) => {
+                current(&open, doc).map(|document| {
+                    let arguments = serde_json::json!({
+                        "Action": {"type": "string", "value": action},
+                    });
+                    let command = c"libregui:sidebar";
+                    let json = ask_with(document, &work, command, &arguments.to_string())
+                        // The GUI waits for an answer to every question.
+                        .unwrap_or_else(|| unanswered(&action));
+                    Reply::Sidebar { doc, json }
+                })
+            }
             Input::Request(Request::PaneData {
                 doc,
                 pane,
@@ -601,6 +686,17 @@ fn run() -> Result<(), Box<dyn Error>> {
                 }
             }),
             Input::Event(doc, event) => match current(&open, doc) {
+                Some(document) if document.is_spreadsheet() => {
+                    match sheets.notification(document, &event)? {
+                        Some(replies) => {
+                            for reply in replies {
+                                protocol::write(&mut out, &Reply::Calc { doc, reply })?;
+                            }
+                            None
+                        }
+                        None => notification(document, doc, event)?,
+                    }
+                }
                 Some(document) => {
                     if event.kind == lok::callback::CONTEXT_CHANGED
                         && document.is_presentation().unwrap_or(false)
@@ -652,6 +748,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                 protocol::write(&mut out, &copied)?;
             }
             protocol::write(&mut out, &reply)?;
+            if let Some((doc, document, _)) = &opened
+                && document.is_spreadsheet()
+            {
+                for reply in sheets.changes(document)? {
+                    protocol::write(&mut out, &Reply::Calc { doc: *doc, reply })?;
+                }
+            }
             if let Some((doc, document, DocKind::Text)) = opened {
                 for reply in initial_metadata(document, doc, &mut slides) {
                     protocol::write(&mut out, &reply)?;
@@ -698,19 +801,21 @@ fn initial_metadata(document: &lok::Document, doc: u32, slides: &mut Slides) -> 
     replies
 }
 
+#[allow(clippy::too_many_arguments)]
 fn load<'office>(
     office: &'office lok::Office,
     file: io::Result<PathBuf>,
     doc: u32,
     options: &str,
+    language: &str,
     sender: &Sender<Input>,
     open: &mut Option<(u32, lok::Document<'office>)>,
     copy_generation: &mut Option<(u32, lok::CopyGeneration)>,
 ) -> Reply {
     let stage = Instant::now();
-    let result = file
-        .map_err(|e| e.to_string())
-        .and_then(|file| start(office, &file, doc, options, sender).map_err(|e| e.to_string()));
+    let result = file.map_err(|e| e.to_string()).and_then(|file| {
+        start(office, &file, doc, options, language, sender).map_err(|e| e.to_string())
+    });
     trace("start through size", stage);
     match result {
         Ok((document, width, height, generation)) => {
@@ -830,6 +935,15 @@ fn paste_contents(
 }
 
 /// Asks the helper extension, which answers through a file.
+/// The request given back as its answer, marked as failed.
+fn unanswered(action: &str) -> String {
+    let mut answer: serde_json::Value = serde_json::from_str(action).unwrap_or_default();
+    if let Some(object) = answer.as_object_mut() {
+        object.insert("Error".into(), "LibreOffice did not answer".into());
+    }
+    answer.to_string()
+}
+
 fn ask(document: &lok::Document, work: &WorkDir, command: &std::ffi::CStr) -> Option<String> {
     ask_with(document, work, command, "{}")
 }
@@ -925,10 +1039,11 @@ fn start<'office>(
     path: &Path,
     doc: u32,
     options: &str,
+    language: &str,
     sender: &Sender<Input>,
 ) -> Result<(lok::Document<'office>, i32, i32, lok::CopyGeneration), lok::Error> {
     let stage = Instant::now();
-    let document = office.load(path)?;
+    let document = office.load_in(path, language)?;
     trace("documentLoad", stage);
     // Subscribe first: initialising makes LibreOffice report the states of the
     // commands, from its own thread, and what nobody hears is not repeated.
@@ -1107,6 +1222,9 @@ fn duplicate_presentation(
     reply
 }
 
+/// `com.sun.star.awt.Key.DOWN` with the modifier Alt.
+const ALT_DOWN: i32 = 1024 | 0x4000;
+
 fn apply(
     document: &lok::Document,
     doc: u32,
@@ -1120,6 +1238,8 @@ fn apply(
         Err(_) => Err(lok::Error::InvalidText),
     };
     match edit {
+        // Alt+Down opens a list, which would never return. The GUI has its own.
+        Edit::Key { code, .. } if document.is_spreadsheet() && code == ALT_DOWN => {}
         Edit::Key { character, code } => {
             document.post_key(key_event::KEYINPUT, character, code)?;
             document.post_key(key_event::KEYUP, character, code)?;
@@ -1128,6 +1248,11 @@ fn apply(
         Edit::Commit(text) => {
             document.post_text(text_input::TEXTINPUT, &text)?;
             document.post_text(text_input::TEXTINPUT_END, &text)?;
+        }
+        // LibreOffice would ask how to import it, and its dialog never returns.
+        // The GUI sends such text to the helper instead.
+        Edit::Paste(text) if document.is_spreadsheet() && text.contains('\n') => {
+            eprintln!("engine: several lines cannot be pasted into a spreadsheet");
         }
         Edit::Paste(text) => document.paste_text(&text)?,
         Edit::Mouse {

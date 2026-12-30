@@ -18,10 +18,10 @@ Ersetze durch:
 
 ## Schritt 2: Entscheidung festhalten
 
-Lege `docs/adr/0005-calc.md` an:
+Lege `docs/adr/0006-calc.md` an:
 
 ```markdown
-# ADR 0005: Eigenes Programm für Calc
+# ADR 0006: Eigenes Programm für Calc
 
 Status: angenommen
 

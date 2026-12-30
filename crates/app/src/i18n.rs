@@ -24,6 +24,7 @@ pub struct Texts {
     comma: bool,
     /// What was asked for, such as "de-AT".
     locale: String,
+    tag: &'static str,
 }
 
 impl Texts {
@@ -57,6 +58,17 @@ impl Texts {
             metric: !inches,
             comma: *tag == "de",
             locale: locale.to_owned(),
+            tag,
+        }
+    }
+
+    /// Adds the messages of another program part: tag and Fluent file of each
+    /// language.
+    pub fn extend(&mut self, languages: &[(&str, &str)]) {
+        if let Some((_, source)) = languages.iter().find(|(tag, _)| *tag == self.tag) {
+            let resource = FluentResource::try_new((*source).to_owned())
+                .unwrap_or_else(|(partial, _)| partial);
+            self.bundle.add_resource_overriding(resource);
         }
     }
 

@@ -17,6 +17,10 @@ use std::time::Duration;
 
 /// The directory for this program's per-user data.
 pub fn app_dir() -> PathBuf {
+    // Tests keep profiles and extensions apart from the user's.
+    if let Some(dir) = std::env::var_os("LIBREGUI_DATA") {
+        return dir.into();
+    }
     let var = |name| std::env::var_os(name).map(PathBuf::from);
     let home = |rest| var("HOME").map(|home| home.join(rest));
     let dir = if cfg!(windows) {
@@ -49,14 +53,50 @@ impl Profile {
                 .truncate(false)
                 .open(all.join(format!("{number}.lock")))?;
             if lock.try_lock().is_ok() {
+                let directory = all.join(number.to_string());
+                prepare(&directory)?;
                 return Ok(Self {
-                    directory: all.join(number.to_string()),
+                    directory,
                     _lock: lock,
                 });
             }
         }
         unreachable!("the range does not end")
     }
+}
+
+/// Settings every profile needs before LibreOffice uses it for the first time.
+///
+/// - `scalc/26100` is Calc's formula bar. LibreOffice stops for good while it
+///   builds the bar, because its windows belong to another thread. We draw our
+///   own, so it is never needed.
+/// - Without OpenCL LibreOffice does not load the graphics driver.
+const SETTINGS: [&str; 2] = [
+    r#"<item oor:path="/org.openoffice.Office.Views/Windows"><node oor:name="scalc/26100" oor:op="replace"><prop oor:name="Visible" oor:op="fuse"><value>false</value></prop><node oor:name="UserData"><prop oor:name="Data" oor:op="fuse" oor:type="xs:string"><value>V2,H,0</value></prop></node><prop oor:name="WindowState" oor:op="fuse"><value/></prop></node></item>"#,
+    r#"<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="UseOpenCL" oor:op="fuse"><value>false</value></prop></item>"#,
+];
+
+/// Writes [`SETTINGS`] into a profile that lacks them.
+fn prepare(profile: &Path) -> io::Result<()> {
+    const END: &str = "</oor:items>";
+    let file = profile.join("user").join("registrymodifications.xcu");
+    let old = match fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+{END}
+"#
+        ),
+        Err(e) => return Err(e),
+    };
+    // LibreOffice writes the file anew and keeps what is in it.
+    if old.contains("scalc/26100") {
+        return Ok(());
+    }
+    let new = old.replace(END, &format!("{}\n{END}", SETTINGS.join("\n")));
+    fs::create_dir_all(profile.join("user"))?;
+    fs::write(file, new)
 }
 
 /// Working copies older than this were left behind by a crash.
@@ -230,6 +270,13 @@ impl WorkDir {
         Ok(file)
     }
 
+    /// A spreadsheet with one empty sheet and Excel's defaults.
+    pub fn empty_sheet(&self, doc: u32, language: &str, sheet: &str) -> io::Result<PathBuf> {
+        let file = self.directory(doc)?.join("document.fods");
+        fs::write(&file, sheet_template(language, sheet))?;
+        Ok(file)
+    }
+
     /// A one-line document in the font `name`, and where its PDF goes.
     pub fn font_probe(&self, name: &str) -> io::Result<(PathBuf, PathBuf)> {
         let directory = self.root.join("probe");
@@ -284,7 +331,8 @@ impl WorkDir {
     /// Saves into the working directory, then replaces `target` with the result.
     pub fn save(&self, document: &lok::Document, doc: u32, target: &Path) -> Result<(), String> {
         let name = target.file_name().ok_or("no file name")?;
-        let format = target.extension().and_then(|e| e.to_str()).unwrap_or("odt");
+        let format = target.extension().and_then(|e| e.to_str());
+        let format = format.unwrap_or(own_format(document));
         let work = self.directory(doc).map_err(|e| e.to_string())?.join(name);
         document
             .save_as(&work, &format.to_lowercase())
@@ -333,6 +381,14 @@ fn replace(source: &Path, target: &Path) -> io::Result<()> {
     written
 }
 
+/// OpenDocument for this kind of document.
+fn own_format(document: &lok::Document) -> &'static str {
+    match document.is_spreadsheet() {
+        true => "ods",
+        false => "odt",
+    }
+}
+
 pub fn backup(document: &lok::Document, path: &Path) -> Result<(), String> {
     let format = path.extension().and_then(|e| e.to_str()).unwrap_or("odt");
     let temporary = temporary(path);
@@ -355,6 +411,50 @@ fn codes(language: &str) -> (String, String) {
         usual.into()
     });
     (language, country)
+}
+
+/// Calibri 11 as in Excel, by the font with its metrics. Columns are 64 pixels
+/// and rows 20 pixels large.
+fn sheet_template(language: &str, sheet: &str) -> String {
+    let (language, country) = codes(language);
+    let sheet = sheet
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('"', "&quot;");
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+    xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+    xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+    xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
+    office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.spreadsheet">
+  <office:styles>
+    <style:default-style style:family="table-cell">
+      <style:text-properties style:font-name="Carlito" fo:font-family="Carlito"
+          fo:font-size="11pt" fo:language="{language}" fo:country="{country}"/>
+    </style:default-style>
+    <style:style style:name="Default" style:family="table-cell"/>
+  </office:styles>
+  <office:automatic-styles>
+    <style:style style:name="co" style:family="table-column">
+      <style:table-column-properties style:column-width="1.693cm"/>
+    </style:style>
+    <style:style style:name="ro" style:family="table-row">
+      <style:table-row-properties style:row-height="0.529cm" style:use-optimal-row-height="true"/>
+    </style:style>
+  </office:automatic-styles>
+  <office:body><office:spreadsheet>
+    <table:table table:name="{sheet}">
+      <table:table-column table:style-name="co" table:number-columns-repeated="16384"
+          table:default-cell-style-name="Default"/>
+      <table:table-row table:style-name="ro" table:number-rows-repeated="1048576">
+        <table:table-cell table:number-columns-repeated="16384"/>
+      </table:table-row>
+    </table:table>
+  </office:spreadsheet></office:body>
+</office:document>
+"#
+    )
 }
 
 /// Page and text defaults of a new Word document. Carlito has the metrics of
@@ -442,6 +542,31 @@ mod tests {
         assert_eq!(fs::read_to_string(&target).unwrap(), "new");
         assert!(!temporary(&target).exists());
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn settings_are_added_once_and_keep_the_others() {
+        let profile = std::env::temp_dir().join(format!("libregui-p{}", std::process::id()));
+        let file = profile.join("user/registrymodifications.xcu");
+        prepare(&profile).unwrap();
+        let first = fs::read_to_string(&file).unwrap();
+        assert_eq!(first.matches("scalc/26100").count(), 1);
+        prepare(&profile).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), first);
+
+        fs::write(&file, "<oor:items>\n<item>own</item>\n</oor:items>").unwrap();
+        prepare(&profile).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("own") && text.contains("UseOpenCL"));
+        assert!(text.ends_with("</oor:items>"));
+        fs::remove_dir_all(profile).unwrap();
+    }
+
+    #[test]
+    fn a_sheet_name_cannot_break_the_template() {
+        let text = sheet_template("de-DE", "a<b\"&");
+        assert!(text.contains(r#"table:name="a&lt;b&quot;&amp;""#));
+        assert!(text.contains(r#"fo:country="DE""#));
     }
 
     #[test]

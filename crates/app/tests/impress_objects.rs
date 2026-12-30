@@ -593,8 +593,9 @@ fn rectangle_mouse_geometry_rotation_and_text_passthrough_survive_save() {
     });
     settle(&mut harness);
     let rotated = selected_object(&mut harness, 33, "saved rectangle angle");
-    assert_eq!(rotated.area.width, before.area.width);
-    assert_eq!(rotated.area.height, before.area.height);
+    // Rotating may round the size by a twip.
+    assert!((rotated.area.width - before.area.width).abs() <= 1);
+    assert!((rotated.area.height - before.area.height).abs() <= 1);
     let angle = rotated.angle;
     save(&mut harness, &path);
     let saved = xml(&path, "content.xml");

@@ -84,7 +84,8 @@ fn sorter_drag_changes_the_saved_slide_order() {
     }
     let files = temporary("impress-view-sorter");
     let mut harness = gui(files.join("backups"), "de");
-    harness.set_size(egui::vec2(700.0, 760.0));
+    // The strip of the sidebar takes its share of the width.
+    harness.set_size(egui::vec2(736.0, 760.0));
     new_presentation(&mut harness);
     for count in 2..=4 {
         editor(&mut harness).run("slide-new");

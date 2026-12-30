@@ -31,10 +31,14 @@ pub struct Settings {
     pub author: String,
     pub dark: bool,
     pub ruler: bool,
+    /// The open deck of the sidebar.
+    pub sidebar: Option<String>,
     /// The speaker-notes panel below a presentation.
     pub notes: bool,
     /// Offered above what the mouse selects.
     pub mini_toolbar: bool,
+    /// In the menus of a right click.
+    pub context_icons: bool,
     /// "odt" or "docx", for new documents.
     pub default_format: String,
     pub language: String,
@@ -49,8 +53,10 @@ impl Default for Settings {
             author: String::new(),
             dark: false,
             ruler: false,
+            sidebar: None,
             notes: false,
             mini_toolbar: true,
+            context_icons: true,
             default_format: "odt".into(),
             language: String::new(),
             quick: ["save", "undo", "redo"].map(str::to_owned).into(),
@@ -78,6 +84,11 @@ impl Settings {
         }
         settings.store = store;
         settings
+    }
+
+    /// Takes over what another program of ours has saved since.
+    pub fn reload(&mut self) {
+        *self = Self::load(std::mem::take(&mut self.store));
     }
 
     pub fn save(&self) {

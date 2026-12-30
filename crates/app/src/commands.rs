@@ -111,6 +111,7 @@ pub enum Gui {
     TableDialog,
     GoTo,
     Options,
+    Extensions,
     Link,
     Picture,
     Formula,
@@ -119,6 +120,7 @@ pub enum Gui {
     Zoom100,
     FitWidth,
     Navigation,
+    Sidebar,
     ToggleRibbon,
     Search,
     DarkMode,
@@ -230,6 +232,7 @@ pub static COMMANDS: &[Command] = commands! {
         "print", Own(G::Print);
         "close-document", Own(G::Close);
         "options", Own(G::Options);
+        "extensions", Own(G::Extensions);
     }
     "tab-home" "group-clipboard" {
         "paste", Own(G::Paste);
@@ -367,6 +370,7 @@ pub static COMMANDS: &[Command] = commands! {
     }
     "tab-view" "group-show" {
         "navigation", Own(G::Navigation);
+        "sidebar", Own(G::Sidebar);
         "toggle-ribbon", Own(G::ToggleRibbon);
         "ruler", Own(G::Ruler);
         "dark-mode", Own(G::DarkMode);
@@ -516,6 +520,7 @@ const SHARED: &[&str] = &[
     "print",
     "close-document",
     "options",
+    "extensions",
     "paste",
     "cut",
     "copy",
@@ -567,6 +572,7 @@ const SHARED: &[&str] = &[
     "comment",
     "dark-mode",
     "ruler",
+    "sidebar",
     "toggle-ribbon",
     "command-search",
     "zoom-in",
@@ -725,7 +731,7 @@ pub(crate) fn consume_exact(input: &mut InputState, modifiers: Modifiers, key: K
 }
 
 /// "Ctrl+Shift+F", as written in the language files.
-fn parse(text: &str) -> Option<(Modifiers, Key)> {
+pub fn parse(text: &str) -> Option<(Modifiers, Key)> {
     let mut modifiers = Modifiers::NONE;
     let mut parts: Vec<&str> = text.split('+').collect();
     let key = parts.pop()?;
@@ -808,6 +814,9 @@ pub fn key_text_for(texts: &Texts, id: &str, kind: DocKind) -> Option<String> {
                     "Ctrl" => texts.get("key-ctrl"),
                     "Shift" => texts.get("key-shift"),
                     "Enter" => texts.get("key-enter"),
+                    "Period" => ".".to_owned(),
+                    "Colon" => ":".to_owned(),
+                    "Semicolon" => ";".to_owned(),
                     "Equals" if kind == DocKind::Slides => "=".to_owned(),
                     part => part.to_owned(),
                 })

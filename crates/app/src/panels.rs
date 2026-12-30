@@ -11,6 +11,7 @@ use protocol::DocKind;
 use crate::commands::{self, Cmd};
 use crate::find::{Query, Search};
 use crate::i18n::Texts;
+use crate::icons;
 use crate::ribbon::{LAYOUTS, focus_ring, icon_button, needs_slide_helper, slide_background_menu};
 use crate::settings::QUICK;
 use crate::state::Formatting;
@@ -409,7 +410,7 @@ pub fn context_menu(
     out: &mut Vec<Cmd>,
 ) {
     for (label, cmd) in spelling {
-        if ui.button(label).clicked() {
+        if icons::menu_entry(ui, texts, ("", label), None, false, true).clicked() {
             out.push(cmd.clone());
             ui.close();
         }
@@ -497,11 +498,13 @@ pub fn context_menu(
     }
     menu_entries(ui, texts, kind, &ids, format.cursor, out);
     if kind == DocKind::Slides {
-        ui.menu_button(texts.get("slide-layout"), |ui| {
+        let name = texts.get("slide-layout");
+        icons::submenu(ui, texts, ("slide-layout", &name), |ui| {
             menu_entries(ui, texts, kind, LAYOUTS, format.cursor, out);
         });
         let background = format.value("SlideBackground").parse().unwrap_or(-1);
-        ui.menu_button(texts.get("slide-background"), |ui| {
+        let name = texts.get("slide-background");
+        icons::submenu(ui, texts, ("slide-background", &name), |ui| {
             if let Some(color) = slide_background_menu(ui, texts, background) {
                 out.push(Cmd::with(
                     "libregui:slide-background",
@@ -530,13 +533,11 @@ pub fn menu_entries(
         if !command.fits(kind) {
             continue;
         }
-        let mut button = egui::Button::new(texts.get(id));
-        if let Some(keys) = commands::key_text_for(texts, id, kind) {
-            button = button.shortcut_text(keys);
-        }
+        let keys = commands::key_text_for(texts, id, kind);
         let enabled =
             kind != DocKind::Slides || !matches!(id, "delete-rows" | "delete-columns") || cursor;
-        if ui.add_enabled(enabled, button).clicked() {
+        let name = texts.get(id);
+        if icons::menu_entry(ui, texts, (id, &name), keys, false, enabled).clicked() {
             out.push(Cmd::Run(command));
             ui.close();
         }

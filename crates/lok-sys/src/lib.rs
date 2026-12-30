@@ -62,6 +62,15 @@ enum_values!(callback, "LibreOfficeKitCallbackType", "LOK_CALLBACK_" {
     REDLINE_TABLE_ENTRY_MODIFIED = 31,
     COMMENT = 32,
     CONTEXT_CHANGED = 39,
+    CELL_CURSOR = 17,
+    CELL_FORMULA = 19,
+    INVALIDATE_HEADER = 33,
+    CELL_ADDRESS = 34,
+    VALIDITY_LIST_BUTTON = 37,
+    CELL_AUTO_FILL_AREA = 43,
+    INVALIDATE_SHEET_GEOMETRY = 50,
+    CALC_FUNCTION_LIST = 47,
+    TOOLTIP = 71,
 });
 
 enum_values!(key_event, "LibreOfficeKitKeyEventType", "LOK_KEYEVENT_" {
@@ -119,7 +128,9 @@ class!(OfficeClass {
     destroy: Option<unsafe extern "C" fn(*mut Office)>,
     documentLoad: Option<unsafe extern "C" fn(*mut Office, *const c_char) -> *mut Document>,
     getError: Option<unsafe extern "C" fn(*mut Office) -> *mut c_char>,
-    documentLoadWithOptions: Unused,
+    documentLoadWithOptions: Option<
+        unsafe extern "C" fn(*mut Office, *const c_char, *const c_char) -> *mut Document,
+    >,
     freeError: Option<unsafe extern "C" fn(*mut c_char)>,
     registerCallback: Option<unsafe extern "C" fn(*mut Office, Callback, *mut c_void)>,
     getFilterTypes: Unused,
@@ -168,8 +179,8 @@ class!(DocumentClass {
     setGraphicSelection: Option<unsafe extern "C" fn(*mut Document, c_int, c_int, c_int)>,
     resetSelection: Unused,
     getCommandValues: Option<unsafe extern "C" fn(*mut Document, *const c_char) -> *mut c_char>,
-    setClientZoom: Unused,
-    setClientVisibleArea: Unused,
+    setClientZoom: Option<unsafe extern "C" fn(*mut Document, c_int, c_int, c_int, c_int)>,
+    setClientVisibleArea: Option<unsafe extern "C" fn(*mut Document, c_int, c_int, c_int, c_int)>,
     createView: Option<unsafe extern "C" fn(*mut Document) -> c_int>,
     destroyView: Option<unsafe extern "C" fn(*mut Document, c_int)>,
     setView: Option<unsafe extern "C" fn(*mut Document, c_int)>,

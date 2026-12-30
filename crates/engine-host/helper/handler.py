@@ -18,6 +18,8 @@ from com.sun.star.beans import PropertyValue
 from com.sun.star.frame import XDispatch, XDispatchProvider
 from com.sun.star.lang import XInitialization, XServiceInfo
 
+import libregui_calc
+import libregui_sidebar
 from libregui_slides import SLIDES
 
 NAME = "org.libregui.Handler"
@@ -136,6 +138,18 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
             controller = self.front()
             self.frame = controller.getFrame()
             document = controller.getModel()
+            if url.Path == "sidebar":
+                # Outside an undo context: extensions keep their own.
+                request = {}
+                try:
+                    request = json.loads(values["Action"])
+                    result = libregui_sidebar.handle(controller, document, request)
+                except Exception as e:
+                    traceback.print_exc()
+                    result = {"Op": request.get("Op"), "Error": str(e),
+                              "Panel": request.get("Panel", "")}
+                self.answer(values["File"], result)
+                return
             if url.Path == "modified":
                 # Read or restore XModifiable without an undo context. Copy uses
                 # this to remove its spurious status transitions, not content.
@@ -146,6 +160,9 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
             if document.supportsService(
                     "com.sun.star.presentation.PresentationDocument"):
                 self.slides(url.Path, controller, document, values)
+                return
+            if url.Path == "calc":
+                self.calc(document, controller, values)
                 return
             cursor = controller.getViewCursor()
             if url.Path == "query":
@@ -191,6 +208,27 @@ class Handler(unohelper.Base, XInitialization, XDispatchProvider, XDispatch,
             command(self.context, controller, document, values)
         finally:
             undo.leaveUndoContext()
+
+    def calc(self, document, controller, values):
+        """Runs one function of libregui_calc.py and answers with its result."""
+        undo = document.getUndoManager()
+        try:
+            name = values["Name"]
+            function = getattr(libregui_calc, name)
+            arguments = json.loads(values["Arguments"])
+            if name in libregui_calc.READS:
+                result = function(document, controller, arguments)
+            else:
+                undo.enterUndoContext("LibreGUI")
+                try:
+                    result = function(document, controller, arguments)
+                finally:
+                    undo.leaveUndoContext()
+            self.answer(values["File"], {"Result": result})
+        except BaseException as error:
+            traceback.print_exc()
+            text = getattr(error, "Message", "") or str(error)
+            self.answer(values["File"], {"Error": text or type(error).__name__})
 
     def change(self, what, document, cursor, values):
         if what == "page":

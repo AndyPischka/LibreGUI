@@ -23,6 +23,7 @@ and testing strategy are in [CONTRIBUTING.md](CONTRIBUTING.md).
 | Path | Contents |
 |---|---|
 | `crates/app` | The editor; `tests/` drives it against a real LibreOffice |
+| `crates/calc` | The spreadsheet (`cargo run -p calc`), built on `app` |
 | `crates/engine-host` | Engine process, and the Python helper extension in `helper/` |
 | `crates/protocol` | Messages between the two |
 | `crates/lok`, `crates/lok-sys` | Safe wrapper and hand-written bindings |
