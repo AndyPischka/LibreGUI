@@ -500,3 +500,5 @@ formula-invalid = Die Formel ist unvollständig. Prüfen Sie Klammern, Anführun
 formula-error = Die Formel konnte nicht geändert werden: { $detail }
 formula-readback = LibreOffice hat die eingegebene Formel nicht zurückgemeldet. Der Dialog bleibt geöffnet.
 masters-empty = Keine Masterfolien anzuzeigen.
+chart-data = Diagrammdaten
+chart-data-close = Datenfenster schließen

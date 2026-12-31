@@ -396,6 +396,7 @@ impl View {
                         self.drawing_mouse(ui, &response, origin, on_balloon, drawing, &mut edits);
                 } else {
                     self.slide_mouse(ui, &response, origin, on_balloon, &mut edits);
+                    self.slide_cursor(ui, &response, origin, on_balloon);
                 }
             } else if !self.drag_handle(ui, &response, origin, &mut edits) {
                 self.mouse(ui, &response, origin, on_balloon, false, &mut edits);
@@ -585,16 +586,7 @@ impl View {
                 && let Some(object) = self.object
             {
                 let rect = self.on_screen(origin, object.area);
-                let (handles, turn) = slide_grips(rect, object.angle);
-                let grip = if turn.distance(position) < GRAB {
-                    Some(Grip::Turn)
-                } else {
-                    handles
-                        .iter()
-                        .position(|handle| handle.distance(position) < GRAB)
-                        .map(Grip::Size)
-                        .or_else(|| rect.contains(position).then_some(Grip::Move))
-                };
+                let grip = grip_at(rect, object.angle, position);
                 if let Some(grip) = grip {
                     self.begin_object_drag(grip, position, false, modifiers);
                     return;
@@ -686,6 +678,32 @@ impl View {
         // The press above already updated the click count. Counting it again
         // here would turn every change of selected object into a double-click.
         self.mouse(ui, response, origin, covered, true, edits);
+    }
+
+    /// The pointer shows what dragging here would do to the slide object.
+    fn slide_cursor(&self, ui: &egui::Ui, response: &egui::Response, origin: Pos2, covered: bool) {
+        use egui::CursorIcon as C;
+        let (grip, angle, held) = if let Some(drag) = self.object_drag {
+            (drag.grip, drag.original.angle, true)
+        } else {
+            let (Some(object), false, false) = (self.object, self.cursor_active, covered) else {
+                return;
+            };
+            let rect = self.on_screen(origin, object.area);
+            let Some(position) = response.hover_pos() else {
+                return;
+            };
+            let Some(grip) = grip_at(rect, object.angle, position) else {
+                return;
+            };
+            (grip, object.angle, false)
+        };
+        ui.ctx().set_cursor_icon(match grip {
+            Grip::Move => C::Move,
+            Grip::Turn if held => C::Grabbing,
+            Grip::Turn => C::Grab,
+            Grip::Size(index) => resize_icon(index, angle),
+        });
     }
 
     fn mouse(
@@ -1064,6 +1082,34 @@ fn slide_grips(rect: Rect, angle: i32) -> ([Pos2; 8], Pos2) {
     let handles = handles(rect).map(turn);
     let rotation = turn(pos2(rect.center().x, rect.min.y - 24.0));
     (handles, rotation)
+}
+
+/// What a press at `position` takes hold of, on a selected slide object.
+fn grip_at(rect: Rect, angle: i32, position: Pos2) -> Option<Grip> {
+    let (handles, turn) = slide_grips(rect, angle);
+    if turn.distance(position) < GRAB {
+        return Some(Grip::Turn);
+    }
+    handles
+        .iter()
+        .position(|handle| handle.distance(position) < GRAB)
+        .map(Grip::Size)
+        .or_else(|| rect.contains(position).then_some(Grip::Move))
+}
+
+/// The double arrow along the direction a handle of a turned object pulls.
+fn resize_icon(index: usize, angle: i32) -> egui::CursorIcon {
+    use egui::CursorIcon as C;
+    let towards = handles(Rect::from_center_size(Pos2::ZERO, Vec2::splat(2.0)))[index];
+    let towards = objects::turned(towards, Pos2::ZERO, angle);
+    // Eighths of a half turn, clockwise from pointing right.
+    let octant = (towards.y.atan2(towards.x).to_degrees().rem_euclid(180.0) / 45.0).round();
+    match octant as i32 % 4 {
+        0 => C::ResizeHorizontal,
+        1 => C::ResizeNwSe,
+        2 => C::ResizeVertical,
+        _ => C::ResizeNeSw,
+    }
 }
 
 fn command_edit(edits: &mut Vec<Edit>, command: Cmd) {

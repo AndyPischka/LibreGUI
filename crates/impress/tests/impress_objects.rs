@@ -1774,3 +1774,47 @@ fn object_keyboard_move_resize_rotate_duplicate_and_clipboard_reach_libreoffice(
     let saved = xml(&path, "content.xml");
     assert_eq!(saved.matches("<draw:custom-shape ").count(), 3, "{saved}");
 }
+
+#[test]
+fn the_pointer_shows_what_dragging_the_object_would_do() {
+    if !installed() {
+        return;
+    }
+    let files = temporary("impress-object-pointer");
+    let mut harness = gui_slides(files.join("backups"), "de");
+    harness.set_size(egui::vec2(1400.0, 900.0));
+    presentation(&mut harness, 1);
+    editor(&mut harness).run("layout-blank");
+    settle(&mut harness);
+    let area = Area {
+        x: 2_000,
+        y: 1_800,
+        width: 3_000,
+        height: 1_800,
+    };
+    let area = insert_rectangle(&mut harness, area).area;
+    settle(&mut harness);
+    let rect = document_rect(&mut harness, area);
+    let inside = rect.left_center().lerp(rect.center(), 0.5);
+    for (at, expected) in [
+        (rect.left_top(), egui::CursorIcon::ResizeNwSe),
+        (rect.right_bottom(), egui::CursorIcon::ResizeNwSe),
+        (rect.right_top(), egui::CursorIcon::ResizeNeSw),
+        (rect.left_bottom(), egui::CursorIcon::ResizeNeSw),
+        (rect.center_top(), egui::CursorIcon::ResizeVertical),
+        (rect.right_center(), egui::CursorIcon::ResizeHorizontal),
+        (inside, egui::CursorIcon::Move),
+        (
+            rect.center_top() - egui::vec2(0.0, 24.0),
+            egui::CursorIcon::Grab,
+        ),
+    ] {
+        event(&mut harness, Event::PointerMoved(at));
+        harness.step();
+        assert_eq!(
+            harness.output().platform_output.cursor_icon,
+            expected,
+            "at {at}"
+        );
+    }
+}

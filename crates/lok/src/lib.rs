@@ -326,12 +326,18 @@ impl Office {
 
     fn finish_load(&self, raw: *mut lok_sys::Document) -> Result<Document<'_>, Error> {
         match NonNull::new(raw) {
-            Some(raw) => Ok(Document {
-                raw,
-                office: self,
-                activated: AtomicBool::new(false),
-                _not_send: PhantomData,
-            }),
+            Some(raw) => {
+                let get = entry!(raw, DocumentClass, getView)?;
+                // The view LibreOffice has just made for this document.
+                let view = ui_thread::run(|| unsafe { get(raw.as_ptr()) })?;
+                Ok(Document {
+                    raw,
+                    office: self,
+                    view,
+                    activated: AtomicBool::new(false),
+                    _not_send: PhantomData,
+                })
+            }
             None => Err(self.last_error()),
         }
     }
@@ -349,6 +355,7 @@ impl Drop for Office {
 pub struct Document<'office> {
     raw: NonNull<lok_sys::Document>,
     office: &'office Office,
+    view: c_int,
     activated: AtomicBool,
     _not_send: PhantomData<*mut ()>,
 }
@@ -709,6 +716,20 @@ impl Document<'_> {
         let text =
             ui_thread::run(|| unsafe { get(self.raw.as_ptr(), mime.as_ptr(), ptr::null_mut()) })?;
         self.office.take_string(text)
+    }
+
+    /// Makes this document's view the current one again. An extension may open
+    /// a document of its own, such as the data sheet of a chart; painting and
+    /// commands would then go there.
+    pub fn reclaim_view(&self) -> Result<(), Error> {
+        let get = entry!(self.raw, DocumentClass, getView)?;
+        let set = entry!(self.raw, DocumentClass, setView)?;
+        ui_thread::run(|| unsafe {
+            if get(self.raw.as_ptr()) != self.view {
+                set(self.raw.as_ptr(), self.view);
+            }
+        })?;
+        Ok(())
     }
 
     /// Makes this document's view the active frame, which UNO commands need.
