@@ -33,7 +33,7 @@ fn a_librecharts_chart_keeps_the_slide() {
     screenshot(&mut harness, "chart-after.png");
     // An empty spot of the slide is still white, not the grey around it.
     let image = harness.render().expect("render");
-    let empty = image.get_pixel(image.width() * 23 / 100, image.height() * 78 / 100);
+    let empty = image.get_pixel(image.width() * 23 / 100, image.height() * 30 / 100);
     assert_eq!(&empty.0[..3], [255, 255, 255], "the slide is gone");
     // The data of the chart opens in a window; a change redraws the chart.
     for _ in 0..20 {

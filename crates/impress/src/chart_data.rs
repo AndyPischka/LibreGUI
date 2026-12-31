@@ -56,11 +56,16 @@ impl ChartData {
         let mut request = None;
         let mut close = false;
         egui::Window::new(texts.get("chart-data"))
+            .id(egui::Id::unique("chart-data"))
             // Low down, where it hides little of the slide.
             .default_pos(ctx.content_rect().left_bottom() + egui::vec2(220.0, -230.0))
-            .default_width(560.0)
+            .default_size([560.0, 170.0])
             .show(ctx, |ui| {
-                egui::ScrollArea::both().max_height(130.0).show(ui, |ui| {
+                // First, so that the cells cannot push it out of the window.
+                close = ui.button(texts.get("chart-data-close")).clicked();
+                // Fills whatever size the window is given.
+                let cells_area = egui::ScrollArea::both().auto_shrink(false);
+                cells_area.show(ui, |ui| {
                     egui::Grid::new("chart-data-cells").show(ui, |ui| {
                         ui.label("");
                         for column in 0..columns.min(26) {
@@ -93,7 +98,6 @@ impl ChartData {
                         }
                     });
                 });
-                close = ui.button(texts.get("chart-data-close")).clicked();
             });
         if close {
             self.cells = None;
@@ -101,5 +105,41 @@ impl ChartData {
             request = Some(json!({"Op": "chart-data", "Do": "close"}));
         }
         request
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_kittest::Harness;
+
+    #[test]
+    fn the_window_can_be_enlarged() {
+        let texts = Texts::new("de");
+        let mut data = ChartData {
+            cells: Some(vec![vec![String::new(); 12]; 40]),
+            ..ChartData::default()
+        };
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1200.0, 800.0))
+            .build_ui(move |ui| {
+                data.show(ui.ctx(), &texts);
+            });
+        harness.run();
+        let window = |harness: &Harness| {
+            let id = egui::Id::unique("chart-data");
+            harness.ctx.memory(|memory| memory.area_rect(id)).unwrap()
+        };
+        let before = window(&harness);
+        let corner = before.right_bottom() - egui::vec2(2.0, 2.0);
+        harness.drag_at(corner);
+        harness.step();
+        harness.hover_at(corner + egui::vec2(200.0, 150.0));
+        harness.step();
+        harness.drop_at(corner + egui::vec2(200.0, 150.0));
+        harness.run();
+        let after = window(&harness);
+        assert!(after.width() > before.width() + 150.0, "{before} {after}");
+        assert!(after.height() > before.height() + 100.0, "{before} {after}");
     }
 }
